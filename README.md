@@ -13,6 +13,7 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Catching**: the hunter taps the name of who they caught, or types the four digits on the runner's screen. Nobody can make a catch up, and nobody can deny one:
   - Too far apart, and the server refuses it. The hunter then has to wait 30 seconds, so naming people is no way to find them.
   - Somewhere near each other, and the runner is asked. If they say no, or nothing, the host decides, and is shown how far apart the two phones were. The host never decides about themselves.
+  - With an [NFC tag](#nfc-tags) on the runner, a hunter only has to touch it with a phone.
 - **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
 - **Buzzes and sounds** let you play without looking: one buzz when somebody is near (150 m), two when they are close (70 m), three when they are right there (30 m), and others for pings, the zone edge and catches. iPhones cannot buzz from a web page.
@@ -38,6 +39,18 @@ Four options change the game:
 - **Catch by staying close.** A hunter who stays right next to a runner for 5 seconds catches them, with nobody pressing anything. The runner is warned and can still get away. It is for open places, because it only goes by GPS when that is good.
 
 To try it alone, choose **Play against bots** and tap the map to walk.
+
+## NFC tags
+
+A runner can wear a small tag. A hunter who touches it with a phone has caught them, as long as the two phones are not far apart. Nobody needs one, and the other ways to catch still work.
+
+**What to buy.** Blank NFC stickers or wristbands of the kind **NTAG213**. NTAG215 and NTAG216 work too. For anything that touches metal or sits on a phone, get the "on metal" kind. Do not get "MIFARE Classic" ones, because many phones cannot read them.
+
+**Set one up.** In the lobby, open **NFC tag > Set up a tag** and hold the tag to the back of the phone. That works in the Android app and in Chrome on Android. A website cannot write tags on an iPhone, so there the same place gives you a link to put on the tag with any NFC writing app. A tag only holds that link, never a name, and can be used again in every game.
+
+**Put it on.** Touch it with your own phone while you are in the lobby. It stays yours when you play again with the same code, and in a new game you can put it on without touching it. Wear it where a hand can reach it.
+
+**Phones that can read it.** iPhones from the XS on, and Android phones with NFC turned on. No app is needed. An iPhone shows a banner to tap, and so do the newest Android phones when the game is not open. On an iPhone the tag opens in Safari, so if you play in the iPhone app, tap **Open it in the app** there. Tags cannot open a game that was started from an icon on the Home Screen of an iPhone, so type the runner's code instead.
 
 ## Run it on your computer
 

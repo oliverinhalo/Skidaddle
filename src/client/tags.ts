@@ -76,6 +76,9 @@ const me = () => {
   const { state } = net.get();
   return state?.players.find((p) => p.id === state.you.id);
 };
+/** Whether a sheet is open that shows by itself that they wear one now. */
+let shown = false;
+export const showsTag = (on: boolean) => void (shown = on);
 /** The last tag that was theirs, so that in the next game nobody has to touch it again. */
 export const lastTag = () => store.get<string | null>('tag', null);
 
@@ -99,15 +102,18 @@ export async function touched(key: string) {
   pass();
 }
 
-export const takeOff = () => net.send({ t: 'touch', key: null });
+export function takeOff() {
+  last.at = 0;
+  if (!net.send({ t: 'touch', key: null })) tellProblem('No signal. Try again in a moment.');
+}
 
 /** Runs whenever something it waits for may have changed. */
 function pass() {
   const now = Date.now();
   if (sent && me()?.wears && (!sent.wore || now - sent.at > ANSWER)) {
     store.set('tag', sent.key);
+    if (sent.wore || !shown) toast('This tag is yours now');
     sent = null;
-    toast('This tag is yours now');
   }
   if (sent && now - sent.at > LATE) sent = null;
   if (!waiting) return;

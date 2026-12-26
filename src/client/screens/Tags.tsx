@@ -3,7 +3,7 @@ import type { StateMsg } from '../../shared/protocol';
 import { useBack } from '../back';
 import { type Seen, type Trouble, type Written, canWrite, readTags } from '../nfc';
 import { iPhoneBrowser, isIOS, native, store } from '../platform';
-import { appLink, closeTagPage, lastTag, newKey, plan, tagIn, tagLink, takeOff, touched } from '../tags';
+import { appLink, closeTagPage, lastTag, newKey, plan, showsTag, tagIn, tagLink, takeOff, touched } from '../tags';
 import { Wordmark } from '../ui/Wordmark';
 import { Icon } from '../ui/icons';
 import { Sheet, toast } from '../ui/kit';
@@ -16,12 +16,12 @@ export function TagPage({ tag }: { tag: string }) {
     <main className="tag-page">
       <Wordmark />
       <section>
-        <h1>This is a player’s tag</h1>
+        <h2>This is a player’s tag</h2>
         <p>Skiddadle is hide and seek, all over town. Runners wear a tag like this one, and a hunter who touches it with a phone has caught them.</p>
         <p>This phone is not in a game. Join one, then touch the tag again.</p>
         {iPhoneBrowser && <p className="aside">Playing in the app? Open it there. Playing from an icon on your Home Screen? Tags cannot open that, so type the code on the runner’s screen instead.</p>}
       </section>
-      <div>
+      <div className="tag-ways">
         {iPhoneBrowser && <a className="slab ink" href={appLink(tag)}>Open it in the app <Icon name="arrow" size={22} turn={90} /></a>}
         <button type="button" className="slab go" onClick={closeTagPage}>Join or start a game <Icon name="arrow" size={22} turn={90} /></button>
       </div>
@@ -36,7 +36,7 @@ export function TagLine({ state }: { state: StateMsg }) {
   const wears = !!players.find((p) => p.id === you.id)?.wears;
   if (game.practice) return null;
   if (game.phase === 'hiding' || game.phase === 'active') {
-    return wears ? <p className="aside">You wear an NFC tag. {you.role === 'hunter' ? 'It only counts for runners.' : 'A hunter who touches it with a phone has caught you.'}</p> : null;
+    return wears ? <p className="aside">You wear an NFC tag. {you.role === 'runner' ? 'A hunter who touches it with a phone has caught you.' : 'It only counts for runners.'}</p> : null;
   }
   return <>
     <button type="button" className="tag-line" onClick={() => setOpen(true)}>
@@ -51,13 +51,17 @@ function TagSheet({ wears, onClose }: { wears: boolean; onClose: () => void }) {
   const [setting, setSetting] = useState(false);
   useEffect(() => void canWrite().then(setWrites), []);
   useEffect(() => {
+    showsTag(true);
+    return () => showsTag(false);
+  }, []);
+  useEffect(() => {
     if (wears) setSetting(false);
   }, [wears]);
   const known = lastTag();
   if (wears) {
     return (
       <Sheet title="You wear a tag" onClose={onClose}>
-        <p>When you are a runner, a hunter who touches it with a phone has caught you. Wear it where a hand can reach it.</p>
+        <p role="status">When you are a runner, a hunter who touches it with a phone has caught you. Wear it where a hand can reach it.</p>
         <button type="button" className="slab ink" onClick={takeOff}>Take it off</button>
       </Sheet>
     );
@@ -65,7 +69,7 @@ function TagSheet({ wears, onClose }: { wears: boolean; onClose: () => void }) {
   if (setting) return <SetUp onClose={onClose} />;
   return (
     <Sheet title="Wear an NFC tag" onClose={onClose}>
-      <p>With a sticker or a wristband that holds a tag, a hunter’s touch is proof of a catch, and nobody has to type a code.</p>
+      <p role="status">With a sticker or a wristband that holds a tag, a hunter’s touch is proof of a catch, and nobody has to type a code.</p>
       {(writes || iPhoneBrowser || (native && isIOS)) && <p className="aside">Has yours been set up before? Hold it to this phone now.</p>}
       {writes === false && <ByHand />}
       {(known || writes) && (

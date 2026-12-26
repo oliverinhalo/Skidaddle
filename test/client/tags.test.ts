@@ -170,6 +170,35 @@ describe('a touch', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('is not announced over a sheet that shows it, unless one took the place of another', async () => {
+    store.token = snap.code = 'BCDFG';
+    tags.showsTag(true);
+    playing('lobby', 'runner');
+    void tags.touched(key);
+    await wait(10);
+    playing('lobby', 'runner', true);
+    await wait(10);
+    expect(said).toEqual([]);
+    expect(tags.lastTag()).toBe(key);
+    void tags.touched('older234');
+    await wait(3000);
+    expect(said).toEqual(['This tag is yours now']);
+  });
+
+  it('puts a tag back on that was only just taken off', async () => {
+    store.token = snap.code = 'BCDFG';
+    playing('lobby', 'runner');
+    void tags.touched(key);
+    await wait(10);
+    playing('lobby', 'runner', true);
+    await wait(10);
+    tags.takeOff();
+    playing('lobby', 'runner');
+    void tags.touched(tags.lastTag()!);
+    await wait(10);
+    expect(sent.map((m) => m.key)).toEqual([key, null, key]);
+  });
+
   it('says nothing was gained when the server refuses', async () => {
     store.token = snap.code = 'BCDFG';
     playing('lobby', 'runner', true);

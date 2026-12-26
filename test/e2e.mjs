@@ -1027,7 +1027,7 @@ async function tags() {
   await cat.screenshot({ path: `${SHOTS}/tag-over.png` });
   await cat.press('Write over it');
   await other();
-  await cat.getByText('This tag is yours now').first().waitFor();
+  await cat.getByRole('heading', { name: 'You wear a tag' }).waitFor();
   const [link] = await cat.evaluate(() => window.written);
   assert.match(link, new RegExp(`^${SITE}/t/[a-z0-9]{8}$`));
   await cat.press('Take it off');
@@ -1047,12 +1047,14 @@ async function tags() {
   await again.locator('.reveal').waitFor({ state: 'detached' });
   await again.getByRole('button', { name: 'Menu' }).click();
   await again.getByText('A hunter who touches it with a phone has caught you.', { exact: false }).waitFor();
+  await again.screenshot({ path: `${SHOTS}/tag-menu.png` });
   await again.getByRole('button', { name: 'Close' }).click();
 
   // The hunter stands next to Bob, and Cat is far away.
   const hunter = await touches(ada);
   await hunter.getByText('Bob was caught by you').waitFor();
-  await again.getByText(/You are out of this one/).waitFor();
+  // In this game, whoever is caught hunts from then on.
+  await again.locator('.side-chip.side-hunter').waitFor();
   assert.equal(hunter.url(), game);
   await hunter.goto(link);
   await hunter.getByText('The runner who wears that tag is somewhere else.').waitFor();
