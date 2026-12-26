@@ -415,7 +415,6 @@ export class MapEngine {
     if (this.sleeping) return void (this.missed.view = () => this.goTo(p, undefined, { instant: true, bearing: way }));
     this.aim = { p, way };
     if (this.steering) return;
-    this.map._fadeDuration = 0;
     clearTimeout(this.step);
     let last = performance.now();
     const next = () => {
