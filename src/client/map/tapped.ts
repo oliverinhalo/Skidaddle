@@ -16,7 +16,7 @@ export const PLACES: Kinds = [
 
 /** Places to keep out of. Never the park itself, or the pond in it could not be marked. */
 export const OFF_LIMITS_HERE: Kinds = [{
-  water: 'water', wetland: 'marsh', marsh: 'marsh', bog: 'marsh', swamp: 'marsh',
+  lake: 'lake', pond: 'pond', river: 'river', stream: 'stream', canal: 'canal', dock: 'dock', ocean: 'sea', swimming_pool: 'pool', wetland: 'marsh', marsh: 'marsh', bog: 'marsh', swamp: 'marsh',
   building: 'building', school: 'school', kindergarten: 'school', university: 'campus', college: 'campus', hospital: 'hospital',
   playground: 'playground', pitch: 'pitch', track: 'track', stadium: 'stadium', golf_course: 'golf course', zoo: 'zoo',
   railway: 'railway', industrial: 'site', quarry: 'site', military: 'site', garages: 'site', bus_station: 'site', cemetery: 'cemetery',
@@ -34,7 +34,7 @@ const LAYERS = ['landcover', 'landuse', 'water', 'park', 'building'];
 const CLOSEST = 14;
 
 const kindOf = (layer: string, p: Record<string, unknown>) =>
-  layer === 'water' || layer === 'building' ? layer : layer === 'park' ? 'reserve' : String(p.subclass ?? p.class);
+  layer === 'building' ? layer : layer === 'park' ? 'reserve' : String(p.subclass ?? p.class);
 
 /** Around everything loaded, which is every tile that is at least partly on the screen. */
 function loaded(map: MapLibre) {

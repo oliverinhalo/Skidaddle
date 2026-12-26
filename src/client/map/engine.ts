@@ -85,7 +85,7 @@ const polygon = (rings: number[][][]): GeoJSON.Feature => ({
 });
 /** Slanted lines, as on orienteering maps over ground that nobody may enter. The tile repeats without a seam. */
 function hatching(colour: string) {
-  const size = 28, half = 1.7;
+  const size = 22, half = 1.5;
   const data = new Uint8ClampedArray(size * size * 4);
   const rgb = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16));
   for (let y = 0; y < size; y++) {
@@ -225,10 +225,11 @@ export class MapEngine {
     const { map, theme } = this;
     for (const id of ['off', 'outside', 'edge', 'next', 'final', 'trails']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.02 });
     const under = map.getLayer('street-name') ? 'street-name' : undefined;
-    // Off limits is under the paper, so that whatever of it is outside the zone fades with the rest.
+    // Off limits is under the paper, so that whatever of it is outside the zone fades with the rest, and under the names of lakes.
+    const low = map.getLayer('water-name') ? 'water-name' : under;
     map.addImage('hatching', hatching(COURSE[theme]), { pixelRatio: 2 });
-    map.addLayer({ id: 'off', type: 'fill', source: 'off', paint: { 'fill-pattern': 'hatching' } }, under);
-    map.addLayer({ id: 'off-edge', type: 'line', source: 'off', layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 2.5 } }, under);
+    map.addLayer({ id: 'off', type: 'fill', source: 'off', paint: { 'fill-pattern': 'hatching' } }, low);
+    map.addLayer({ id: 'off-edge', type: 'line', source: 'off', layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 2.5 } }, low);
     // Out of bounds is simply off the map: it fades back to blank paper.
     map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': PAPER[theme], 'fill-opacity': theme === 'day' ? 0.8 : 0.78 } }, under);
     map.addLayer({ id: 'edge-case', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': PAPER[theme], 'line-width': 9 } });
@@ -579,7 +580,7 @@ export class MapEngine {
       this.corners.forEach((m) => m.remove());
       this.corners = points.map((p, i) => {
         const el = document.createElement('div');
-        el.className = `handle handle-${kind}${points.length > 8 ? ' handle-many' : ''}`;
+        el.className = `handle handle-${kind}${points.length > 8 || kind === 'area' ? ' handle-many' : ''}`;
         el.dataset.kind = kind;
         el.setAttribute('role', 'img');
         el.setAttribute('aria-label', kind === 'centre' ? 'Middle of the zone' : `Corner ${i + 1} of the ${kind === 'area' ? 'area' : 'zone'}`);

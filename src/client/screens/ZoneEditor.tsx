@@ -46,9 +46,9 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
   const base: Zone = mode === 'circle' ? { type: 'circle', ...circle } : { type: 'polygon', points };
   const draft: Zone = { ...base, off: areas.list };
   // Areas that the zone has been moved away from do no harm, and count again if it comes back.
-  const inside = drawn ? areas.list.filter((a, i) => i === areas.active || overlaps(base, a)) : [];
   const area = areas.active === null ? null : areas.list[areas.active];
   const begun = !!area && area.length < 3;
+  const inside = drawn ? areas.list.filter((a) => a.length > 2 && (a === area || overlaps(base, a))) : [];
   const checked = checkZone({ ...base, off: inside });
   const problem = typeof checked === 'string' ? checked : null;
 
@@ -147,7 +147,7 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
               map.fitZone();
             })} />
           ) : <span>{tip}</span>}
-          {marking ? <output>{begun ? `${area.length} of 3 corners` : !area && drawn && `${areas.list.length} of ${OFF_LIMITS.most}`}</output>
+          {marking ? <output>{begun ? `${area.length} of 3 corners` : area ? `${wide(zoneWidth({ type: 'polygon', points: area }))} wide` : drawn && `${areas.list.length} of ${OFF_LIMITS.most}`}</output>
             : mode === 'circle' ? <b aria-hidden="true">{wide(size)}</b>
             : <output>{points.length < 3 ? `${points.length} of 3 corners` : !problem && `${wide(size)} wide`}</output>}
         </div>
@@ -178,10 +178,10 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
             setSeeking(true);
             if (gps !== 'ok') void locator.start();
           }} />
-        {problem && drawn && !begun && <p className="problem" role="alert">{problem}</p>}
+        {problem && drawn && <p className="problem" role="alert">{problem}</p>}
         <div className="editor-actions">
           <button type="button" className="button" onClick={onCancel}>Cancel</button>
-          <button type="button" className="button primary" disabled={!!problem} onClick={() => {
+          <button type="button" className="button primary" disabled={!!problem || begun} onClick={() => {
             if (typeof checked === 'string') return;
             notePlace(place);
             onSave(checked);

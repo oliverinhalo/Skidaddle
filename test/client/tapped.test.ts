@@ -78,7 +78,7 @@ describe('what somebody means to mark off limits by a tap on the map', () => {
 
   it('is the lake, and never the park it is in', () => {
     const it = mark([homes, park, lake, wood])!;
-    expect(it.name).toBe('water');
+    expect(it.name).toBe('lake');
     expect(wide(it.points)).toBe(100);
     expect(mark([homes, park], 200, 200)).toBeNull();
   });
@@ -102,6 +102,6 @@ describe('what somebody means to mark off limits by a tap on the map', () => {
     // Part of the zone is off the screen, so the rest has to be loaded first.
     expect(tapped(map([area('water', 'river', 10, box(-9000, 200, 9000, 280))], 60), at(0, 240), OFF_LIMITS_HERE, 12, () => true, {
       smallest: true, around: box(-3000, -3000, 3000, 3000).slice(1).map(([lng, lat]) => ({ lat, lng })),
-    })).toEqual({ name: 'water', points: [] });
+    })).toEqual({ name: 'river', points: [] });
   });
 });
