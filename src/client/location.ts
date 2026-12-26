@@ -45,6 +45,8 @@ class Locator {
   private walkTo: LatLng | null = null;
   private walker = 0;
   private stillness = new Stillness();
+  /** What was heard over Bluetooth and is still to be told. Goes along on the detour. The witness sets this. */
+  heard: () => [beacon: string, dbm: number][] = () => [];
 
   constructor() {
     setInterval(() => {
@@ -177,18 +179,22 @@ class Locator {
     const sent = net.send({ t: 'loc', ...loc });
     if (sent || native) this.sentAt = now;
     // Backgrounded Android can freeze the page's own networking. Then go through the system's.
-    if (native && (!sent || (hidden && !net.lively)) && now - this.detourAt >= DETOUR_EVERY) {
-      this.detourAt = now;
-      const { code } = net.get();
-      const token = code && net.token(code);
-      if (token) {
-        void CapacitorHttp.post({
-          url: `${SERVER}/api/games/${code}/loc`,
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-          data: loc,
-        }).catch(() => {});
-      }
-    }
+    if (native && (!sent || (hidden && !net.lively)) && now - this.detourAt >= DETOUR_EVERY) this.detour();
+  }
+
+  /** Also called by hand, for something heard that cannot wait for its turn. */
+  detour() {
+    const { me } = this.snap;
+    const { code } = net.get();
+    const token = code && net.token(code);
+    if (!native || !this.sharing || !me || !token) return;
+    this.detourAt = Date.now();
+    const heard = this.heard();
+    void CapacitorHttp.post({
+      url: `${SERVER}/api/games/${code}/loc`,
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      data: { lat: me.lat, lng: me.lng, acc: me.acc, ...(heard.length > 0 && { heard }) },
+    }).catch(() => {});
   }
 
   // ---- practice games: tap the map to walk ---------------------------------------

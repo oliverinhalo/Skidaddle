@@ -3,12 +3,12 @@ import { beforeEach, expect, it, vi } from 'vitest';
 /** The Android app: positions come from the system, which carries on while the page is hidden. */
 let fix: (p: object) => void;
 let line: { open: boolean; lively: boolean };
-const post = vi.fn(async () => {});
+const post = vi.fn(async (_: { data: object }) => {});
 const send = vi.fn(() => line.open);
 const beat = vi.fn();
 
 vi.mock('@capacitor/core', () => ({
-  CapacitorHttp: { post: () => post() },
+  CapacitorHttp: { post: (o: { data: object }) => post(o) },
   registerPlugin: () => ({
     addWatcher: async (_: object, fn: (p: object) => void) => {
       fix = fn;
@@ -31,6 +31,7 @@ async function walk(seconds: number) {
   }
 }
 
+let locator: typeof import('../../src/client/location').locator;
 beforeEach(async () => {
   vi.resetModules();
   vi.useFakeTimers();
@@ -38,7 +39,7 @@ beforeEach(async () => {
   line = { open: true, lively: true };
   vi.stubGlobal('document', { hidden: true });
   vi.stubGlobal('window', { setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms), setInterval: () => 0 });
-  const { locator } = await import('../../src/client/location');
+  ({ locator } = await import('../../src/client/location'));
   await locator.start();
   locator.share(true);
 });
@@ -59,4 +60,27 @@ it.each([
   await walk(60);
   expect(post.mock.calls.length).toBeGreaterThanOrEqual(9);
   expect(post.mock.calls.length).toBeLessThanOrEqual(12);
+});
+
+it('takes along what was heard over Bluetooth', async () => {
+  line = { open: true, lively: false };
+  const heard: [string, number][] = [['a-hunter', -60]];
+  locator.heard = () => heard.splice(0);
+  await walk(12);
+  const bodies = post.mock.calls.map(([o]) => o.data);
+  expect(bodies[0]).toMatchObject({ acc: 5, heard: [['a-hunter', -60]] });
+  expect(bodies[1]).not.toHaveProperty('heard');
+});
+
+it('does not wait for its turn when asked to hurry, but only says where we are while the game is on', async () => {
+  line = { open: true, lively: false };
+  await walk(6);
+  const before = post.mock.calls.length;
+  locator.heard = () => [['a-hunter', -60]];
+  locator.detour();
+  expect(post.mock.calls.length).toBe(before + 1);
+  expect(post.mock.lastCall![0].data).toHaveProperty('heard');
+  locator.share(false);
+  locator.detour();
+  expect(post.mock.calls.length).toBe(before + 1);
 });

@@ -13,6 +13,7 @@ import { amWaiting, mySide } from '../rescue';
 import { toast } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { speak } from '../voice';
+import { followWitness } from '../witness';
 import { Lobby } from './Lobby';
 import { Mini } from './Mini';
 import { Play } from './Play';
@@ -44,6 +45,7 @@ export function Game({ state }: { state: StateMsg }) {
   useEffect(() => (map && toKeep ? keepMap(JSON.parse(toKeep) as Zone, map.askAgain) : undefined), [map, toKeep]);
   useEffect(() => net.onEvent(announce), []);
   useEffect(followGame, []);
+  useEffect(followWitness, []);
 
   // Location: asked for in the lobby, shared only while the game is running.
   useEffect(() => {

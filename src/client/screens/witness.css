@@ -1,0 +1,2 @@
+/* No gap to what is above, as in the rest of the stack. */
+.lobby .witness-line { margin-top: calc(var(--s6) * -1); }

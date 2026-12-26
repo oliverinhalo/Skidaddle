@@ -19,6 +19,7 @@ import { NameForm } from './Home';
 import { COMPASS_ONLY, Modes, mustReach } from './objectives';
 import { SaveMap } from './SaveMap';
 import { TalkLine } from './Talk';
+import { WitnessLine } from './Witness';
 import { ZoneEditor } from './ZoneEditor';
 
 const RESCUE = 'Caught runners wait where they are. A friend sets them free by standing next to them for 10 seconds.';
@@ -135,6 +136,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
         </header>
 
         {!game.practice && gps !== 'ok' && <LocationCard gps={gps} />}
+        <WitnessLine state={state} />
 
         {you.host ? (
           <section className="zone-cards">
