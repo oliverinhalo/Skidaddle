@@ -715,6 +715,106 @@ async function catching() {
   await dan.getByText('Bob was caught by Ada').waitFor();
 }
 
+/** Makes a phone believe that this is the Android app, with a stand-in for Bluetooth. `radio.be` is what it was last told to do. */
+const inTheApp = (page, can) => page.context().addInitScript((can) => {
+  const listeners = {};
+  const radio = (window.radio = {
+    can,
+    turn: (change) => listeners.state(Object.assign(radio.can, change)),
+    hear: (heard) => listeners.heard({ heard }),
+  });
+  const does = {
+    Witness: {
+      state: () => ({ ...radio.can }),
+      allow: () => Object.assign(radio.can, { allowed: 'yes' }),
+      be: (duty) => void (radio.be = duty),
+    },
+    BackgroundGeolocation: { removeWatcher: () => {}, openSettings: () => {} },
+  };
+  const headers = Object.entries(does).map(([name, methods]) => ({
+    name,
+    methods: [...Object.keys(methods).map((m) => ({ name: m, rtype: 'promise' })), { name: 'addListener' }, { name: 'removeListener' }, { name: 'addWatcher' }],
+  }));
+  window.CapacitorCustomPlatform = { name: 'android' };
+  window.Capacitor = {
+    PluginHeaders: headers,
+    nativePromise: async (plugin, method, options) => does[plugin][method](options),
+    nativeCallback: async (plugin, method, options, fn) => {
+      if (method === 'addListener') listeners[options.eventName] = fn;
+      if (method === 'addWatcher') {
+        navigator.geolocation.watchPosition(({ coords: c }) => fn({ latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, bearing: c.heading }));
+      }
+      return 'id';
+    },
+  };
+}, can);
+
+/** Two phones in the app settle a catch by Bluetooth, although the runner does not answer. */
+async function bluetooth() {
+  const ada = await phone('bluetooth-ada', { at: metres(0, 0) });
+  const bob = await phone('bluetooth-bob', { at: metres(12, 0), colorScheme: 'dark' });
+  const cat = await phone('bluetooth-cat', { at: metres(-150, 0) });
+  await inTheApp(ada, { allowed: 'ask', on: true, sends: true, listens: true });
+  await inTheApp(bob, { allowed: 'yes', on: false, sends: true, listens: true });
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const code = new URL(ada.url()).pathname.slice(1);
+  for (const [page, name] of [[bob, 'Bob'], [cat, 'Cat']]) {
+    await page.goto(`${SITE}/${code}`);
+    await page.getByLabel('Your name').fill(name);
+    await page.press('Join game');
+    await page.locator('.waiting-line').waitFor();
+  }
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+
+  // One question at a time: first where they are, and only then this.
+  assert.equal(await ada.locator('.witness-line').count(), 0, 'asked about Bluetooth before location');
+  await ada.press('Turn on location');
+  await ada.locator('.witness-line').waitFor();
+  await ada.screenshot({ path: `${SHOTS}/bluetooth-ask.png` });
+  await ada.press(/^Let phones settle catches/);
+  await ada.locator('.witness-line').waitFor({ state: 'detached' });
+  await bob.press('Turn on location');
+  await bob.getByText('Bluetooth is off').waitFor();
+  await bob.screenshot({ path: `${SHOTS}/bluetooth-off.png` });
+  await bob.evaluate(() => window.radio.turn({ on: true }));
+  await bob.locator('.witness-line').waitFor({ state: 'detached' });
+  assert.equal(await cat.locator('.witness-line').count(), 0, 'the website was asked for something it cannot do');
+
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  await ada.getByRole('button', { name: /^Blitz/ }).click();
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
+  await ada.press('Start the game');
+  await ada.locator('.side-chip.side-hunter').waitFor();
+  await ada.waitForFunction(() => window.radio.be?.beacon);
+  await bob.waitForFunction(() => window.radio.be?.listen.length);
+  const sent = await ada.evaluate(() => window.radio.be);
+  const listens = await bob.evaluate(() => window.radio.be);
+  assert.deepEqual(sent, { beacon: listens.listen[0], listen: [], hard: false });
+  assert.deepEqual(listens, { beacon: null, listen: [sent.beacon], hard: false }, 'a runner can be found by Bluetooth');
+
+  await bob.locator('.reveal').waitFor({ state: 'detached' });
+  await ada.locator('.reveal').waitFor({ state: 'detached' });
+  await ada.press('Catch a runner');
+  await ada.press('Bob', { exact: true });
+  await bob.getByRole('heading', { name: 'Did Ada catch you?' }).waitFor();
+  await bob.waitForFunction(() => window.radio.be.hard);
+  // Somewhere near is no proof.
+  const hear = (dbm) => bob.evaluate(([beacon, dbm]) => window.radio.hear([[beacon, dbm]]), [sent.beacon, dbm]);
+  await hear(-80);
+  await bob.waitForTimeout(2500);
+  assert.equal(await bob.locator('.side-chip.side-runner').count(), 1, 'caught by a hunter who was only near');
+  await hear(-55);
+  await cat.getByText('Bob was caught by Ada').waitFor();
+  await bob.waitForFunction(() => !window.radio.be.listen.length);
+}
+
 /** A screen that breaks mid-game brings itself back once, then stops and offers a way in. */
 async function recovery() {
   const page = await phone('recovery');
@@ -1150,7 +1250,7 @@ try {
   assert.match(html, /og:title" content="Join game BCDFG on Skiddadle"/);
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
-  const runs = { friends, rounds, compass, rescue, catching, recovery, practice, talk, layouts, updates, signal };
+  const runs = { friends, rounds, compass, rescue, catching, bluetooth, recovery, practice, talk, layouts, updates, signal };
   const only = process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {
     failed = true;

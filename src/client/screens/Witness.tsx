@@ -40,7 +40,7 @@ export function WitnessLine({ state }: { state: StateMsg }) {
       <span>
         <b>{refused ? 'Bluetooth is not allowed' : 'Let phones settle catches'}</b>
         <small>
-          {!refused ? 'Your phone checks who is really next to you when someone is caught. It uses Bluetooth, and only during the game.'
+          {!refused ? 'When someone is caught, your phone checks over Bluetooth who is really next to you. Only during a game.'
             : `Tap to open the settings and allow ${isIOS ? 'Bluetooth' : 'nearby devices'}, so your phone can settle catches`}
         </small>
       </span>

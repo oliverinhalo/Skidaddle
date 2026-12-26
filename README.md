@@ -11,6 +11,7 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **The zone** is a circle, any shape you tap out, or a park: tap one and take its outline from the map. It keeps shrinking. The host sees how small it will get, drawn to size on the map. Stay outside too long and hunters see you live.
 - **Off limits**: tap a pond or a building inside the zone, or mark out a road, and nobody may go there. It is hatched on the map, as on an orienteering map, and being in it counts as being outside.
 - **Catching**: the hunter taps the name of who they caught, or types the four digits on the runner's screen. Nobody can make a catch up, and nobody can deny one:
+  - Side by side, the two phones settle it, and nobody is asked anything. In the apps, a runner's phone listens for the hunter's over Bluetooth.
   - Too far apart, and the server refuses it. The hunter then has to wait 30 seconds, so naming people is no way to find them.
   - Somewhere near each other, and the runner is asked. If they say no, or nothing, the host decides, and is shown how far apart the two phones were. The host never decides about themselves.
 - **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
@@ -82,11 +83,11 @@ If a test fails, nothing is published and the old version stays up. A game in pr
 
 ## Phone apps
 
-The website works everywhere. The apps add two things: they keep sharing your location with the screen off, and they show the game outside the app. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
+The website works everywhere. The apps add three things: they keep sharing your location with the screen off, they show the game outside the app, and their phones can tell who is right next to whom when someone is caught. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
 
 **Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out the updater in `ShellPlugin.java` and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there.
 
-**iPhone.** Use Safari, then **Share > Add to Home Screen**. Each release also has `skiddadle-iphone-unsigned.ipa`. Apple only lets it install once it is signed with an Apple account, which tools such as Sideloadly or AltStore can do. To build and sign it yourself, on a Mac with Xcode:
+**iPhone.** Use Safari, then **Share > Add to Home Screen**. Each release also has `skiddadle-iphone-unsigned.ipa`. Apple only lets it install once it is signed with an Apple account, which tools such as Sideloadly or AltStore can do. A hunter's iPhone can only be heard over Bluetooth while the app is open on it. A runner's goes on listening when it is locked. To build and sign it yourself, on a Mac with Xcode:
 
 ```sh
 SERVER_URL=https://skiddadle.your-name.workers.dev npm run ios
@@ -116,6 +117,7 @@ npm run build && npm run e2e   # whole games in real browsers
 
 - Locations are sent only while a game is running.
 - The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed, or has asked for help. It is not hidden in the app: it is not there.
+- Bluetooth is only for the apps, only during a game, and only if you allow it. Hunters' phones send out a number that is new in every round and says nothing about who they are. Runners' phones only listen, so nobody can find a runner this way, and only the runner's own phone can say that a hunter was right beside it.
 - If a runner says they were not caught, whoever decides is told about how far apart the two phones were, and nobody else is.
 - What you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button. Messages are kept with the game, so that somebody who reconnects can read them.
 - Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound.

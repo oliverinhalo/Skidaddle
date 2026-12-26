@@ -232,11 +232,11 @@ describe('what was heard', () => {
     await later(500);
     hear([HUNTER, CLOSE + 5], [OTHER, THERE]);
     await later(500);
-    hear([HUNTER, CLOSE]);
+    hear([HUNTER, CLOSE], [OTHER, THERE + 3]);
     expect(sent('heard')).toHaveLength(2);
     await later(1000);
     // The strongest of each since the last time.
-    expect(sent('heard')[2]).toEqual({ t: 'heard', heard: [[HUNTER, CLOSE + 5], [OTHER, THERE]] });
+    expect(sent('heard')[2]).toEqual({ t: 'heard', heard: [[HUNTER, CLOSE + 5], [OTHER, THERE + 3]] });
   });
 
   it('keeps saying so for as long as they stay', async () => {
