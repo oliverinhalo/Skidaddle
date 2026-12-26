@@ -4,6 +4,9 @@ import {
   LngLatBounds,
   Map as MapLibre,
   Marker,
+  type VectorTileSource,
+  addProtocol,
+  importScriptInWorkers,
   setWorkerUrl,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -13,9 +16,12 @@ import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } 
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
 import { wide } from '../ui/format';
+import { fromKept, missed, viaKept } from './kept';
+import keptUrl from './kept.worker.js?url';
 import { type Theme, mapStyle } from './style';
 
 setWorkerUrl(workerUrl);
+addProtocol('kept', fromKept);
 // This file is loaded while the home screen is idle. The map's other half can come then too.
 void fetch(workerUrl, { priority: 'low' }).catch(() => {});
 
@@ -66,6 +72,10 @@ const GLIDE = 1000;
 const SEEN = 1 / 3;
 const FOLLOW = 700;
 const STEER = 130;
+/** How long names on the map take to fade in. After the smallest move, the map is drawn every frame until they have. */
+const FADE = 150;
+/** Dots of the screen that the map moves at a time while it keeps up with someone. */
+const STRIDE = 1.5;
 const ease = (t: number) => t * t * (3 - 2 * t);
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 const ring = (points: LatLng[]) => {
@@ -131,8 +141,11 @@ export class MapEngine {
       zoom: 13,
       maxPitch: 65,
       attributionControl: false,
-      fadeDuration: 150,
+      fadeDuration: FADE,
+      transformRequest: viaKept,
     });
+    void importScriptInWorkers(keptUrl).catch(() => {});
+    this.map.on('error', (e) => missed(e.error));
     this.map.addControl(new AttributionControl({ compact: true }), 'top-left');
     this.map.on('style.load', () => this.dress());
     // Show the map credit in full at first, then fold it to its button.
@@ -183,6 +196,7 @@ export class MapEngine {
       stop();
       this.held = false;
       this.touched = true;
+      this.map._fadeDuration = FADE;
       // A second finger means they are zooming.
       if (!e.isPrimary || e.button !== 0 || !this.onHold) return;
       from = { x: e.clientX, y: e.clientY };
@@ -213,6 +227,12 @@ export class MapEngine {
     this.stopMoving();
     this.map.remove();
   }
+
+  /** Fetches the map under it all again, or takes it from the phone. */
+  askAgain = () => {
+    const from = this.map.getSource('osm') as VectorTileSource | undefined;
+    from?.setUrl(from.url);
+  };
 
   setTheme(theme: Theme) {
     if (theme === this.theme) return;
@@ -388,7 +408,8 @@ export class MapEngine {
   private step = 0;
   /**
    * Keeping up with someone on foot moves the map a few pixels a second, and drawing the map is the
-   * most expensive thing a phone does here. So draw it once for each dot of the screen it moves, not every frame.
+   * most expensive thing a phone does here. So draw it once every dot or two, not every frame, and let names
+   * change at once: fading them over would have it drawn all the time after all.
    */
   private follow(p: LatLng, shift: [number, number], bearing = this.map.getBearing()): boolean {
     const { map } = this;
@@ -400,8 +421,9 @@ export class MapEngine {
     const turn = turnBetween(turned, bearing);
     // Turning moves the far corners of the screen the most.
     const dots = (Math.hypot(to.x - middle[0], to.y - middle[1]) + (Math.abs(turn) * Math.hypot(w, h)) / 115) * devicePixelRatio;
-    const steps = Math.ceil(dots);
+    const steps = Math.ceil(dots / STRIDE);
     if (steps > FOLLOW / 33) return false;
+    this.map._fadeDuration = 0;
     const next = (i: number) => {
       // Fingers on the map come first.
       if (i > steps || this.touched) return;
@@ -466,6 +488,7 @@ export class MapEngine {
     clearTimeout(this.steering);
     this.steering = 0;
     this.aim = null;
+    this.map._fadeDuration = FADE;
   };
 
   /** Metres from the middle of the view to its nearest edge, for sizing new zones. */

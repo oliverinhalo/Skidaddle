@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { type GameEvent, type PowerUp, SAYINGS, type StateMsg } from '../../shared/protocol';
-import { inPlay, stepOut, zoneCenter } from '../../shared/zone';
+import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
 import { notify, nudge, play } from '../fx';
 import { followGame } from '../live';
 import { locator, useMe } from '../location';
 import { MapEngine } from '../map/engine';
+import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
 import { SERVER, keepAwake, native } from '../platform';
 import { amWaiting, mySide } from '../rescue';
@@ -38,6 +39,9 @@ export function Game({ state }: { state: StateMsg }) {
     return () => engine.destroy();
   }, []);
   useEffect(() => map?.setTheme(theme), [map, theme]);
+  // The map of the zone, for places with no signal. Practice is played from one spot.
+  const toKeep = game.zone && game.phase !== 'ended' && !game.practice && link === 'open' ? JSON.stringify(game.zone) : '';
+  useEffect(() => (map && toKeep ? keepMap(JSON.parse(toKeep) as Zone, map.askAgain) : undefined), [map, toKeep]);
   useEffect(() => net.onEvent(announce), []);
   useEffect(followGame, []);
 
