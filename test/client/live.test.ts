@@ -41,7 +41,7 @@ vi.mock('react', () => ({ useSyncExternalStore: (_: unknown, get: () => unknown)
 
 const player = (id: string, role: PublicPlayer['role'], more: Partial<PublicPlayer> = {}): PublicPlayer => ({
   id, name: id, role, startRole: role, pin: 'auto', online: true, gps: 'ok', bot: false, lost: false, exposed: false, waiting: false,
-  catches: 0, distance: 0, caughtAt: null, caughtBy: null, caughtHow: null, points: 0, ...more,
+  catches: 0, distance: 0, caughtAt: null, caughtBy: null, caughtHow: null, points: 0, witness: false, wears: false, ...more,
 });
 
 /** Ten minutes into a half-hour game, with one hunter and two runners. */
@@ -53,9 +53,9 @@ function game(role: 'hunter' | 'runner' | 'out', change: { game?: Partial<StateM
       code: 'BCDFG', phase: 'active', practice: false, settings: DEFAULTS, zone: { type: 'circle', center: home, radius: 500 },
       live: { base: { type: 'circle', center: home, radius: 500 }, from: circle, to: circle, start: 0, end: 0, stage: 0, stages: 0 },
       hostId: 'Ana', startedAt: T - 12 * MIN, hideUntil: T - 10 * MIN, endsAt: T + 20 * MIN, endedAt: 0, nextPing: T + MIN,
-      drop: null, objectives: null, waiting: [], floor: { speakers: [], asking: [] }, winner: null, pause: null, rounds: 0, ...change.game,
+      drop: null, objectives: null, waiting: [], floor: { speakers: [], asking: [] }, winner: null, pause: null, claims: [], rounds: 0, ...change.game,
     },
-    you: { id: 'Me', role, host: false, tag: '', powerups: { ghost: 0, decoy: 0, scan: 0 }, armed: null, lastPing: null, outsideSince: null, lead: null, safeUntil: null, ...change.you },
+    you: { id: 'Me', role, host: false, tag: '', powerups: { ghost: 0, decoy: 0, scan: 0 }, armed: null, lastPing: null, outsideSince: null, lead: null, safeUntil: null, grab: null, beacon: null, listen: [], ...change.you },
     players: change.players ?? [player('Me', role), player('Ana', role === 'hunter' ? 'runner' : 'hunter'), player('Ben', 'runner')],
     pings: change.pings ?? {}, marks: {}, live: {},
   };
@@ -84,6 +84,16 @@ beforeEach(() => {
 });
 
 describe('what the lock screen says', () => {
+  it('says when somebody is waiting for an answer about a catch, before anything else about the game', async () => {
+    const claim = { by: 'Ana', id: 'Me', judge: null, said: null, metres: null, until: T + 20_000 };
+    const outside = { outsideSince: T - 5000 };
+    expect(await says(game('runner', { game: { claims: [claim] }, you: outside }))).toMatchObject({ title: 'Were you caught?', detail: 'Ana says so. Open the game to answer', urgent: true });
+    expect(await says(game('runner', { game: { claims: [{ ...claim, id: 'Ben', judge: 'Me', said: 'no' }] } }))).toMatchObject({ title: 'You decide', urgent: true });
+    // Somebody else decides now, so there is nothing to answer.
+    expect((await says(game('runner', { game: { claims: [{ ...claim, judge: 'Ben', said: 'no' }] } })))?.title).not.toBe('Were you caught?');
+    expect(await says(game('runner', { you: { grab: { by: 'Ana', at: T + 4000 } } }))).toMatchObject({ title: 'Get away!', detail: 'Ana is right next to you', urgent: true });
+  });
+
   it('tells a runner how near the nearest hunter is, on this phone’s own clock', async () => {
     const view = await says(game('runner'), { Ana: at(152, 45) });
     expect(view).toEqual({
