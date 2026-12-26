@@ -21,7 +21,7 @@ void fetch(workerUrl, { priority: 'low' }).catch(() => {});
 
 export interface Pip extends LatLng {
   id: string;
-  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop' | 'mark' | 'control' | 'waiting';
+  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop' | 'mark' | 'control' | 'waiting' | 'start';
   /** Colour of the player the pip belongs to. */
   side: 'hunter' | 'runner';
   label?: string;
@@ -76,7 +76,7 @@ const ring = (points: LatLng[]) => {
 const spoken = ({ id, kind, side, label = 'Someone', note, why, number }: Pip) =>
   kind === 'me' ? 'You'
     : kind === 'control' ? `Objective ${number}`
-    : kind === 'drop' || kind === 'mark' ? label
+    : kind === 'drop' || kind === 'mark' || kind === 'start' ? label
     // Not how long ago. That changes every second, and the list below the map says it.
     : kind === 'ping' ? (id === 'last' ? 'Your last ping' : `${label}, last ping`)
     : [label, side, why, note].filter(Boolean).join(', ');
@@ -319,14 +319,14 @@ export class MapEngine {
     this.fit(k ? zoneRing(this.base, k) : baseRing(this.base), opts);
   }
 
-  fit(points: LatLng[], { pitch = 0, instant = false } = {}) {
+  fit(points: LatLng[], { pitch = 0, instant = false, edge = 28 } = {}) {
     if (!points.length) return;
-    if (this.sleeping) return void (this.missed.view = () => this.fit(points, { pitch, instant: true }));
+    if (this.sleeping) return void (this.missed.view = () => this.fit(points, { pitch, instant: true, edge }));
     this.letGo();
     this.zooming.until = 0;
     const b = new LngLatBounds();
     for (const p of points) b.extend([p.lng, p.lat]);
-    this.map.fitBounds(b, { padding: this.room(28), pitch, bearing: 0, maxZoom: 17.5, duration: instant ? 0 : 900 });
+    this.map.fitBounds(b, { padding: this.room(edge), pitch, bearing: 0, maxZoom: 17.5, duration: instant ? 0 : 900 });
   }
 
   goTo(p: LatLng, zoom?: number, { instant = false, bearing }: { instant?: boolean; bearing?: number } = {}) {
@@ -491,7 +491,7 @@ export class MapEngine {
   private paintPip({ el, pip }: Shown, before: Pip | null) {
     const dot = el.children[3] as HTMLElement;
     const tag = el.children[4] as HTMLElement;
-    const initial = pip.kind === 'me' || pip.kind === 'drop' || pip.kind === 'mark' ? ''
+    const initial = pip.kind === 'me' || pip.kind === 'drop' || pip.kind === 'mark' || pip.kind === 'start' ? ''
       : pip.kind === 'control' ? String(pip.number)
       : [...(pip.label ?? '')][0]?.toUpperCase() ?? '';
     if (dot.textContent !== initial) dot.textContent = initial;
@@ -550,7 +550,7 @@ export class MapEngine {
       this.corners.forEach((m) => m.remove());
       this.corners = points.map((p, i) => {
         const el = document.createElement('div');
-        el.className = `handle handle-${kind}`;
+        el.className = `handle handle-${kind}${points.length > 8 ? ' handle-many' : ''}`;
         el.dataset.kind = kind;
         el.setAttribute('role', 'img');
         el.setAttribute('aria-label', kind === 'corner' ? `Corner ${i + 1} of the zone` : 'Middle of the zone');

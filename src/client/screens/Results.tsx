@@ -15,6 +15,7 @@ import { IconButton, Sheet, toast, useClearance } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { drawPoster } from './poster';
 import { TalkLine } from './Talk';
+import { WayBackLine, useWayBack } from './WayBack';
 
 /** However long the game was, its replay takes about this long. */
 const REPLAY_SECONDS = 30;
@@ -35,7 +36,12 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const infection = game.settings.infection;
   const best = useBest(state, replay);
 
-  useClearance(map, panel, 16, () => map.fitZone({ pitch: 30 }));
+  const { way, back } = useWayBack(replay, game.startedAt, game.practice);
+  const [homing, setHoming] = useState(false);
+  const home = homing ? way : null;
+  /** Closer each time half of the way is done. */
+  const leg = home && Math.floor(Math.log2(home.far));
+  useClearance(map, panel, 16, () => (home ? map.fit([home.me, home.start], { edge: 48 }) : map.fitZone({ pitch: 30 })));
   useEffect(() => void net.send({ t: 'replay' }), []);
 
   useEffect(() => {
@@ -67,7 +73,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   }, [replay, playing]);
 
   useEffect(() => {
-    if (!replay) return;
+    if (!replay || home) return;
     const t = game.startedAt + at * span;
     head.current = t;
     map.setZone(game.zone, zoneStateAt(replay.plan, t), () => head.current);
@@ -89,7 +95,27 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     }
     map.setPips(pips);
     map.setTrails(trails);
-  }, [map, replay, at]);
+  }, [map, replay, at, !home]);
+  useEffect(() => {
+    if (!home) return;
+    map.setPips([
+      { id: 'start', kind: 'start', side: 'runner', label: 'Start', ...home.start },
+      { id: 'me', kind: 'me', side: you.role === 'hunter' ? 'hunter' : 'runner', ...home.me },
+    ]);
+    map.setTrails([]);
+  }, [map, home?.me, home?.start]);
+  useEffect(() => {
+    if (home) map.fit([home.me, home.start], { edge: 48 });
+  }, [map, leg]);
+  const stopHoming = () => {
+    if (homing) map.fitZone({ pitch: 30 });
+    setHoming(false);
+  };
+  useEffect(() => {
+    if (!back || !homing) return;
+    stopHoming();
+    toast('You are back at the start');
+  }, [back]);
   useEffect(() => {
     const id = setInterval(() => placeNames(map.map.getContainer(), 'hunter'), 250);
     return () => clearInterval(id);
@@ -108,6 +134,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const moments = useMemo(() => (replay ? momentsOf(game, players, replay) : []), [replay]);
   /** Plays the run-up to a moment, close enough to see it happen. */
   const watch = (m: Moment) => {
+    stopHoming();
     panel.current?.scrollTo({ top: 0 });
     setAt(Math.max(0, (m.at - game.startedAt) / span - 0.06));
     setPlaying(true);
@@ -164,9 +191,17 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         <p>{objectiveVerdict(game, players) ?? (game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`)}</p>
         {best && <p className="best">{best}</p>}
       </header>
+      {way && (
+        <WayBackLine way={way} on={homing} map={map} onClick={() => {
+          setPlaying(false);
+          if (homing) stopHoming();
+          else setHoming(true);
+        }} />
+      )}
       {tookPart ? <>
         <div className="replay">
           <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause replay' : 'Play replay'} onClick={() => {
+            stopHoming();
             if (at >= 1) setAt(0);
             if (!playing) map.fitZone({ pitch: 30 });
             setPlaying(!playing);
@@ -174,7 +209,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           <div className="scrub">
           <span className="ticks" aria-hidden="true">{moments.map((m) => <i key={m.kind} style={{ left: `${((m.at - game.startedAt) / span) * 100}%` }} />)}</span>
           <input type="range" min={0} max={1000} value={Math.round(at * 1000)} aria-label="Replay position"
-            aria-valuetext={clock(at * span)} onChange={(e) => { setPlaying(false); setAt(Number(e.target.value) / 1000); }} />
+            aria-valuetext={clock(at * span)} onChange={(e) => { stopHoming(); setPlaying(false); setAt(Number(e.target.value) / 1000); }} />
           </div>
           <b aria-hidden="true">{clock(at * span)}</b>
         </div>
