@@ -121,6 +121,7 @@ export interface Player {
   caughtAt: number | null;
   caughtBy: string | null;
   caughtHow: CatchHow | null;
+  caughtProof: Proof | null;
   tag: string;
   powerups: { ghost: number; decoy: number; scan: number };
   armed: 'ghost' | 'decoy' | null;
@@ -278,6 +279,7 @@ export class Game {
       p.wait ??= null;
       p.safeUntil ??= p.rescues ??= 0;
       p.claimAfter ??= 0;
+      p.caughtProof ??= null;
       p.witness ??= false;
       p.beacon ??= '';
       p.heard ??= {};
@@ -398,6 +400,7 @@ export class Game {
       caughtAt: null,
       caughtBy: null,
       caughtHow: null,
+      caughtProof: null,
       tag: '',
       powerups: { ghost: 0, decoy: 0, scan: 0 },
       armed: null,
@@ -1130,7 +1133,7 @@ export class Game {
     for (const q of there) q.rescues++;
     d.freed = [...d.freed, { id: p.id, by: p.caughtBy, at: p.caughtAt! - d.startedAt, until: now - d.startedAt }].slice(-FREED_KEPT);
     p.role = 'runner';
-    p.wait = p.caughtAt = p.caughtBy = p.caughtHow = null;
+    p.wait = p.caughtAt = p.caughtBy = p.caughtHow = p.caughtProof = null;
     p.tag = this.freeTag();
     p.safeUntil = now + RESCUE_SAFE;
     this.tell({ kind: 'freed', id: p.id, by }, (q) => q.role === 'runner');
@@ -1456,6 +1459,7 @@ export class Game {
     p.caughtAt = this.d.pause?.at ?? now;
     p.caughtBy = by?.id ?? null;
     p.caughtHow = how;
+    p.caughtProof = proof;
     if (by) by.catches++;
     const { powerups } = p;
     this.toSidelines(p, to);
@@ -1503,7 +1507,7 @@ export class Game {
     if (role === 'runner') {
       const by = p.caughtBy && this.player(p.caughtBy);
       if (by) by.catches = Math.max(0, by.catches - 1);
-      p.caughtAt = p.caughtBy = p.caughtHow = null;
+      p.caughtAt = p.caughtBy = p.caughtHow = p.caughtProof = null;
       p.tag = this.freeTag();
       if (p.startRole === 'hunter') p.startRole = 'runner';
     }
@@ -1838,6 +1842,7 @@ export class Game {
         caughtAt: p.caughtAt,
         caughtBy: p.caughtBy,
         caughtHow: p.caughtHow,
+        caughtProof: p.caughtProof,
         points: p.points,
         witness: p.witness,
         wears: !!p.wears,

@@ -112,6 +112,8 @@ describe('a hunter says who they caught', () => {
     expect(bob.role).toBe('runner');
     send(dan, { t: 'judge', by: ada.id, id: bob.id, yes: true });
     expect(caught()).toEqual([expect.objectContaining({ id: bob.id, proof: 'judge' })]);
+    // For everyone to see when the game is over.
+    expect(view(cat).players.find((p) => p.id === bob.id)!.caughtProof).toBe('judge');
   });
 
   it('does not count when the host says so, and the hunter waits', () => {

@@ -713,6 +713,11 @@ async function catching() {
   assert.equal(await bob.locator('.side-chip.side-runner').count(), 1, 'caught although they got away');
   await bob.stand(105, 0);
   await dan.getByText('Bob was caught by Ada').waitFor();
+  await dan.press('Menu');
+  await dan.press('End game');
+  await dan.press('End it for everyone');
+  await dan.getByText(/^Caught at .* by Ada, who stayed close$/).waitFor();
+  await dan.screenshot({ path: `${SHOTS}/catch-results.png` });
 }
 
 /** A screen that breaks mid-game brings itself back once, then stops and offers a way in. */

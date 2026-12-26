@@ -36,6 +36,8 @@ export interface PublicPlayer {
   caughtAt: number | null;
   caughtBy: string | null;
   caughtHow: CatchHow | null;
+  /** What settled it, so that nobody has to argue about it afterwards. */
+  caughtProof: Proof | null;
   /** Across every round of this game so far. */
   points: number;
   /** Their phone listens for hunters over Bluetooth, or lets itself be heard. See `You.listen`. */
