@@ -57,8 +57,8 @@ export function pingCall(runners: Foe[], me: LatLng, facing: number | null): str
 /** The same for a compass-only game, where all a hunter gets is a way to go. */
 export const leadCall = (lead: Lead, facing: number | null) => `Nearest runner, ${far(lead.metres)}, ${wayWords(lead.bearing, facing)}`;
 
-export const outsideCall = (me: LatLng, home: LatLng, facing: number | null) =>
-  `Outside the zone. Go ${wayWords(bearing(me, home), facing).replace('to your ', '').replace('behind you', 'back')}`;
+export const outsideCall = (me: LatLng, home: LatLng, facing: number | null, off = false) =>
+  `${off ? 'Off limits' : 'Outside the zone'}. Go ${wayWords(bearing(me, home), facing).replace('to your ', '').replace('behind you', 'back')}`;
 
 const TIMES = [30, 10, 5, 2, 1];
 /** As the clock passes each of these, and not when it starts below one. */

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  forgetZone, lastGame, nameFor, notePlace, rememberGame, renameZone, sameZone, savedZones, wayToZone, zoneWidth,
+  forgetZone, lastGame, nameFor, notePlace, offWords, rememberGame, renameZone, sameZone, savedZones, wayToZone, zoneWidth,
 } from '../../src/client/zones';
 import { type LatLng, offset } from '../../src/shared/geo';
 import { DEFAULTS } from '../../src/shared/settings';
-import type { Zone } from '../../src/shared/zone';
+import { type Zone, checkZone } from '../../src/shared/zone';
 
 const kept = vi.hoisted(() => ({}) as Record<string, string>);
 vi.mock('../../src/client/platform', () => ({
@@ -57,6 +57,26 @@ describe('zones this phone has played', () => {
     play(drawn);
     play(round);
     expect(savedZones().map((s) => s.zone.type)).toEqual(['circle', 'polygon']);
+  });
+
+  it('are not the same with and without places that are off limits, which took work to mark', () => {
+    const pond = (shape(100, 40) as { points: LatLng[] }).points;
+    const marked: Zone = { ...circle(), off: [pond] };
+    expect(sameZone(marked, circle())).toBe(false);
+    expect(sameZone(marked, { ...circle(20), off: [pond, pond] })).toBe(true);
+    play(marked);
+    play(circle());
+    expect(savedZones().map((s) => s.zone.off?.length)).toEqual([undefined, 1]);
+    expect(offWords(marked)).toBe('1 area off limits');
+    expect(offWords({ ...marked, off: [pond, pond] })).toBe('2 areas off limits');
+    expect(offWords(circle())).toBe('');
+  });
+
+  it('keep those places for the next game', () => {
+    const marked = checkZone({ ...circle(), off: [(shape(100, 40) as { points: LatLng[] }).points] }) as Zone;
+    play(marked);
+    expect(lastGame()?.zone).toEqual(marked);
+    expect(savedZones()[0].zone).toEqual(marked);
   });
 
   it('start with the last game on phones that played before there was a list', () => {

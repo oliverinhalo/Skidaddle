@@ -11,6 +11,8 @@ import {
 } from '../shared/protocol';
 import { SERVER, store } from './platform';
 
+declare const __BUILD__: string;
+
 export interface Snapshot {
   /** The code in the address bar, whether or not we are in that game yet. */
   code: string | null;
@@ -28,6 +30,17 @@ type Talk = Extract<ServerMsg, { t: 'talk' }>;
 const SOUND_WAITING = 9000;
 
 type Tokens = Record<string, { token: string; at: number }>;
+
+/** The game as it was when the page closed. Another version of the app might not understand it. */
+interface Last {
+  build: string;
+  code: string | null;
+  at: number;
+  skew: number;
+  state: StateMsg;
+}
+/** Longer than any game. */
+const LAST = 4 * 3600_000;
 
 const BYE = {
   gone: 'That game has finished or does not exist.',
@@ -61,8 +74,9 @@ class Net {
       this.beat();
       void this.sayGoodbyes();
     }, 5000);
-    const wake = () => document.visibilityState === 'visible' && this.check();
-    document.addEventListener('visibilitychange', wake);
+    const turn = () => (document.visibilityState === 'visible' ? this.check() : this.putAway());
+    document.addEventListener('visibilitychange', turn);
+    window.addEventListener('pagehide', () => this.putAway());
     window.addEventListener('online', () => this.check());
   }
 
@@ -174,6 +188,20 @@ class Net {
     }
     this.visit(null);
     void this.sayGoodbyes();
+  }
+
+  /** A page opened again where there is no signal shows the game as it was, and not the first screen. */
+  private putAway() {
+    const { code, state } = this.snap;
+    const on = state && state.game.phase !== 'ended';
+    store.set('last', on ? { build: __BUILD__, code, at: Date.now(), skew: this.skew, state } satisfies Last : null);
+  }
+
+  private last(): StateMsg | null {
+    const last = store.get<Last | null>('last', null);
+    if (last?.build !== __BUILD__ || last.code !== this.snap.code || Date.now() - last.at > LAST) return null;
+    this.skew = Math.max(this.skew, last.skew);
+    return last.state;
   }
 
   private setLeft(left: Record<string, string>) {
@@ -292,7 +320,8 @@ class Net {
   private lost() {
     this.ws = null;
     if (!this.hello) return;
-    this.update({ link: this.snap.state ? 'lost' : 'connecting' });
+    const state = this.snap.state ?? (this.hello.t === 'resume' ? this.last() : null);
+    this.update({ state, link: state ? 'lost' : 'connecting' });
     const wait = Math.min(8000, 400 * 2 ** this.retry++) * (0.7 + Math.random() * 0.6);
     clearTimeout(this.retryTimer);
     this.retryTimer = window.setTimeout(() => this.hello && this.open(this.hello), wait);

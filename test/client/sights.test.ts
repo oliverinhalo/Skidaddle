@@ -3,6 +3,7 @@ import { Holding, controlPips, nearestOf, objectiveVerdict } from '../../src/cli
 import { type Spotted, reach, sightsFrom } from '../../src/client/sights';
 import { type LatLng, offset } from '../../src/shared/geo';
 import type { Objective, StateMsg } from '../../src/shared/protocol';
+import { edgeDistance } from '../../src/shared/zone';
 
 vi.hoisted(() => vi.stubGlobal('navigator', { language: 'en-GB' }));
 vi.mock('../../src/client/net', () => ({ net: {} }));
@@ -51,6 +52,19 @@ describe('what the compass points at', () => {
     expect(first).toMatchObject({ kind: 'zone' });
     expect(first.way).toBeCloseTo(180, 0);
     expect(first.metres).toBeCloseTo(200, -1);
+  });
+
+  it('is the short way out for anyone somewhere off limits', () => {
+    const off = [[at(20, 270), at(300, 0), at(400, 90)]];
+    const c = { c: me, r: 600 };
+    const live = { base: { type: 'circle', center: me, radius: 600, off }, from: c, to: c, start: 0, end: 0, stage: 0, stages: 0 };
+    const s = state('runner', { you: { outsideSince: 1 }, game: { live } });
+    const inside = at(20, 60);
+    const [first] = sightsFrom(s, [], inside, 60_000);
+    expect(first).toMatchObject({ kind: 'zone', name: 'Way out' });
+    expect(first.metres).toBeGreaterThan(5);
+    expect(first.metres).toBeLessThan(20);
+    expect(edgeDistance(live as never, offset(inside, first.metres + 2, first.way), 0)).toBeGreaterThan(0);
   });
 
   it('names whoever made a mark', () => {

@@ -5,7 +5,7 @@ import { useMe } from '../location';
 import { metres, wide } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet } from '../ui/kit';
-import { type SavedZone, ZONE_NAME_LENGTH, forgetZone, renameZone, wayToZone, zoneWidth } from '../zones';
+import { type SavedZone, ZONE_NAME_LENGTH, forgetZone, offWords, renameZone, wayToZone, zoneWidth } from '../zones';
 import './zones.css';
 
 const across = (z: Zone) => wide(zoneWidth(z));
@@ -40,7 +40,7 @@ export function YourZones({ zones, onChange, onPick }: {
                 <Outline zone={s.zone} />
                 <span>
                   <b>{titleOf(s)}</b>
-                  <small>{[s.name && `${across(s.zone)} wide`, away(s.zone)].filter(Boolean).join(', ')}</small>
+                  <small>{[s.name && `${across(s.zone)} wide`, offWords(s.zone), away(s.zone)].filter(Boolean).join(', ')}</small>
                 </span>
               </button>
               <IconButton icon="edit" label={`Rename or remove ${titleOf(s)}`} onClick={() => setChanging(s)} />

@@ -72,9 +72,11 @@ export function distanceToRing(p: XY, ring: XY[]): number {
     const dy = b.y - a.y;
     const len = dx * dx + dy * dy;
     const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
-    best = Math.min(best, Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
+    const x = p.x - a.x - t * dx;
+    const y = p.y - a.y - t * dy;
+    best = Math.min(best, x * x + y * y);
   }
-  return best;
+  return Math.sqrt(best);
 }
 
 export function ringArea(ring: XY[]): number {
@@ -85,18 +87,30 @@ export function ringArea(ring: XY[]): number {
   return Math.abs(sum / 2);
 }
 
+const turn = (o: XY, a: XY, b: XY) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+/** Whether the line from a to b crosses the one from c to d. Only touching it does not count. */
+export const crosses = (a: XY, b: XY, c: XY, d: XY) => turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+
 /** True when any two non-adjacent edges cross. */
 export function selfIntersects(ring: XY[]): boolean {
-  const cross = (o: XY, a: XY, b: XY) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
   const n = ring.length;
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       if (j === i + 1 || (i === 0 && j === n - 1)) continue;
-      const [a, b, c, d] = [ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n]];
-      if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return true;
+      if (crosses(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])) return true;
     }
   }
   return false;
+}
+
+/** Each side of a ring, with the way that points out of it as one metre. */
+export function sidesOf(ring: XY[]): { a: XY; b: XY; out: XY }[] {
+  const side = ring.reduce((sum, p, i) => sum + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0) < 0 ? -1 : 1;
+  return ring.flatMap((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    const far = Math.hypot(b.x - a.x, b.y - a.y);
+    return far ? [{ a, b, out: { x: (side * (b.y - a.y)) / far, y: (side * (a.x - b.x)) / far } }] : [];
+  });
 }
 
 /** The interior point furthest from any edge, by coarse-to-fine grid search. */

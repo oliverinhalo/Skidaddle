@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { type Lead, type Ping, type PublicPlayer, type Role, type StateMsg } from '../../shared/protocol';
 import { objectivesFor } from '../../shared/settings';
-import { circleAt, edgeDistance } from '../../shared/zone';
+import { edgeAt, offDistance, wayBack, zoneEdge } from '../../shared/zone';
 import { useBack } from '../back';
 import { Facing, leadCall, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
 import { compass, useCompass } from '../compass';
@@ -167,7 +167,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       const side = t.p.role === 'hunter' ? 'hunter' : 'runner';
       pips.push(
         t.live
-          ? { id: t.p.id, kind: side, side, label: t.p.name, note: talking.has(t.p.id) ? 'talking' : undefined, why: pause?.help.includes(t.p.id) ? 'needs help' : t.p.exposed ? 'outside the zone' : undefined, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], pulse: t.p.role === 'hunter' && threat < CLOSE && away(t.at) < CLOSE ? Math.floor(now / 6000) : 0, ...t.at }
+          ? { id: t.p.id, kind: side, side, label: t.p.name, note: talking.has(t.p.id) ? 'talking' : undefined, why: pause?.help.includes(t.p.id) ? 'needs help' : t.p.exposed ? (edgeAt(zone, t.at, now).off ? 'off limits' : 'outside the zone') : undefined, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], pulse: t.p.role === 'hunter' && threat < CLOSE && away(t.at) < CLOSE ? Math.floor(now / 6000) : 0, ...t.at }
           : { id: t.p.id, kind: 'ping', side, label: t.p.name, note: old(t.when) ? clock(now - t.when) : undefined, fresh: fade(t.when), pulse: t.when, ...t.at },
       );
     }
@@ -292,16 +292,10 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     toast(you.armed === 'ghost' ? 'Ghost ready. The next ping will miss you.' : 'Decoy ready. The next ping will show your decoy.');
   }, [you.armed]);
   // A nudge before the edge, while there is still time to turn round.
-  const toEdge = runner && !hiding && !pause && me && zone ? edgeDistance(zone, me, now) : Infinity;
-  const [atEdge, setAtEdge] = useState(false);
-  useEffect(() => {
-    if (atEdge ? toEdge > 45 : toEdge < 25 && toEdge > 0) setAtEdge(!atEdge);
-  }, [toEdge]);
-  useEffect(() => {
-    if (!atEdge) return;
-    play('edge');
-    speak('Zone edge');
-  }, [atEdge]);
+  const warn = runner && !hiding && !pause && me;
+  useNudge(warn ? zoneEdge(zone, me, now) : Infinity, 25, 'Zone edge');
+  // People hide right beside these, so only when they are very near.
+  useNudge(warn ? offDistance(zone.base, me) : Infinity, 12, 'Off limits close by');
 
   useEffect(() => {
     if (you.role !== 'runner' && open === 'caught') setOpen(null);
@@ -336,7 +330,8 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   const covered = dialOn || caughtOn || freeOn;
   const outsideFor = you.outsideSince === null ? 0 : now - you.outsideSince;
-  const home = me && you.outsideSince !== null ? circleAt(zone, now).c : null;
+  const back = me && you.outsideSince !== null ? wayBack(zone, me, now) : null;
+  const home = back?.to;
   const left = players.filter((p) => p.role === 'runner').length;
   const deadline = hiding ? game.hideUntil : game.endsAt;
   const talk = <TalkRow state={state} onOpen={setOpen} />;
@@ -365,7 +360,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   // Said once, without the numbers beside it that change every second.
   const urgent = pause
     ? pause.help.length ? pause.help.map((id) => (id === you.id ? 'The game has stopped and your friends can see where you are.' : `${nameOf(id)} needs help.`)).join(' ') : 'Paused'
-    : you.outsideSince !== null ? (byId.get(you.id)?.exposed ? 'Hunters can see you live until you get back in.' : 'You are outside the zone. Get back in.')
+    : you.outsideSince !== null ? (byId.get(you.id)?.exposed ? `Hunters can see you live until you get ${back?.off ? 'out' : 'back in'}.` : back?.off ? 'This spot is off limits. Get out of the hatched area.' : 'You are outside the zone. Get back in.')
     : gps === 'denied' ? 'Location is blocked' : '';
 
   // ---- voice -------------------------------------------------------------------
@@ -390,7 +385,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   // Said again every so often until they are back in.
   const lost = you.outsideSince !== null && !pause ? Math.floor(outsideFor / 12_000) : -1;
   useEffect(() => {
-    if (lost >= 0 && me && home) void tell((facing) => outsideCall(me, home, facing), lost === 0);
+    if (lost >= 0 && me && home) void tell((facing) => outsideCall(me, home, facing, back.off), lost === 0);
   }, [lost]);
   const clockWas = useRef(0);
   useEffect(() => {
@@ -428,7 +423,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           <div className="alarm">
             {me && home && <Icon name="arrow" size={24} turn={bearing(me, home) - up} />}
             <span>
-              <b>Get back in the zone</b>
+              <b>{back?.off ? 'Off limits' : 'Get back in the zone'}</b>
               {outsideFor < game.settings.grace * 1000
                 ? <small>{game.settings.penalty === 'out' ? 'You are caught in' : 'Hunters see you live in'} {clock(game.settings.grace * 1000 - outsideFor)}</small>
                 : <small>Hunters can see you live</small>}
@@ -510,7 +505,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       <RoleReveal role={mySide(state)} startedAt={game.startedAt} now={now} objectives={objectivesFor(game.settings)} />
       {(open === 'team' || open === 'all') && <TalkSheet state={state} start={open} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
       {pocket && you.role !== 'out' && (
-        <Pocket role={you.role} left={clock(deadline - now)} hiding={hiding} outside={you.outsideSince !== null}
+        <Pocket role={you.role} left={clock(deadline - now)} hiding={hiding} outside={you.outsideSince === null ? null : back?.off ? 'Off limits' : 'Get back in the zone'}
           nearest={foes[0] ?? null} lead={lead} me={me} now={now} onOpen={() => setPocket(false)}><PocketTalk state={state} /></Pocket>
       )}
       {open === 'menu' && <Menu state={state} onClose={() => setOpen(null)} />}
@@ -569,7 +564,7 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, talk, bearingOf,
   bearingOf: number; onDecoy: () => void; onCaught: () => void;
 }) {
   const { you, game } = state;
-  const edge = me && game.live ? edgeDistance(game.live, me, now) : null;
+  const edge = me && game.live ? edgeAt(game.live, me, now) : null;
   return (
     <>
       <div className={`readout danger-${danger}`}>
@@ -578,8 +573,8 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, talk, bearingOf,
           <b className={me && nearest ? '' : 'unknown'} style={me && nearest ? looming(distance(me, nearest.at)) : undefined}>{me && nearest ? <><Icon name="arrow" size={22} turn={bearing(me, nearest.at) - bearingOf} /> {metres(distance(me, nearest.at))}</> : 'Unknown'}</b>
         </div>
         <div>
-          <small>{edge !== null && edge < 0 ? 'Outside zone by' : 'Zone edge'}</small>
-          <b className={edge === null ? 'unknown' : ''}>{edge === null ? 'Unknown' : metres(Math.abs(edge))}</b>
+          <small>{edge?.off ? (edge.metres < 0 ? 'Way out' : 'Off limits') : edge && edge.metres < 0 ? 'Outside zone by' : 'Zone edge'}</small>
+          <b className={edge ? '' : 'unknown'}>{edge ? metres(Math.abs(edge.metres)) : 'Unknown'}</b>
         </div>
       </div>
       {talk}
@@ -693,12 +688,25 @@ function CatchSheet({ state, onClose }: { state: StateMsg; onClose: () => void }
   );
 }
 
+/** A sound and a few words on coming this near to an edge from the right side, and not again until well away from it. */
+function useNudge(metres: number, near: number, words: string) {
+  const [there, setThere] = useState(false);
+  useEffect(() => {
+    if (there ? metres > near + 20 : metres < near && metres > 0) setThere(!there);
+  }, [metres]);
+  useEffect(() => {
+    if (!there) return;
+    play('edge');
+    speak(words);
+  }, [there]);
+}
+
 /**
  * For running with the phone in a hand or a pocket: nothing on it can be pressed by accident,
  * and a mostly black screen saves battery while keeping a web page awake.
  */
 function Pocket({ role, left, hiding, outside, nearest, lead, me, now, onOpen, children }: {
-  role: 'hunter' | 'runner'; left: string; hiding: boolean; outside: boolean; nearest: Target | null;
+  role: 'hunter' | 'runner'; left: string; hiding: boolean; outside: string | null; nearest: Target | null;
   lead: Lead | null; me: LatLng | null; now: number; onOpen: () => void; children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -710,7 +718,7 @@ function Pocket({ role, left, hiding, outside, nearest, lead, me, now, onOpen, c
     <dialog ref={ref} className={`pocket side-${role}`} aria-label="Pocket screen" onCancel={(e) => e.preventDefault()} onClose={onOpen}>
       <p>{role === 'hunter' ? 'Hunter' : 'Runner'}</p>
       <b className="pocket-clock">{left}</b>
-      {outside ? <p className="pocket-out">Get back in the zone</p>
+      {outside ? <p className="pocket-out">{outside}</p>
         : me && nearest && !hiding ? (
           <p className="pocket-near">
             {role === 'runner' ? 'Nearest hunter' : nearest.p.name}{!nearest.live && `, ${clock(now - nearest.when)} ago`}

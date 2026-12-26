@@ -238,6 +238,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .zone-card { width: calc(100% + var(--gap) * 2); margin: 0 calc(var(--gap) * -1); display: flex; align-items: center; gap: var(--s4); min-height: 60px; padding: var(--s2) var(--gap); text-align: left; border-bottom: 1px solid var(--line); }
 .lobby .zone-cards { margin-top: calc(var(--s6) * -1); }
 .zone-cards:empty { display: none; }
+.lobby .waiting-line + .zone-cards { margin-top: calc(var(--s5) * -1); border-top: 1px solid var(--line); margin-inline: calc(var(--gap) * -1); padding-inline: var(--gap); }
 /* Close under what is above, so that two players show before anyone scrolls. */
 .zone-cards:not(:empty) + section, .lobby .talk-line + section { margin-top: calc(var(--s5) * -1); }
 .zone-card > .icon:first-child { color: var(--course); }
@@ -283,7 +284,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 
 /* ---- zone editor ---- */
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); padding-top: 0; padding-bottom: 0; }
-.editor .segmented { margin: 0 calc(var(--gap) * -1); }
+.editor .segmented { margin: 0 calc(var(--gap) * -1); line-height: 1.15; }
 .editor-tip { font-size: var(--t-small); font-weight: 520; color: var(--soft); padding-top: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--s4); }
 /* The number goes under the words once there is no room beside them. */
 .editor-tip > :first-child { flex: 1 1 9em; }
@@ -307,6 +308,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .shape-offer::after { content: ''; position: absolute; inset: -14px 0; }
 .editor .locate { position: absolute; right: 0; bottom: 100%; }
 .slider, .shape-tools { display: flex; align-items: center; gap: var(--s5); min-height: 48px; margin-top: calc(var(--s2) * -1); }
+.shape-tools { flex-wrap: wrap; row-gap: 0; }
 .shape-tools .button { padding: 0; min-height: 48px; gap: var(--s2); background: none; }
 .editor-actions { display: grid; grid-template-columns: 1fr 2fr; margin: 0 calc(var(--gap) * -1); }
 .editor-actions .button { min-height: calc(64px + var(--bottom)); padding-bottom: var(--bottom); }
@@ -321,7 +323,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 
 /* ---- playing ---- */
 .role-runner { --act: var(--runner); --on-act: var(--on-runner); }
-.hud { position: absolute; z-index: 6; top: 0; left: 0; right: 0; pointer-events: none; }
+.hud { position: absolute; z-index: 6; top: 0; left: 0; right: 0; pointer-events: none; container-type: inline-size; }
 .hud > * { pointer-events: auto; }
 .score { position: relative; background: var(--paper); color: var(--ink); padding: var(--top) 0 0 var(--gap); }
 .score.side-hunter { background: var(--hunter); color: var(--on-hunter); }
@@ -336,6 +338,9 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .next { text-align: right; }
 .next small, .next b { display: block; }
 .next b { font-size: var(--t-lead); font-weight: 800; font-stretch: 80%; line-height: 1.15; }
+@container (max-width: 13rem) {
+  .next { display: flex; align-items: baseline; gap: var(--s2); }
+}
 .clock b { display: block; font-size: var(--t-display); font-weight: 840; font-stretch: 76%; line-height: 1; letter-spacing: -0.015em; transition: font-stretch 0.6s var(--out); }
 .clock.soon b { font-stretch: 104%; }
 .clock.long b { font-size: var(--t-figure); }
@@ -345,8 +350,9 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: currentColor; opacity: 0.9; transform-origin: left; transition: transform 0.5s steps(3); }
 .score.side-runner .bar { background: var(--hunter); }
 .alarm { display: flex; align-items: center; gap: var(--s4); width: 100%; background: var(--course); color: var(--on-course); padding: var(--s3) var(--gap); text-align: left; animation: unroll 0.3s var(--out); }
-.alarm b { display: block; font-size: var(--t-lead); font-weight: 800; font-stretch: 84%; line-height: 1.15; }
-.alarm small { color: inherit; font-size: var(--t-body); font-weight: 560; line-height: 1.25; }
+/* Very large text stops growing once it fills a line. More lines would cover the map that shows the way back. */
+.alarm b { display: block; font-size: min(var(--t-lead), 7.5cqw); font-weight: 800; font-stretch: 84%; line-height: 1.15; }
+.alarm small { display: block; color: inherit; font-size: min(var(--t-body), 5.6cqw); font-weight: 560; line-height: 1.25; }
 .alarm.gps { background: var(--sun); color: #111; }
 @keyframes unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 
@@ -374,7 +380,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .readout.danger-2 > div:first-child small { color: inherit; }
 .armed { padding: var(--s3) var(--gap); background: var(--well); font-weight: 580; }
 .actions { display: flex; border-top: 1px solid var(--line); }
-.actions .button { flex: 1; min-width: 0; min-height: calc(64px + var(--bottom)); padding: 0 var(--s3) var(--bottom); font-size: var(--t-head); font-weight: 780; font-stretch: 84%; }
+.actions .button { flex: 1; min-width: 0; min-height: calc(64px + var(--bottom)); padding: 0 var(--s3) var(--bottom); font-size: min(var(--t-head), 9.5vw); font-weight: 780; font-stretch: 84%; }
 .power { position: relative; min-width: 76px; flex: none; min-height: calc(64px + var(--bottom)); padding: 0 var(--s1) var(--bottom); display: grid; place-items: center; align-content: center; gap: 0; font-size: var(--t-small); font-weight: 620; border-right: 1px solid var(--line); }
 .power i { position: absolute; top: 7px; right: 12px; font-style: normal; font-weight: 820; }
 .power:disabled { background: var(--well); color: var(--soft); }
@@ -583,7 +589,7 @@ dialog .toasts { top: var(--top); }
 .pip.exposed b { box-shadow: 0 0 0 3px var(--rim), 0 0 0 7px #c4007a; animation: blink 0.8s steps(2, jump-none) infinite; }
 
 .ghost-tag { z-index: 4; pointer-events: none; }
-.ghost-tag span { display: block; margin-top: 5px; padding: 2px 6px; background: var(--course); color: var(--on-course); font-size: var(--t-small); font-weight: 680; white-space: nowrap; }
+.ghost-tag span { display: block; margin-top: 5px; padding: 2px 6px; background: var(--course); color: var(--on-course); font-size: min(var(--t-small), 4.6vw); font-weight: 680; white-space: nowrap; }
 
 /* ---- wide screens ---- */
 @media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {

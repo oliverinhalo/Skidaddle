@@ -1,10 +1,11 @@
 // Plays whole games in real browsers against the built site. Run `npm run build` first, then `npm run e2e`.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { runnerImport } from 'vite';
 
 const PORT = Number(process.env.PORT ?? 8792);
 const SITE = `http://localhost:${PORT}`;
@@ -233,12 +234,52 @@ async function rounds() {
   await bob.locator('.waiting-line').waitFor();
 
   await ada.press('Draw the zone');
+  await ada.locator('.ghost-tag').waitFor();
+  await ada.waitForTimeout(1200);
+  // Where a spot is on the screen, going by the middle of the zone and the foot of the last circle.
+  const [middle, foot] = [await ada.locator('.handle-centre').boundingBox(), await ada.locator('.ghost-tag').boundingBox()];
+  const [x, y] = [middle.x + middle.width / 2, middle.y + middle.height / 2];
+  const scale = (foot.y - y) / (Number((await ada.locator('.ghost-tag').textContent()).match(/\d+/)[0]) / 2);
+  const tap = (east, north) => ada.touchscreen.tap(x + east * scale, y - north * scale);
+  await ada.press('Off limits');
+  await tap(80, 100);
+  await ada.getByText('1 of 3 corners').waitFor();
+  assert.ok(await ada.getByRole('button', { name: 'Use this zone' }).isDisabled(), 'an area with one corner was let through');
+  for (const [east, north] of [[180, 100], [180, 180], [80, 180]]) await tap(east, north);
+  assert.equal(await ada.getByRole('img', { name: /^Corner \d of the area$/ }).count(), 4);
+  await ada.screenshot({ path: `${SHOTS}/off-limits.png` });
+  await ada.press('Remove');
+  await ada.getByText('0 of 5').waitFor();
+  await ada.press('Undo');
+  await ada.press('Done');
+  await ada.getByText('1 of 5').waitFor();
+  // Back goes up to the zone, and the area stays.
+  await ada.goBack();
+  await ada.getByRole('slider', { name: 'Size' }).waitFor();
   await ada.press('Use this zone');
   await ada.getByText(/^Zone set/).waitFor();
+  await ada.getByText('1 area off limits', { exact: false }).waitFor();
+  await bob.getByText(/^One area is off limits, hatched on the map/).waitFor();
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  // Nobody is told off during a head start, so there is none.
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  const less = ada.getByRole('button', { name: 'Less: Head start for runners' });
+  for (let i = 0; i < 12 && await less.isEnabled(); i++) await less.click();
   await ada.press('Start the game');
   await ada.locator('.reveal').waitFor();
   await bob.locator('.reveal').waitFor({ state: 'detached' });
+
+  // Being in it is the same as being outside, and the way out is the short one.
+  await bob.press('Menu');
+  await bob.press('Voice off');
+  await bob.press('Close');
+  await bob.stand(130, 115);
+  await bob.locator('.alarm').getByText('Off limits').waitFor();
+  await bob.heard(/^Off limits. Go south$/);
+  await bob.getByText('Way out').waitFor();
+  await bob.screenshot({ path: `${SHOTS}/off-limits-alarm.png` });
+  await bob.stand(50, 20);
+  await bob.locator('.alarm').waitFor({ state: 'detached' });
 
   await bob.press('Menu');
   await bob.getByRole('button', { name: 'Hold if you need help' }).hover();
@@ -332,7 +373,7 @@ async function rounds() {
   await ada.getByLabel('Name', { exact: true }).fill('By the lake');
   await ada.screenshot({ path: `${SHOTS}/zone-name.png` });
   await ada.press('Save the name');
-  await ada.getByRole('button', { name: /^By the lake 600 m wide, right here/ }).waitFor();
+  await ada.getByRole('button', { name: /^By the lake 600 m wide, 1 area off limits, right here/ }).waitFor();
   await ada.screenshot({ path: `${SHOTS}/zones.png` });
   // Back closes the list, and only then the drawing.
   await ada.goBack();
@@ -346,6 +387,7 @@ async function rounds() {
   await ada.press(/^By the lake/);
   await ada.press('Use this zone');
   await ada.getByText('Zone set, 600 m wide').waitFor();
+  await ada.getByText('1 area off limits', { exact: false }).waitFor();
 }
 
 /** Two phones: a hunter with only a compass to go by, and a runner who has two objectives to reach. */
@@ -902,6 +944,109 @@ async function updates() {
   await moved.catch(() => assert.fail('the page did not move to the new version'));
 }
 
+/** A phone in a place with no signal has the map of the whole zone, also when the page is opened again. */
+async function signal() {
+  const ada = await phone('signal-ada', { at: metres(0, 0) });
+  await ada.goto(SITE);
+  // A new version throws away the files of the one before it, but not the map.
+  assert.ok(await ada.evaluate(async () => {
+    localStorage.setItem('skiddadle.mapAt', Date.now());
+    for (const name of ['map', 'an older version']) await (await caches.open(name)).put('/x', new Response('x'));
+    await navigator.serviceWorker.ready;
+    while (await caches.has('an older version')) await new Promise((done) => setTimeout(done, 100));
+    return caches.has('map');
+  }), 'an update threw the map away');
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.press('Draw the zone');
+  // Too large to be drawn up close while all of it is on the screen.
+  await ada.getByRole('slider', { name: 'Size' }).fill('665');
+  await ada.press('Use this zone');
+  await ada.getByText('Zone set, 1.8 km wide').waitFor();
+
+  const bob = await phone('signal-bob', { at: metres(60, 60) });
+  // The map keeps its picture, so that it can be read, and says when it was drawn. A screenshot will not do:
+  // on some computers the map is missing from it.
+  await bob.addInitScript(() => {
+    const open = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, how) {
+      return open.call(this, kind, /webgl/.test(kind) ? { ...how, preserveDrawingBuffer: true } : how);
+    };
+    const draw = WebGL2RenderingContext.prototype.drawElements;
+    WebGL2RenderingContext.prototype.drawElements = function (...how) {
+      window.drawnAt = performance.now();
+      return draw.apply(this, how);
+    };
+  });
+  await bob.goto(ada.url());
+  await bob.getByLabel('Your name').fill('Bob');
+  await bob.press('Join game');
+  await bob.locator('.waiting-line').waitFor();
+
+  await bob.screenshot({ path: `${SHOTS}/save-map.png` });
+  await bob.press(/^Save the map/);
+  await bob.getByText('Map saved.', { exact: false }).waitFor();
+  assert.equal(await bob.getByRole('button', { name: /^Sav(e|ing) the map/ }).count(), 0);
+
+  // Every tile that the zone needs, as the app itself works it out.
+  const { module: { tilesFor } } = await runnerImport('./src/client/map/tiles.ts');
+  const zone = await bob.evaluate(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    return JSON.parse(localStorage.getItem('skiddadle.last')).state.game.zone;
+  });
+  const missing = async () => {
+    const kept = await bob.evaluate(async () => (await (await caches.open('map')).keys()).map((r) => r.url));
+    return [...tilesFor(zone).map((t) => `/${t}.pbf`), '/planet', '/0-255.pbf'].filter((end) => !kept.some((url) => url.endsWith(end)));
+  };
+  assert.deepEqual(await missing(), [], 'not all of the map was saved');
+  await bob.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
+
+  /** Waits until the map has drawn something new and then rested. A blank one with a zone on it has up to 750 colours, a real one over 2,900. */
+  const drawn = async (name, since, from = Date.now()) => {
+    await bob.waitForFunction((since) => window.drawnAt > since && performance.now() - window.drawnAt > 1000, since);
+    const [colours, picture] = await bob.evaluate(() => {
+      const map = document.querySelector('.maplibregl-canvas');
+      const copy = Object.assign(document.createElement('canvas'), { width: map.width, height: map.height });
+      const pen = copy.getContext('2d');
+      pen.drawImage(map, 0, 0);
+      return [new Set(new Uint32Array(pen.getImageData(0, 0, map.width, map.height).data.buffer)).size, copy.toDataURL()];
+    });
+    // A slow computer may rest before it has read the tiles.
+    if (colours <= 2000 && Date.now() - from < 15_000) return drawn(name, since, from);
+    writeFileSync(`${SHOTS}/signal-${name}.png`, Buffer.from(picture.split(',')[1], 'base64'));
+    assert.ok(colours > 2000, `the map is blank without signal: ${name} has ${colours} colours, and these are not kept: ${await missing()}`);
+  };
+  const now = () => bob.evaluate(() => performance.now());
+
+  await bob.context().setOffline(true);
+  for (const [name, x, y] of [['north', 195, 120], ['east', 330, 260], ['south', 195, 400], ['west', 60, 260]]) {
+    await bob.mouse.move(x, y);
+    let since = await now();
+    for (let i = 0; i < 4; i++) await bob.mouse.wheel(0, -300);
+    await drawn(name, since);
+    since = await now();
+    for (let i = 0; i < 4; i++) await bob.mouse.wheel(0, 300);
+    await drawn('all', since);
+  }
+  await bob.reload();
+  await bob.locator('.waiting-line').waitFor();
+  await bob.getByText('Reconnecting').waitFor();
+  await drawn('lobby', 0);
+  await bob.context().setOffline(false);
+  await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
+
+  await ada.press('Start the game');
+  await bob.locator('.side-chip').waitFor();
+  await bob.locator('.reveal').waitFor({ state: 'detached' });
+  await bob.context().setOffline(true);
+  await bob.reload();
+  await bob.locator('.side-chip').waitFor();
+  await drawn('game', 0);
+  await bob.context().setOffline(false);
+  await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
+}
+
 let failed = false;
 try {
   for (let i = 0; ; i++) {
@@ -919,7 +1064,7 @@ try {
   assert.match(html, /og:title" content="Join game BCDFG on Skiddadle"/);
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
-  const runs = { friends, rounds, compass, rescue, recovery, practice, talk, layouts, updates };
+  const runs = { friends, rounds, compass, rescue, recovery, practice, talk, layouts, updates, signal };
   const only = process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {
     failed = true;

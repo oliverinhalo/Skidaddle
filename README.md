@@ -9,6 +9,7 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Runners** see the hunters live, and try to outlast the clock.
 - **Hunters** get a frozen snapshot of every runner at each ping, and nothing in between.
 - **The zone** is a circle, any shape you tap out, or a park: tap one and take its outline from the map. It keeps shrinking. The host sees how small it will get, drawn to size on the map. Stay outside too long and hunters see you live.
+- **Off limits**: tap a pond or a building inside the zone, or mark out a road, and nobody may go there. It is hatched on the map, as on an orienteering map, and being in it counts as being outside.
 - **Catching** is confirmed with a four-digit code on the runner's screen, so there are no arguments.
 - **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
@@ -116,6 +117,7 @@ npm run build && npm run e2e   # whole games in real browsers
 - Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
 - **Same as last time** and **Your zones** keep the host's last game, and the last 8 zones they played in, on their own phone. A zone goes to your server only when the host picks it.
+- For places with no signal, a phone keeps what it has drawn of the zone's map for a week, offers to save the rest of a large one, and the game as it last showed it until the game is over.
 - There are no accounts, adverts or tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.
 
 Someone who only has the code sees no positions, pings or routes. They need to have been in the game from the start, or be given a side by the host.

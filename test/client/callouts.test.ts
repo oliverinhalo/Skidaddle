@@ -50,6 +50,11 @@ describe('spoken callouts', () => {
     expect(outsideCall(me, offset(me, 80, 90), 0)).toBe('Outside the zone. Go right');
   });
 
+  it('say when it is somewhere off limits that they have to leave', () => {
+    expect(outsideCall(me, offset(me, 8, 270), null, true)).toBe('Off limits. Go west');
+    expect(outsideCall(me, offset(me, 8, 180), 0, true)).toBe('Off limits. Go back');
+  });
+
   it('call the time once as it passes', () => {
     expect(timeCall(301_000, 300_000)).toBe('5 minutes left');
     expect(timeCall(300_000, 299_000)).toBeNull();

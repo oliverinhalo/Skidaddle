@@ -1,5 +1,5 @@
 import type { Map as MapLibre } from 'maplibre-gl';
-import { type LatLng, pointInPolygon, ringArea, toXY } from '../../shared/geo';
+import { type LatLng, clipByConvex, pointInPolygon, ringArea, toXY } from '../../shared/geo';
 import { type Piece, outline } from './outline';
 
 /** What people call each kind of area on the map, in the order in which to look for them. */
@@ -14,6 +14,15 @@ export const PLACES: Kinds = [
   { wood: 'wood', forest: 'wood', meadow: 'field', grassland: 'field', grass: 'field', heath: 'heath', scrub: 'heath', reserve: 'reserve' },
 ];
 
+/** Places to keep out of. Never the park itself, or the pond in it could not be marked. */
+export const OFF_LIMITS_HERE: Kinds = [{
+  lake: 'lake', pond: 'pond', river: 'river', stream: 'stream', canal: 'canal', dock: 'dock', ocean: 'sea', swimming_pool: 'pool', wetland: 'marsh', marsh: 'marsh', bog: 'marsh', swamp: 'marsh',
+  building: 'building', school: 'school', kindergarten: 'school', university: 'campus', college: 'campus', hospital: 'hospital',
+  playground: 'playground', pitch: 'pitch', track: 'track', stadium: 'stadium', golf_course: 'golf course', zoo: 'zoo',
+  railway: 'railway', industrial: 'site', quarry: 'site', military: 'site', garages: 'site', bus_station: 'site', cemetery: 'cemetery',
+  garden: 'garden', flowerbed: 'flowerbed', allotments: 'allotment', plant_nursery: 'nursery', wood: 'wood', forest: 'wood', farmland: 'field',
+}];
+
 export interface Tapped {
   name: string;
   /** Empty when part of it is off the screen, where the map has not been loaded. */
@@ -25,7 +34,7 @@ const LAYERS = ['landcover', 'landuse', 'water', 'park', 'building'];
 const CLOSEST = 14;
 
 const kindOf = (layer: string, p: Record<string, unknown>) =>
-  layer === 'water' || layer === 'building' ? layer : layer === 'park' ? 'reserve' : String(p.subclass ?? p.class);
+  layer === 'building' ? layer : layer === 'park' ? 'reserve' : String(p.subclass ?? p.class);
 
 /** Around everything loaded, which is every tile that is at least partly on the screen. */
 function loaded(map: MapLibre) {
@@ -38,8 +47,26 @@ function loaded(map: MapLibre) {
   return { west: lng(Math.floor(column(b.getWest()))), east: lng(Math.ceil(column(b.getEast()))), north: lat(Math.floor(row(b.getNorth()))), south: lat(Math.ceil(row(b.getSouth()))) };
 }
 
-/** The area somebody means by tapping here, with up to so many corners, if the map knows one that will do. */
-export function tapped(map: MapLibre, at: LatLng, kinds: Kinds, most: number, fits: (points: LatLng[]) => boolean): Tapped | null {
+/** Metres past the zone that still count as near it. */
+const NEAR = 40;
+/** Cuts a ring off where it leaves the box around these points, or a little further out. */
+function nearTo(points: LatLng[]) {
+  const [lats, lngs] = [points.map((p) => p.lat), points.map((p) => p.lng)];
+  const high = NEAR / 111_195, wide = high / Math.cos((lats[0] * Math.PI) / 180);
+  const [west, east] = [Math.min(...lngs) - wide, Math.max(...lngs) + wide];
+  const [south, north] = [Math.min(...lats) - high, Math.max(...lats) + high];
+  const box = [{ x: west, y: south }, { x: east, y: south }, { x: east, y: north }, { x: west, y: north }];
+  return (ring: number[][]) => clipByConvex(ring.map(([x, y]) => ({ x, y })), box).map((p) => [p.x, p.y]);
+}
+
+/**
+ * The area somebody means by tapping here, with up to so many corners, if the map knows one that will do.
+ * The largest, or the smallest if asked. With `around`, only as much of it as is near those points, for a river that goes on and on.
+ */
+export function tapped(
+  map: MapLibre, at: LatLng, kinds: Kinds, most: number, fits: (points: LatLng[]) => boolean,
+  { smallest = false, around }: { smallest?: boolean; around?: LatLng[] } = {},
+): Tapped | null {
   if (!map.getSource('osm')) return null;
   const found = new Map<string, { kind: string; pieces: Piece[] }>();
   for (const layer of LAYERS) {
@@ -54,11 +81,15 @@ export function tapped(map: MapLibre, at: LatLng, kinds: Kinds, most: number, fi
       found.set(key, all);
     }
   }
+  if (around?.length) {
+    const near = nearTo(around);
+    for (const a of found.values()) a.pieces = a.pieces.map((rings) => rings.map(near).filter((ring) => ring.length > 2)).filter((rings) => rings.length);
+  }
   const flat = (ring: number[][]) => ring.map(([lng, lat]) => toXY({ lat, lng }, at));
   const here = [...found.values()]
     .filter(({ pieces }) => pieces.some(([outer]) => pointInPolygon({ x: 0, y: 0 }, flat(outer))))
     .map((a) => ({ ...a, size: a.pieces.reduce((sum, [outer]) => sum + ringArea(flat(outer)), 0) }))
-    .sort((a, b) => b.size - a.size);
+    .sort((a, b) => (smallest ? a.size - b.size : b.size - a.size));
   const seen = loaded(map);
   for (const names of kinds) {
     for (const { kind, pieces } of here) {
