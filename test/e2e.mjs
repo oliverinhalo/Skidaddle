@@ -1051,7 +1051,7 @@ async function tags() {
   await ada.locator('.reveal').waitFor();
   await again.locator('.reveal').waitFor({ state: 'detached' });
   await again.getByRole('button', { name: 'Menu' }).click();
-  await again.getByText('A hunter who touches it with a phone has caught you.', { exact: false }).waitFor();
+  await again.getByText('A hunter who touches it with a phone has caught you.', { exact: false }).scrollIntoViewIfNeeded();
   await again.screenshot({ path: `${SHOTS}/tag-menu.png` });
   await again.getByRole('button', { name: 'Close' }).click();
 
@@ -1278,14 +1278,19 @@ try {
     failed = true;
     console.error(`FAIL ${name}: there is no such game. There are ${Object.keys(runs).join(', ')}.`);
   }
-  await Promise.all(Object.entries(runs).filter(([name]) => !only.length || only.includes(name)).map(async ([name, run]) => {
-    const from = Date.now();
-    try {
-      await run();
-      console.log(`ok   ${name} (${Math.round((Date.now() - from) / 1000)} s)`);
-    } catch (e) {
-      failed = true;
-      console.error(`FAIL ${name}\n${e.stack}`);
+  const queue = Object.entries(runs).filter(([name]) => !only.length || only.includes(name));
+  // All at once, there are more maps to draw than a small machine can keep up with, and a phone may not answer in time.
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let next; (next = queue.shift());) {
+      const [name, run] = next;
+      const from = Date.now();
+      try {
+        await run();
+        console.log(`ok   ${name} (${Math.round((Date.now() - from) / 1000)} s)`);
+      } catch (e) {
+        failed = true;
+        console.error(`FAIL ${name}\n${e.stack}`);
+      }
     }
   }));
   if (broken.length) {
