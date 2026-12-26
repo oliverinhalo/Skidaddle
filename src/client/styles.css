@@ -284,7 +284,9 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 /* ---- zone editor ---- */
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); padding-top: 0; padding-bottom: 0; }
 .editor .segmented { margin: 0 calc(var(--gap) * -1); }
-.editor-tip { font-size: var(--t-small); font-weight: 520; color: var(--soft); padding-top: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); }
+.editor-tip { font-size: var(--t-small); font-weight: 520; color: var(--soft); padding-top: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--s4); }
+/* The number goes under the words once there is no room beside them. */
+.editor-tip > :first-child { flex: 1 1 9em; }
 .place-search { position: absolute; z-index: 7; top: 0; left: 0; right: 0; background: var(--paper); padding-top: var(--top); }
 .place-field { display: flex; align-items: center; gap: var(--s3); min-height: 56px; padding-left: var(--gap); }
 .place-field:focus-within { box-shadow: inset 0 -2px 0 var(--ink); }
@@ -300,7 +302,9 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .editor-tip b, .editor-tip output { flex: none; color: var(--ink); font-size: var(--t-lead); font-weight: 800; font-stretch: 80%; line-height: 1; }
 /* On the map, just above the panel. */
 .editor-tip:has(.shape-offer) { align-items: center; }
-.shape-offer { display: flex; align-items: center; gap: var(--s2); min-height: 44px; margin: calc(var(--s3) * -1) 0; padding: 0; color: var(--course); font-weight: 680; text-align: left; }
+.shape-offer { position: relative; display: flex; align-items: center; gap: var(--s2); padding: 0; color: var(--course); font-weight: 680; text-align: left; }
+/* Room for a finger, without pushing anything away. */
+.shape-offer::after { content: ''; position: absolute; inset: -14px 0; }
 .editor .locate { position: absolute; right: 0; bottom: 100%; }
 .slider, .shape-tools { display: flex; align-items: center; gap: var(--s5); min-height: 48px; margin-top: calc(var(--s2) * -1); }
 .shape-tools .button { padding: 0; min-height: 48px; gap: var(--s2); background: none; }
