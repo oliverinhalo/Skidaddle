@@ -15,6 +15,7 @@ const levels = (tiles: string[]) => [...new Set(tiles.map((t) => Number(t.split(
 let signal = true;
 let week = 'week1';
 let asked: string[] = [];
+let how: unknown[] = [];
 let together = { now: 0, most: 0 };
 const again = vi.fn();
 let boxes: Record<string, Map<string, Response>> = {};
@@ -39,9 +40,10 @@ beforeEach(() => {
   });
   vi.stubGlobal('window', {});
   vi.stubGlobal('navigator', {});
-  vi.stubGlobal('fetch', async (url: string) => {
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (!signal) throw new TypeError('Failed to fetch');
     asked.push(url);
+    how.push(init?.cache);
     together.most = Math.max(together.most, ++together.now);
     await new Promise((done) => setTimeout(done, 50));
     together.now--;
@@ -55,6 +57,11 @@ type Kept = Awaited<ReturnType<typeof load>>;
 const want = (kept: Kept, url: string) => {
   const answer = kept.fromKept(kept.viaKept(url), new AbortController());
   return vi.advanceTimersByTimeAsync(5000).then(() => answer).then(({ data }) => (data instanceof ArrayBuffer ? new TextDecoder().decode(data) : data));
+};
+const save = async (kept: Kept, zone: Zone) => {
+  const done = kept.saveMap(zone);
+  await vi.advanceTimersByTimeAsync(5000);
+  return done;
 };
 const tile = (name: string) => `${FROM}planet/${week}/${name}.pbf`;
 
@@ -99,10 +106,15 @@ describe('which tiles cover a zone', () => {
 });
 
 describe('keeping them', () => {
-  it('waits for the zone to settle, then has all of it without signal, also after a reload', async () => {
-    let kept = await load();
+  it('only keeps what the map has drawn, as nobody has asked for more', async () => {
+    const kept = await load();
     await want(kept, `${FROM}planet`);
+    await want(kept, `${FROM}fonts/Noto Sans Bold/0-255.pbf`);
+    // Two of the zone, and one of somewhere they looked at before.
+    const [one, two] = tilesFor(park);
+    [one, two, '14/1/1'].forEach(kept.drew);
     asked = [];
+    how = [];
     const stop = kept.keepMap({ ...park, radius: 900 } as Zone, again);
     await vi.advanceTimersByTimeAsync(3000);
     stop();
@@ -110,6 +122,19 @@ describe('keeping them', () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(asked).toEqual([]);
     await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked.sort()).toEqual([tile(one), tile(two), `${FROM}fonts/Noto%20Sans%20Bold/0-255.pbf`].sort());
+    // The browser has all of these already, so the service is not asked again.
+    expect(new Set(how)).toEqual(new Set(['force-cache']));
+    expect(kept.askedFor(park)).toBe(false);
+  });
+
+  it('has all of the zone without signal once they ask for it, also after a reload', async () => {
+    let kept = await load();
+    await want(kept, `${FROM}planet`);
+    asked = [];
+    await save(kept, park);
+    expect(kept.askedFor(park)).toBe(true);
+    expect(kept.askedFor({ ...park, radius: 501 } as Zone)).toBe(false);
     const tiles = tilesFor(park);
     // The three kinds of letters, and each tile once.
     expect(asked.length).toBe(tiles.length + 3);
@@ -127,8 +152,7 @@ describe('keeping them', () => {
   it('is found inside the map library as well', async () => {
     const kept = await load();
     await want(kept, `${FROM}planet`);
-    kept.keepMap(park, again);
-    await vi.advanceTimersByTimeAsync(20_000);
+    await save(kept, park);
     signal = false;
     const take: Record<string, typeof kept.fromKept> = {};
     const add = (name: string, answer: typeof kept.fromKept) => (take[name] = answer);
@@ -160,11 +184,11 @@ describe('keeping them', () => {
   it('goes on where it was when the signal comes back', async () => {
     const kept = await load();
     await want(kept, `${FROM}planet`);
-    const stop = kept.keepMap(park, again);
-    await vi.advanceTimersByTimeAsync(8120);
+    const saved = expect(kept.saveMap(park)).rejects.toThrow('Failed to fetch');
+    await vi.advanceTimersByTimeAsync(120);
     signal = false;
     await vi.advanceTimersByTimeAsync(1000);
-    stop();
+    await saved;
     const some = asked.length;
     expect(some).toBeLessThan(tilesFor(park).length);
     signal = true;
@@ -177,11 +201,9 @@ describe('keeping them', () => {
   it('keeps one zone at a time, and forgets it after a week', async () => {
     let kept = await load();
     await want(kept, `${FROM}planet`);
-    kept.keepMap(park, again);
-    await vi.advanceTimersByTimeAsync(20_000);
+    await save(kept, park);
     const away: Zone = { type: 'circle', center: { lat: 48.85, lng: 2.35 }, radius: 300 };
-    kept.keepMap(away, again);
-    await vi.advanceTimersByTimeAsync(20_000);
+    await save(kept, away);
     // The tiles, the letters and where the tiles come from.
     expect(boxes.map.size).toBe(tilesFor(away).length + 4);
 
@@ -194,15 +216,7 @@ describe('keeping them', () => {
     kept = await load();
     await vi.advanceTimersByTimeAsync(10);
     expect(boxes.map).toBeUndefined();
-  });
-
-  it('downloads nothing for someone who saves data', async () => {
-    vi.stubGlobal('navigator', { connection: { saveData: true } });
-    const kept = await load();
-    await want(kept, `${FROM}planet`);
-    kept.keepMap(park, again);
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(asked).toEqual([`${FROM}planet`]);
+    expect(kept.askedFor(away)).toBe(false);
   });
 });
 

@@ -17,6 +17,7 @@ import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { roughly } from './Game';
 import { NameForm } from './Home';
 import { COMPASS_ONLY, Modes, mustReach } from './objectives';
+import { SaveMap } from './SaveMap';
 import { TalkLine } from './Talk';
 import { ZoneEditor } from './ZoneEditor';
 
@@ -147,6 +148,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
                 <Icon name="chevron" turn={-90} />
               </button>
             )}
+            {game.zone && !game.practice && <SaveMap map={map} zone={game.zone} />}
             {last && !game.zone && !game.practice && (
               <button type="button" className="zone-card" onClick={() => {
                 net.send({ t: 'settings', patch: last.settings });
@@ -162,9 +164,12 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
             )}
           </section>
         ) : (
-          <p className="waiting-line">
-            Waiting for {host?.name ?? 'the host'} to start.
-          </p>
+          <>
+            <p className="waiting-line">
+              Waiting for {host?.name ?? 'the host'} to start.
+            </p>
+            {game.zone && <SaveMap map={map} zone={game.zone} alone />}
+          </>
         )}
 
         <TalkLine state={state} />

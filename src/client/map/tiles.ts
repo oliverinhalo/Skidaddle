@@ -2,7 +2,7 @@ import { offset } from '../../shared/geo';
 import type { Zone } from '../../shared/zone';
 
 /** There are no tiles beyond this zoom. Closer in, the map draws the same ones larger. */
-const DEEPEST = 14;
+export const DEEPEST = 14;
 const MOST = 40;
 /** Metres around the zone. */
 const MARGIN = 400;

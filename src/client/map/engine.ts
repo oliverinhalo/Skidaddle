@@ -16,9 +16,10 @@ import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } 
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
 import { wide } from '../ui/format';
-import { fromKept, missed, viaKept } from './kept';
+import { drew, fromKept, missed, viaKept } from './kept';
 import keptUrl from './kept.worker.js?url';
 import { type Theme, mapStyle } from './style';
+import { DEEPEST } from './tiles';
 
 setWorkerUrl(workerUrl);
 addProtocol('kept', fromKept);
@@ -93,6 +94,7 @@ const spoken = ({ id, kind, side, label = 'Someone', note, why, number }: Pip) =
 const polygon = (rings: number[][][]): GeoJSON.Feature => ({
   type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: rings },
 });
+const around = (points: LatLng[]) => points.reduce((b, p) => b.extend([p.lng, p.lat]), new LngLatBounds());
 /** Slanted lines, as on orienteering maps over ground that nobody may enter. The tile repeats without a seam. */
 function hatching(colour: string) {
   const size = 22, half = 1.5;
@@ -146,6 +148,11 @@ export class MapEngine {
     });
     void importScriptInWorkers(keptUrl).catch(() => {});
     this.map.on('error', (e) => missed(e.error));
+    this.map.on('sourcedata', ({ sourceId, tile }) => {
+      if (sourceId !== 'osm' || !tile) return;
+      const { z, x, y } = tile.tileID.canonical;
+      drew(`${z}/${x}/${y}`);
+    });
     this.map.addControl(new AttributionControl({ compact: true }), 'top-left');
     this.map.on('style.load', () => this.dress());
     // Show the map credit in full at first, then fold it to its button.
@@ -381,14 +388,17 @@ export class MapEngine {
     this.fit(k ? zoneRing(this.base, k) : baseRing(this.base), opts);
   }
 
+  /** Whether the closest tiles there are get drawn while the whole of a zone is on the screen. */
+  showsAll(zone: Zone): boolean {
+    return (this.map.cameraForBounds(around(baseRing(zone)), { padding: this.room(28) })?.zoom ?? DEEPEST) >= DEEPEST;
+  }
+
   fit(points: LatLng[], { pitch = 0, instant = false, edge = 28 } = {}) {
     if (!points.length) return;
     if (this.sleeping) return void (this.missed.view = () => this.fit(points, { pitch, instant: true, edge }));
     this.letGo();
     this.zooming.until = 0;
-    const b = new LngLatBounds();
-    for (const p of points) b.extend([p.lng, p.lat]);
-    this.map.fitBounds(b, { padding: this.room(edge), pitch, bearing: 0, maxZoom: 17.5, duration: instant ? 0 : 900 });
+    this.map.fitBounds(around(points), { padding: this.room(edge), pitch, bearing: 0, maxZoom: 17.5, duration: instant ? 0 : 900 });
   }
 
   goTo(p: LatLng, zoom?: number, { instant = false, bearing }: { instant?: boolean; bearing?: number } = {}) {

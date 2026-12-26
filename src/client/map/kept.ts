@@ -7,13 +7,19 @@ import { tilesFor } from './tiles';
  * Keeps the map of the zone on the phone, for the places with no signal that make good hiding places.
  * The map asks for all of its parts through here, so this works in the apps too, which have no service worker.
  *
- * OpenFreeMap allows downloads of up to 3,000 tiles, 4 at a time. This takes a handful, 2 at a time.
+ * OpenFreeMap's terms: people may download an area if they start that themselves, up to 3,000 tiles, 4 at a time.
+ * So by itself this only keeps what the map has drawn, which is all of most zones. The rest waits for a tap on
+ * "Save the map", and is 40 tiles at most, 2 at a time.
  */
 const FROM = 'https://tiles.openfreemap.org/';
 const PLANET = `${FROM}planet`;
 const FONTS = `${FROM}fonts/`;
-/** Plain letters, and any others the map has met. Without the rest it uses the phone's own. */
-const letters = new Set(['Regular', 'Bold', 'Italic'].map((face) => `${FONTS}Noto%20Sans%20${face}/0-255.pbf`));
+const PLAIN = ['Regular', 'Bold', 'Italic'].map((face) => `${FONTS}Noto%20Sans%20${face}/0-255.pbf`);
+/** The letters the map has met. Without the others it uses the phone's own. */
+const letters = new Set<string>();
+/** The tiles the map has drawn, as "zoom/x/y". */
+const drawn = new Set<string>();
+export const drew = (tile: string) => void drawn.add(tile);
 /** The service worker knows this name, and leaves it alone when a new version comes. */
 const CACHE = 'map';
 const WEEK = 7 * 24 * 3600_000;
@@ -66,13 +72,27 @@ export const missed = (error: unknown) => {
   console.error(error);
 };
 
+/** Whether they have asked for the whole map of this zone. */
+export const askedFor = (zone: Zone) => store.get('mapFor', '') === JSON.stringify(zone) && Date.now() - store.get('mapAt', 0) < WEEK;
+
+/** Fetches all of it now, because they asked. If that fails halfway, `keepMap` goes on with it later. */
+export function saveMap(zone: Zone): Promise<void> {
+  store.set('mapFor', JSON.stringify(zone));
+  store.set('mapAt', Date.now());
+  return fill(zone, () => true);
+}
+
 /**
- * Fetches what is missing for this zone, when the phone has nothing better to do. Then has the map ask again
+ * Keeps what there is of this zone, when the phone has nothing better to do. Then has the map ask again
  * for what it could not get, as it never does by itself. Returns a way to stop.
  */
 export function keepMap(zone: Zone, askAgain: () => void): () => void {
   let on = true;
-  const start = () => on && void fill(zone, () => on, askAgain).catch(() => {
+  const start = () => on && void fill(zone, () => on).then(() => {
+    if (!holes || !on) return;
+    holes = false;
+    askAgain();
+  }).catch(() => {
     // No signal, or no room on the phone. The next time the signal comes back is soon enough to go on.
   });
   // iPhones cannot say when they are idle.
@@ -83,30 +103,29 @@ export function keepMap(zone: Zone, askAgain: () => void): () => void {
   };
 }
 
-async function fill(zone: Zone, on: () => boolean, askAgain: () => void) {
+async function fill(zone: Zone, on: () => boolean) {
   if (!globalThis.caches || !planet) return;
+  const all = askedFor(zone);
   const about = await planet.catch(newest);
   const cache = await caches.open(CACHE);
   store.set('mapAt', Date.now());
   await cache.put(PLANET, new Response(JSON.stringify(about)));
-  // What the map draws by itself stays in the browser for a while anyway. Someone who saves data gets no more than that.
-  const saving = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-  const wanted = new Set(saving ? [] : [...letters, ...tilesFor(zone).map((tile) => {
+  const urls = new Map(tilesFor(zone).map((tile) => {
     const [z, x, y] = tile.split('/');
-    return about.tiles[0].replace('{z}', z).replace('{x}', x).replace('{y}', y);
-  })]);
+    return [about.tiles[0].replace('{z}', z).replace('{x}', x).replace('{y}', y), tile];
+  }));
+  const wanted = new Set([...letters, ...(all ? PLAIN : []), ...[...urls].filter(([, tile]) => all || drawn.has(tile)).map(([url]) => url)]);
   for (const { url } of await cache.keys()) {
+    wanted.delete(url);
     // Tiles of the zone before this one, or of last week's map.
-    if (!wanted.delete(url) && url !== PLANET && !url.startsWith(FONTS)) await cache.delete(url);
+    if (!urls.has(url) && url !== PLANET && !url.startsWith(FONTS)) await cache.delete(url);
   }
   const left = [...wanted];
   const next = async () => {
-    for (let url = left.shift(); url && on(); url = left.shift()) await cache.put(url, await get(url, { priority: 'low' }));
+    // The browser still has whatever was drawn, so that is not fetched twice.
+    for (let url = left.shift(); url && on(); url = left.shift()) await cache.put(url, await get(url, { cache: 'force-cache', priority: 'low' }));
   };
   await Promise.all([next(), next()]);
-  if (!holes || !on()) return;
-  holes = false;
-  askAgain();
 }
 
 // Nobody has played for a week, so it only takes up room.

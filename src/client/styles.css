@@ -238,6 +238,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .zone-card { width: calc(100% + var(--gap) * 2); margin: 0 calc(var(--gap) * -1); display: flex; align-items: center; gap: var(--s4); min-height: 60px; padding: var(--s2) var(--gap); text-align: left; border-bottom: 1px solid var(--line); }
 .lobby .zone-cards { margin-top: calc(var(--s6) * -1); }
 .zone-cards:empty { display: none; }
+.lobby .waiting-line + .zone-cards { margin-top: calc(var(--s5) * -1); border-top: 1px solid var(--line); margin-inline: calc(var(--gap) * -1); padding-inline: var(--gap); }
 /* Close under what is above, so that two players show before anyone scrolls. */
 .zone-cards:not(:empty) + section, .lobby .talk-line + section { margin-top: calc(var(--s5) * -1); }
 .zone-card > .icon:first-child { color: var(--course); }

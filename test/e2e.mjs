@@ -960,8 +960,10 @@ async function signal() {
   await ada.getByLabel('Your name').fill('Ada');
   await ada.press('Make the game');
   await ada.press('Draw the zone');
+  // Too large to be drawn up close while all of it is on the screen.
+  await ada.getByRole('slider', { name: 'Size' }).fill('665');
   await ada.press('Use this zone');
-  await ada.getByText(/^Zone set/).waitFor();
+  await ada.getByText('Zone set, 1.8 km wide').waitFor();
 
   const bob = await phone('signal-bob', { at: metres(60, 60) });
   // The map keeps its picture, so that it can be read, and says when it was drawn. A screenshot will not do:
@@ -982,6 +984,11 @@ async function signal() {
   await bob.press('Join game');
   await bob.locator('.waiting-line').waitFor();
 
+  await bob.screenshot({ path: `${SHOTS}/save-map.png` });
+  await bob.press(/^Save the map/);
+  await bob.getByText('Map saved.', { exact: false }).waitFor();
+  assert.equal(await bob.getByRole('button', { name: /^Sav(e|ing) the map/ }).count(), 0);
+
   // Every tile that the zone needs, as the app itself works it out.
   const { module: { tilesFor } } = await runnerImport('./src/client/map/tiles.ts');
   const zone = await bob.evaluate(() => {
@@ -992,9 +999,7 @@ async function signal() {
     const kept = await bob.evaluate(async () => (await (await caches.open('map')).keys()).map((r) => r.url));
     return [...tilesFor(zone).map((t) => `/${t}.pbf`), '/planet', '/0-255.pbf'].filter((end) => !kept.some((url) => url.endsWith(end)));
   };
-  for (const from = Date.now(); (await missing()).length; await bob.waitForTimeout(500)) {
-    assert.ok(Date.now() - from < 60_000, `never kept ${await missing()}`);
-  }
+  assert.deepEqual(await missing(), [], 'not all of the map was saved');
   await bob.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
 
   /** Waits until the map has drawn something new and then rested. A blank one with a zone on it has up to 750 colours, a real one over 2,900. */
