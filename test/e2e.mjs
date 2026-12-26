@@ -155,7 +155,7 @@ async function friends() {
   assert.equal(await ada.locator('.pip-mark, .mark-line').count(), 0, 'the hunter saw a runner\u2019s mark');
 
   // One buzz with a hunter near, two when close, three when right there, and one more to say they are gone.
-  await bob.felt('240');
+  await bob.felt('168');
   for (const page of [ada, bob]) {
     assert.deepEqual(await page.evaluate(() => window.said), [], 'a phone spoke before anyone asked it to');
     await page.press('Menu');
@@ -168,14 +168,14 @@ async function friends() {
   await bob.locator('.pocket').getByText('Hunter', { exact: false }).last().waitFor();
   await bob.forget();
   await bob.stand(35, 35);
-  await bob.felt('150,100,150');
+  await bob.felt('105,100,105');
   await bob.stand(15, 15);
-  await bob.felt('100,60,100,60,180');
+  await bob.felt('70,60,70,60,126');
   await bob.heard(/^Hunter, (\d+ metres, \w+|right next to you)/);
-  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '150,100,150').length), 1, 'the same warning came twice');
+  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '105,100,105').length), 1, 'the same warning came twice');
   await bob.screenshot({ path: `${SHOTS}/pocket.png` });
   await bob.stand(5000, 0);
-  await bob.felt('25');
+  await bob.felt('18');
   await bob.locator('.pocket').getByText('Get back in the zone').waitFor();
   await bob.heard(/^Outside the zone. Go \w+/);
   await bob.hold('Hold to open');
@@ -588,7 +588,7 @@ async function rescue() {
   await bob.screenshot({ path: `${SHOTS}/being-freed.png` });
   assert.equal(await ada.locator('.pip-waiting').evaluate((e) => Number(e.style.getPropertyValue('--held'))), 0, 'the hunter saw a rescue under way');
   assert.deepEqual(await bob.evaluate(() => window.said), [], 'the phone beside the hunter spoke up');
-  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '60').length), 1, 'one short buzz and no more');
+  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '42').length), 1, 'one short buzz and no more');
 
   await bob.getByRole('heading', { name: 'You are free. Go!' }).waitFor();
   await ada.getByText('Bob was set free').waitFor();
