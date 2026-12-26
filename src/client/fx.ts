@@ -82,17 +82,25 @@ window.addEventListener('click', (e) => {
   if (e.target instanceof Element && e.target.closest('button:not(.hold), a, [role=switch]')) play('tap');
 }, { capture: true, passive: true });
 
-function buzz(pattern: number[]) {
+/** How much of each buzz is left. The gaps stay as long as they are, so that one, two and three are easy to tell apart. */
+const STRENGTH = 0.7;
+/** Milliseconds. Many phones do not move at all for less, and an app's motor starts later than a web page's. */
+const LEAST = native ? 12 : 8;
+
+function buzz(full: number[]) {
   if (!buzzing) return;
+  const pattern = full.map((ms, i) => (i % 2 ? ms : Math.max(LEAST, Math.round(ms * STRENGTH))));
   if (!native) return void navigator.vibrate?.(pattern);
-  if (hasShell && Math.max(...pattern) >= 40) return void Shell.buzz({ pattern }).catch(() => {});
+  // These come through from a pocket and in Do Not Disturb, like an alarm. A tap or a message should not.
+  if (hasShell && Math.max(...full) >= 40) return void Shell.buzz({ pattern }).catch(() => {});
   void import('@capacitor/haptics').then(({ Haptics, ImpactStyle }) => {
     let at = 0;
     pattern.forEach((ms, i) => {
       if (i % 2 === 0) {
-        const style = ms < 20 ? ImpactStyle.Light : ms < 40 ? ImpactStyle.Medium : ImpactStyle.Heavy;
-        // An iPhone buzzes for one fixed length, so there a pattern is a row of knocks.
-        setTimeout(() => void (ms < 40 || isIOS ? Haptics.impact({ style }) : Haptics.vibrate({ duration: ms })).catch(() => {}), at);
+        const style = ms < 20 ? ImpactStyle.Light : ms < 100 ? ImpactStyle.Medium : ImpactStyle.Heavy;
+        // An iPhone buzzes for one fixed length, so there a pattern is a row of knocks. On Android a knock is
+        // never under 43 ms, which is far too much for every tap.
+        setTimeout(() => void (isIOS ? Haptics.impact({ style }) : Haptics.vibrate({ duration: ms })).catch(() => {}), at);
       }
       at += ms;
     });
