@@ -84,6 +84,16 @@ beforeEach(() => {
 });
 
 describe('what the lock screen says', () => {
+  it('says when somebody is waiting for an answer about a catch, before anything else about the game', async () => {
+    const claim = { by: 'Ana', id: 'Me', judge: null, said: null, metres: null, until: T + 20_000 };
+    const outside = { outsideSince: T - 5000 };
+    expect(await says(game('runner', { game: { claims: [claim] }, you: outside }))).toMatchObject({ title: 'Were you caught?', detail: 'Ana says so. Open the game to answer', urgent: true });
+    expect(await says(game('runner', { game: { claims: [{ ...claim, id: 'Ben', judge: 'Me', said: 'no' }] } }))).toMatchObject({ title: 'You decide', urgent: true });
+    // Somebody else decides now, so there is nothing to answer.
+    expect((await says(game('runner', { game: { claims: [{ ...claim, judge: 'Ben', said: 'no' }] } })))?.title).not.toBe('Were you caught?');
+    expect(await says(game('runner', { you: { grab: { by: 'Ana', at: T + 4000 } } }))).toMatchObject({ title: 'Get away!', detail: 'Ana is right next to you', urgent: true });
+  });
+
   it('tells a runner how near the nearest hunter is, on this phone’s own clock', async () => {
     const view = await says(game('runner'), { Ana: at(152, 45) });
     expect(view).toEqual({
