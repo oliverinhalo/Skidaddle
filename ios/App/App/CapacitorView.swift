@@ -5,6 +5,7 @@ import Capacitor
 class BridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(LivePlugin())
+        bridge?.registerPluginInstance(WitnessPlugin())
     }
 }
 
