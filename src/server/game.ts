@@ -43,12 +43,17 @@ import {
   type Zone,
   type ZonePlan,
   checkZone,
-  edgeDistance,
+  edgeAt,
+  inPlay,
   insideBase,
   insideZone,
+  offDistance,
   planZone,
+  roomiest,
+  stepOut,
   zoneStateAt,
 } from '../shared/zone';
+import { wayRound } from './wayRound';
 
 const PING_HISTORY = 5;
 const LOST_AFTER = 60_000;
@@ -69,6 +74,8 @@ const HOLD_FRESH = 30_000;
 /** Runners hear that the same rescue has begun no more often than this. */
 const FREEING_EVERY = 30_000;
 const FREED_KEPT = 200;
+/** How far things people walk to keep from the edge of an area that is off limits, in metres. */
+const CLEAR = 5;
 /** A game nobody comes back to should not wait for ever. */
 const PAUSE_LIMIT = 3600_000;
 
@@ -568,12 +575,15 @@ export class Game {
         playing();
         const at = m.at;
         if (!at || !Number.isFinite(at.lat) || !Number.isFinite(at.lng) || !d.plan) return;
-        if (!insideZone(zoneStateAt(d.plan, now), at, now)) {
+        // Where the ping will say it is.
+        const spot = { lat: round(at.lat), lng: round(at.lng) };
+        if (offDistance(d.plan.base, spot) < 0) throw new Refused('That is off limits. Put the decoy somewhere else.');
+        if (!insideZone(zoneStateAt(d.plan, now), spot, now)) {
           throw new Refused('Put the decoy inside the zone.');
         }
         this.spend(p, 'decoy');
         p.armed = 'decoy';
-        p.decoyAt = { lat: at.lat, lng: at.lng };
+        p.decoyAt = spot;
         break;
       }
       case 'scan':
@@ -1041,7 +1051,13 @@ export class Game {
   private whereCaught({ fix }: Player, by: Player | null, now: number): LatLng | null {
     const quiet = !fix || now - fix.at > HOLD_FRESH;
     const at = quiet && by?.fix && by.fix.at > (fix?.at ?? 0) ? by.fix : fix;
-    return at && { lat: round(at.lat), lng: round(at.lng) };
+    return at && this.beside(at);
+  }
+
+  /** Friends have to come here, so it is never somewhere off limits, but at the nearest way out. */
+  private beside(p: LatLng): LatLng {
+    const at = stepOut(this.d.plan!.base, p, CLEAR) ?? p;
+    return { lat: round(at.lat), lng: round(at.lng) };
   }
 
   /** Catches that were undone, for the replay. */
@@ -1076,7 +1092,9 @@ export class Game {
     for (const p of this.having('runner')) {
       if (!p.fix) continue;
       // Give imprecise GPS the benefit of the doubt.
-      const outside = edgeDistance(z, p.fix, now) < -Math.min(20, p.fix.acc / 2);
+      const { metres, off } = edgeAt(z, p.fix, now);
+      const outside = metres < -Math.min(20, p.fix.acc / 2);
+      const why = off ? { off } : {};
       if (!outside) {
         if (p.outsideSince === null) continue;
         p.outsideSince = null;
@@ -1085,14 +1103,14 @@ export class Game {
         this.dirty = true;
       } else if (p.outsideSince === null) {
         p.outsideSince = now;
-        this.tell({ kind: 'outside' }, (q) => q.id === p.id);
+        this.tell({ kind: 'outside', ...why }, (q) => q.id === p.id);
         this.dirty = true;
       } else if (!p.exposed && now - p.outsideSince >= d.settings.grace * 1000) {
         if (d.settings.penalty === 'out') {
           this.takeOut(p, null, 'zone', now);
         } else {
           p.exposed = true;
-          this.tell({ kind: 'exposed', id: p.id }, (q) => q.id === p.id || q.role !== 'runner');
+          this.tell({ kind: 'exposed', id: p.id, ...why }, (q) => q.id === p.id || q.role !== 'runner');
         }
         this.dirty = true;
       }
@@ -1286,7 +1304,7 @@ export class Game {
     if (p.wait) {
       // They stay where they were caught, whatever they do next. This only matters if nobody knew where that was.
       if (p.wait.spot) return;
-      p.wait.spot = { lat: round(m.lat), lng: round(m.lng) };
+      p.wait.spot = this.beside(m);
       this.dirty = true;
       return;
     }
@@ -1323,14 +1341,26 @@ export class Game {
   }
 
   private randomSpot(now: number): LatLng {
-    const z = zoneStateAt(this.d.plan!, now);
+    const { plan } = this.d;
     // Aim for ground that will survive the next shrink.
-    const k = z.to;
+    const { base, to: k } = zoneStateAt(plan!, now);
     for (let i = 0; i < 30; i++) {
       const at = offset(k.c, Math.sqrt(this.random()) * k.r * 0.9, this.random() * 360);
-      if (insideBase(z.base, at)) return at;
+      if (inPlay(base, at, CLEAR)) return at;
     }
-    return k.c;
+    if (!base.off) return k.c;
+    // Most of it is off limits, so go and look. The last circle always has room.
+    const { at, room } = roomiest(base, k);
+    return room >= CLEAR ? at : roomiest(base, plan!.circles.at(-1)!).at;
+  }
+
+  /** The next stretch of a bot's walk there. They keep out of what is off limits, and wait beside it for anyone who does not. */
+  private wayTo(from: LatLng, target: LatLng, now: number): LatLng | null {
+    const z = zoneStateAt(this.d.plan!, now);
+    if (!z.base.off) return target;
+    if (offDistance(z.base, from) < 0) return stepOut(z.base, from, CLEAR);
+    const to = stepOut(z.base, target, CLEAR);
+    return to && wayRound(z.base, from, to, (at) => insideZone(z, at, now));
   }
 
   private moveBots(dt: number, now: number) {
@@ -1385,8 +1415,11 @@ export class Game {
 
       if (!b.target || distance(b.fix, b.target) < 4) b.target = null;
       const target = b.target ?? (b.target = this.lure(b) ?? this.randomSpot(now));
-      const step = Math.min(speed * dt, distance(b.fix, target));
-      b.fix = { ...offset(b.fix, step, bearing(b.fix, target)), acc: 5, at: now };
+      const next = this.wayTo(b.fix, target, now);
+      // Nowhere they can walk to, or as near as they can get, so think of somewhere else.
+      if (!next || distance(b.fix, next) < 0.5) b.target = null;
+      const step = next ? Math.min(speed * dt, distance(b.fix, next)) : 0;
+      b.fix = { ...offset(b.fix, step, next ? bearing(b.fix, next) : 0), acc: 5, at: now };
       this.moved = true;
       this.record(b, now);
     }

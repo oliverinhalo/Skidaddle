@@ -1,19 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LatLng } from '../../shared/geo';
+import { OFF_LIMITS } from '../../shared/zone';
 import type { MapEngine } from '../map/engine';
-import { PLACES, type Tapped, onceSettled, tapped } from '../map/tapped';
+import { OFF_LIMITS_HERE, PLACES, type Tapped, onceSettled, tapped } from '../map/tapped';
 import { Icon } from '../ui/icons';
 import { toast } from '../ui/kit';
 
 /** Few enough to drag about with a finger, and enough for the odd shapes that parks have. */
 const CORNERS = 16;
 
-/** The park, wood or beach at a point, once the map there has been loaded. */
-export function useTapped(map: MapEngine, at: LatLng | null, fits: (points: LatLng[]) => boolean): [Tapped | null, (done: (points: LatLng[]) => void) => void] {
+/**
+ * The park, wood or beach at a point, once the map there has been loaded. Or, for marking what is off limits in a zone,
+ * the pond or building there, and as much of it as is near the zone.
+ */
+export function useTapped(map: MapEngine, at: LatLng | null, fits: (points: LatLng[]) => boolean, zone?: LatLng[]): [Tapped | null, (done: (points: LatLng[]) => void) => void] {
   const [found, setFound] = useState<Tapped | null>(null);
   const [busy, setBusy] = useState(false);
   const stop = useRef(() => {});
-  const look = (p: LatLng) => tapped(map.map, p, PLACES, CORNERS, fits);
+  const look = (p: LatLng) =>
+    zone ? tapped(map.map, p, OFF_LIMITS_HERE, OFF_LIMITS.maxPoints, fits, { smallest: true, around: zone }) : tapped(map.map, p, PLACES, CORNERS, fits);
   useEffect(() => {
     setFound(null);
     setBusy(false);
@@ -24,7 +29,7 @@ export function useTapped(map: MapEngine, at: LatLng | null, fits: (points: LatL
       clearTimeout(timer);
       stop.current();
     };
-  }, [map, at?.lat, at?.lng]);
+  }, [map, at?.lat, at?.lng, !zone]);
 
   const take = (done: (points: LatLng[]) => void, now = found, tries = 3) => {
     if (!now || !at) return;

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { type LatLng, bearing, distance } from '../shared/geo';
 import type { LivePositions, PublicPlayer, StateMsg } from '../shared/protocol';
-import { circleAt } from '../shared/zone';
+import { wayBack } from '../shared/zone';
 import { locator } from './location';
 import { net } from './net';
 import { Live, type LiveView, hasLive, isIOS, store } from './platform';
@@ -77,10 +77,11 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
     return say('Paused', you.host ? 'The game is waiting for you' : 'Stay where you are');
   }
   if (you.outsideSince !== null && game.live) {
-    const go = me && `Go ${compass(bearing(me, circleAt(game.live, at).c))}`;
+    const back = me && wayBack(game.live, me, at);
+    const go = me && back?.to ? `Go ${compass(bearing(me, back.to))}` : null;
     const seen = players.find((p) => p.id === you.id)?.exposed;
     const orElse = game.settings.penalty === 'out' ? 'or you are caught' : 'or hunters will see you live';
-    return say('Get back in the zone', seen ? and(go, 'Hunters can see you live') : `${go || 'Hurry'}, ${orElse}`, true);
+    return say(back?.off ? 'Off limits' : 'Get back in the zone', seen ? and(go, 'Hunters can see you live') : `${go || 'Hurry'}, ${orElse}`, true);
   }
   // The lock screen is easily read by a hunter, so it does not say how a rescue is going.
   if (amWaiting(s)) return say('Stay where you are', `You are caught. A friend can set you free. ${runners}`);

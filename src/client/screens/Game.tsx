@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { type GameEvent, type PowerUp, SAYINGS, type StateMsg } from '../../shared/protocol';
-import { insideBase, zoneCenter } from '../../shared/zone';
+import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
 import { notify, nudge, play } from '../fx';
 import { followGame } from '../live';
 import { locator, useMe } from '../location';
 import { MapEngine } from '../map/engine';
+import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
 import { SERVER, keepAwake, native } from '../platform';
 import { amWaiting, mySide } from '../rescue';
@@ -38,6 +39,9 @@ export function Game({ state }: { state: StateMsg }) {
     return () => engine.destroy();
   }, []);
   useEffect(() => map?.setTheme(theme), [map, theme]);
+  // The map of the zone, for places with no signal. Practice is played from one spot.
+  const toKeep = game.zone && game.phase !== 'ended' && !game.practice && link === 'open' ? JSON.stringify(game.zone) : '';
+  useEffect(() => (map && toKeep ? keepMap(JSON.parse(toKeep) as Zone, map.askAgain) : undefined), [map, toKeep]);
   useEffect(() => net.onEvent(announce), []);
   useEffect(followGame, []);
 
@@ -55,7 +59,7 @@ export function Game({ state }: { state: StateMsg }) {
     if (running && game.practice && game.zone && !locator.walking) {
       const mid = zoneCenter(game.zone);
       const spot = offset(mid, 60, Math.random() * 360);
-      locator.beginWalk(insideBase(game.zone, spot) ? spot : mid);
+      locator.beginWalk(inPlay(game.zone, spot, 5) ? spot : stepOut(game.zone, mid, 5) ?? mid);
     }
     locator.share(running && (playing || helping));
     void keepAwake(running);
@@ -183,20 +187,20 @@ function announce(e: GameEvent, s: StateMsg) {
       return say('The zone is closing', 'warn');
     case 'outside':
       play('alert');
-      return notify('You are outside the zone. Get back in!');
+      return notify(e.off ? 'This spot is off limits. Get out of the hatched area!' : 'You are outside the zone. Get back in!');
     case 'back':
       play('back');
-      return toast('Back in the zone');
+      return toast('Back in play');
     case 'exposed':
       play('alert');
       if (mine(e.id)) {
-        const text = 'Hunters can see you live until you get back in';
+        const text = `Hunters can see you live until you get ${e.off ? 'out' : 'back in'}`;
         // The alarm at the top says the same, unless there is something open on top of it.
         if (document.querySelector('dialog[open]')) return say(text, 'warn');
         notify(text);
         return speak(text);
       }
-      return say(`${name(e.id)} is outside the zone. You can see them live.`, 'warn');
+      return say(`${name(e.id)} ${e.off ? 'went somewhere off limits' : 'is outside the zone'}. You can see them live.`, 'warn');
     case 'freeing':
       // A hunter may be standing right beside them, so nothing is said out loud on their phone.
       if (mine(e.id)) return nudge();

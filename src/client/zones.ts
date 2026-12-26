@@ -34,11 +34,14 @@ function middle(z: Zone): LatLng {
   return { lat: between(z.points.map((p) => p.lat)), lng: between(z.points.map((p) => p.lng)) };
 }
 
-/** Whether two zones are the same place as far as people care: both within a tenth of their size. */
+/** "2 areas off limits", or nothing. */
+export const offWords = ({ off = [] }: Zone) => (off.length ? `${off.length} area${off.length === 1 ? '' : 's'} off limits` : '');
+
+/** Whether two zones are the same place as far as people care: both within a tenth of their size. Places off limits took work to mark, so having some or none counts too. */
 export function sameZone(a: Zone, b: Zone): boolean {
   const [wa, wb] = [zoneWidth(a), zoneWidth(b)];
   const close = Math.min(wa, wb) / 10;
-  return a.type === b.type && Math.abs(wa - wb) <= close && distance(middle(a), middle(b)) <= close;
+  return a.type === b.type && !a.off === !b.off && Math.abs(wa - wb) <= close && distance(middle(a), middle(b)) <= close;
 }
 
 const tidyName = (name: unknown) => (typeof name === 'string' && name.trim().slice(0, ZONE_NAME_LENGTH).trim()) || undefined;

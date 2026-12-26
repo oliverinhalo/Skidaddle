@@ -4,6 +4,9 @@ import {
   LngLatBounds,
   Map as MapLibre,
   Marker,
+  type VectorTileSource,
+  addProtocol,
+  importScriptInWorkers,
   setWorkerUrl,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -13,9 +16,13 @@ import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } 
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
 import { wide } from '../ui/format';
+import { drew, fromKept, missed, viaKept } from './kept';
+import keptUrl from './kept.worker.js?url';
 import { type Theme, mapStyle } from './style';
+import { DEEPEST } from './tiles';
 
 setWorkerUrl(workerUrl);
+addProtocol('kept', fromKept);
 // This file is loaded while the home screen is idle. The map's other half can come then too.
 void fetch(workerUrl, { priority: 'low' }).catch(() => {});
 
@@ -66,6 +73,10 @@ const GLIDE = 1000;
 const SEEN = 1 / 3;
 const FOLLOW = 700;
 const STEER = 130;
+/** How long names on the map take to fade in. After the smallest move, the map is drawn every frame until they have. */
+const FADE = 150;
+/** Dots of the screen that the map moves at a time while it keeps up with someone. */
+const STRIDE = 1.5;
 const ease = (t: number) => t * t * (3 - 2 * t);
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 const ring = (points: LatLng[]) => {
@@ -83,6 +94,20 @@ const spoken = ({ id, kind, side, label = 'Someone', note, why, number }: Pip) =
 const polygon = (rings: number[][][]): GeoJSON.Feature => ({
   type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: rings },
 });
+const around = (points: LatLng[]) => points.reduce((b, p) => b.extend([p.lng, p.lat]), new LngLatBounds());
+/** Slanted lines, as on orienteering maps over ground that nobody may enter. The tile repeats without a seam. */
+function hatching(colour: string) {
+  const size = 22, half = 1.5;
+  const data = new Uint8ClampedArray(size * size * 4);
+  const rgb = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16));
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const off = Math.abs(((x + y + 1) % size) - size / 2) / Math.SQRT2;
+      data.set([...rgb, 255 * Math.max(0, Math.min(1, half + 0.5 - off))], (y * size + x) * 4);
+    }
+  }
+  return { width: size, height: size, data };
+}
 const WORLD = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
 
 /**
@@ -118,7 +143,15 @@ export class MapEngine {
       zoom: 13,
       maxPitch: 65,
       attributionControl: false,
-      fadeDuration: 150,
+      fadeDuration: FADE,
+      transformRequest: viaKept,
+    });
+    void importScriptInWorkers(keptUrl).catch(() => {});
+    this.map.on('error', (e) => missed(e.error));
+    this.map.on('sourcedata', ({ sourceId, tile }) => {
+      if (sourceId !== 'osm' || !tile) return;
+      const { z, x, y } = tile.tileID.canonical;
+      drew(`${z}/${x}/${y}`);
     });
     this.map.addControl(new AttributionControl({ compact: true }), 'top-left');
     this.map.on('style.load', () => this.dress());
@@ -170,6 +203,7 @@ export class MapEngine {
       stop();
       this.held = false;
       this.touched = true;
+      this.map._fadeDuration = FADE;
       // A second finger means they are zooming.
       if (!e.isPrimary || e.button !== 0 || !this.onHold) return;
       from = { x: e.clientX, y: e.clientY };
@@ -201,6 +235,12 @@ export class MapEngine {
     this.map.remove();
   }
 
+  /** Fetches the map under it all again, or takes it from the phone. */
+  askAgain = () => {
+    const from = this.map.getSource('osm') as VectorTileSource | undefined;
+    from?.setUrl(from.url);
+  };
+
   setTheme(theme: Theme) {
     if (theme === this.theme) return;
     this.theme = theme;
@@ -210,8 +250,13 @@ export class MapEngine {
 
   private dress() {
     const { map, theme } = this;
-    for (const id of ['outside', 'edge', 'next', 'final', 'trails']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.02 });
+    for (const id of ['off', 'outside', 'edge', 'next', 'final', 'trails']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.02 });
     const under = map.getLayer('street-name') ? 'street-name' : undefined;
+    // Off limits is under the paper, so that whatever of it is outside the zone fades with the rest, and under the names of lakes.
+    const low = map.getLayer('water-name') ? 'water-name' : under;
+    map.addImage('hatching', hatching(COURSE[theme]), { pixelRatio: 2 });
+    map.addLayer({ id: 'off', type: 'fill', source: 'off', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-pattern': 'hatching' } }, low);
+    map.addLayer({ id: 'off-edge', type: 'line', source: 'off', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 2.5 } }, low);
     // Out of bounds is simply off the map: it fades back to blank paper.
     map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': PAPER[theme], 'fill-opacity': theme === 'day' ? 0.8 : 0.78 } }, under);
     map.addLayer({ id: 'edge-case', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': PAPER[theme], 'line-width': 9 } });
@@ -227,6 +272,7 @@ export class MapEngine {
     this.wake();
     this.drawTrails();
     this.drawGhost();
+    this.drawOff();
   }
 
   // ---- zone --------------------------------------------------------------------
@@ -237,6 +283,24 @@ export class MapEngine {
     this.live = live;
     this.clock = clock;
     this.wake();
+    // Every message from the game brings the same ones again.
+    if (JSON.stringify(base?.off ?? []) !== this.offDrawn) this.drawOff();
+  }
+
+  private offDrawn = '[]';
+  /** Areas where nobody may go. */
+  private drawOff() {
+    if (!this.ready) return;
+    const off = this.base?.off ?? [];
+    this.offDrawn = JSON.stringify(off);
+    // The line is one of its own, because a shape that is only begun, or is twisted, may have no inside to go round.
+    this.source('off').setData({
+      type: 'FeatureCollection',
+      features: off.filter((a) => a.length > 1).flatMap((a) => [
+        ...(a.length > 2 ? [polygon([ring(a)])] : []),
+        { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring(a) } },
+      ]),
+    });
   }
 
   /** Before a game: how small the zone will be at the end. Where it ends up is a secret, so it sits in the middle. */
@@ -258,7 +322,12 @@ export class MapEngine {
     el.innerHTML = '<span></span>';
     el.firstElementChild!.textContent = `Ends about ${wide(ghost!.r * 2)} wide`;
     const foot = edge.reduce((a, b) => (b[1] < a[1] ? b : a));
-    this.ghostTag = new Marker({ element: el, anchor: 'top' }).setLngLat([ghost!.c.lng, foot[1]]).addTo(this.map);
+    // Areas that are off limits can push it to one side. There the words go inwards, so that they stay on the screen.
+    const across = baseRing(base!).map((p) => p.lng);
+    const [west, east] = [Math.min(...across), Math.max(...across)];
+    const side = (ghost!.c.lng - west) / (east - west);
+    const anchor = side < 0.35 ? 'top-left' : side > 0.65 ? 'top-right' : 'top';
+    this.ghostTag = new Marker({ element: el, anchor }).setLngLat([ghost!.c.lng, foot[1]]).addTo(this.map);
   }
   private ghostTag: Marker | null = null;
 
@@ -319,14 +388,17 @@ export class MapEngine {
     this.fit(k ? zoneRing(this.base, k) : baseRing(this.base), opts);
   }
 
+  /** Whether the closest tiles there are get drawn while the whole of a zone is on the screen. */
+  showsAll(zone: Zone): boolean {
+    return (this.map.cameraForBounds(around(baseRing(zone)), { padding: this.room(28) })?.zoom ?? DEEPEST) >= DEEPEST;
+  }
+
   fit(points: LatLng[], { pitch = 0, instant = false, edge = 28 } = {}) {
     if (!points.length) return;
     if (this.sleeping) return void (this.missed.view = () => this.fit(points, { pitch, instant: true, edge }));
     this.letGo();
     this.zooming.until = 0;
-    const b = new LngLatBounds();
-    for (const p of points) b.extend([p.lng, p.lat]);
-    this.map.fitBounds(b, { padding: this.room(edge), pitch, bearing: 0, maxZoom: 17.5, duration: instant ? 0 : 900 });
+    this.map.fitBounds(around(points), { padding: this.room(edge), pitch, bearing: 0, maxZoom: 17.5, duration: instant ? 0 : 900 });
   }
 
   goTo(p: LatLng, zoom?: number, { instant = false, bearing }: { instant?: boolean; bearing?: number } = {}) {
@@ -351,7 +423,8 @@ export class MapEngine {
   private step = 0;
   /**
    * Keeping up with someone on foot moves the map a few pixels a second, and drawing the map is the
-   * most expensive thing a phone does here. So draw it once for each dot of the screen it moves, not every frame.
+   * most expensive thing a phone does here. So draw it once every dot or two, not every frame, and let names
+   * change at once: fading them over would have it drawn all the time after all.
    */
   private follow(p: LatLng, shift: [number, number], bearing = this.map.getBearing()): boolean {
     const { map } = this;
@@ -363,8 +436,9 @@ export class MapEngine {
     const turn = turnBetween(turned, bearing);
     // Turning moves the far corners of the screen the most.
     const dots = (Math.hypot(to.x - middle[0], to.y - middle[1]) + (Math.abs(turn) * Math.hypot(w, h)) / 115) * devicePixelRatio;
-    const steps = Math.ceil(dots);
+    const steps = Math.ceil(dots / STRIDE);
     if (steps > FOLLOW / 33) return false;
+    this.map._fadeDuration = 0;
     const next = (i: number) => {
       // Fingers on the map come first.
       if (i > steps || this.touched) return;
@@ -429,6 +503,7 @@ export class MapEngine {
     clearTimeout(this.steering);
     this.steering = 0;
     this.aim = null;
+    this.map._fadeDuration = FADE;
   };
 
   /** Metres from the middle of the view to its nearest edge, for sizing new zones. */
@@ -545,15 +620,15 @@ export class MapEngine {
   // ---- drawing a zone by hand ----------------------------------------------------------
 
   /** Draggable handles for the zone editor. */
-  setCorners(points: LatLng[], onMove: (index: number, p: LatLng) => void, kind: 'corner' | 'centre' = 'corner') {
+  setCorners(points: LatLng[], onMove: (index: number, p: LatLng) => void, kind: 'corner' | 'centre' | 'area' = 'corner') {
     if (this.corners.length !== points.length || this.corners.some((m) => m.getElement().dataset.kind !== kind)) {
       this.corners.forEach((m) => m.remove());
       this.corners = points.map((p, i) => {
         const el = document.createElement('div');
-        el.className = `handle handle-${kind}${points.length > 8 ? ' handle-many' : ''}`;
+        el.className = `handle handle-${kind}${points.length > 8 || kind === 'area' ? ' handle-many' : ''}`;
         el.dataset.kind = kind;
         el.setAttribute('role', 'img');
-        el.setAttribute('aria-label', kind === 'corner' ? `Corner ${i + 1} of the zone` : 'Middle of the zone');
+        el.setAttribute('aria-label', kind === 'centre' ? 'Middle of the zone' : `Corner ${i + 1} of the ${kind === 'area' ? 'area' : 'zone'}`);
         return new Marker({ element: el, draggable: true }).setLngLat([p.lng, p.lat]).addTo(this.map);
       });
       this.corners.forEach((m, i) => {

@@ -161,6 +161,20 @@ describe('what the lock screen says', () => {
     expect(liveView(game('runner', { ...lost, players: seen }), outside, {}, T, 0)).toMatchObject({ detail: 'Go north. Hunters can see you live' });
   });
 
+  it('sends a runner the short way out of somewhere off limits', async () => {
+    here.me = null;
+    const { liveView } = await open();
+    const s = game('runner', { you: { outsideSince: T - 5000 } });
+    const pond = [[-20, -100], [40, -100], [40, 100], [-20, 100]].map(([x, y]) => offset(offset(home, x, 90), y, 0));
+    const live = { ...s.game.live!, base: { ...s.game.live!.base, off: [pond] } };
+    const lost = { ...s, game: { ...s.game, live } };
+    expect(liveView(lost, home, {}, T, 0)).toMatchObject({ title: 'Off limits', detail: 'Go west, or hunters will see you live', urgent: true });
+    // They are out, and the game is about to notice.
+    expect(liveView(lost, offset(home, 24, 270), {}, T, 0)).toMatchObject({ title: 'Off limits', detail: 'Hurry, or hunters will see you live' });
+    // Walking out of the zone itself is not the same.
+    expect(liveView(lost, offset(home, 700, 180), {}, T, 0)).toMatchObject({ title: 'Get back in the zone', detail: 'Go north, or hunters will see you live' });
+  });
+
   it('stands still while the game is paused, and says who needs help', async () => {
     const pause = { at: T - 3 * MIN, by: 'Ana', help: [] as string[] };
     expect(await says(game('runner', { game: { pause } }), { Ana: at(20, 0) })).toMatchObject({
