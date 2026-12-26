@@ -100,9 +100,11 @@ struct LockScreen: View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Mark(game: game).frame(width: 12, height: 12).accessibilityHidden(true)
+                    Mark(game: game).frame(width: 12, height: 12)
                     Text(game.who).font(.subheadline.weight(.semibold))
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(game.who)
                 Title(game: game)
                 Detail(game: game)
             }
@@ -213,11 +215,11 @@ struct Progress: View {
         }
         .progressViewStyle(.linear)
         .tint(game.urgent ? Color.course : game.side == "hunter" ? Color.hunter : Color.ink)
-        // Only the system's own bar moves by itself, and it has round ends. Stretched tall and cut to its middle, they come out square.
-        .scaleEffect(y: 6, anchor: .bottom)
-        .offset(y: 9)
-        .frame(height: 6, alignment: .bottom)
+        // Only the system's own bar moves by itself, and it has round ends. They are cut off here.
+        .padding(.horizontal, -2)
         .clipped()
+        .dynamicTypeSize(.large)
+        .accessibilityHidden(true)
     }
 }
 

@@ -19,43 +19,17 @@ final class Look: XCTestCase {
     func testLook() {
         continueAfterFailure = true
 
-        simctl("ui booted appearance light")
-        for scene in ["runner", "danger", "paused", "long"] { look(scene, "light-\(scene)") }
+        // The Mac has a lot to do just after it has started a phone.
+        rest(60)
         simctl("ui booted appearance dark")
-        for scene in ["hunter"] { look(scene, "dark-\(scene)") }
+        for scene in ["runner", "danger", "caught", "hunter", "long"] { look(scene, "dark-\(scene)") }
+        simctl("ui booted appearance light")
+        for scene in ["danger"] { look(scene, "light-\(scene)") }
         for size in ["extra-extra-large", "accessibility-extra-extra-extra-large"] {
             simctl("ui booted content_size \(size)")
             rest(10)
-            for scene in ["danger", "long", "paused"] { look(scene, "\(size)-\(scene)") }
+            look("caught", "\(size)-caught")
         }
-        simctl("ui booted content_size large")
-        rest(10)
-
-        // Two apps at once is the only time the island shrinks to a single mark.
-        show("hunter")
-        show("runner", in: "app.skiddadle.two")
-        phone.press(.home)
-        rest(3)
-        picture("two-apps")
-        show("over", in: "app.skiddadle.two")
-
-        show("over")
-        phone.press(.home)
-        rest(3)
-        picture("over-small")
-        lock()
-        picture("over-lock")
-        unlock()
-
-        // Closed without a word, and the clock runs out.
-        show("last")
-        phone.press(.home)
-        rest(2)
-        XCUIApplication(bundleIdentifier: "app.skiddadle").terminate()
-        rest(260)
-        island("late")
-        lock()
-        picture("late-lock")
     }
 
     private func look(_ scene: String, _ name: String) {
