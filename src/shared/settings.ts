@@ -1,3 +1,5 @@
+import { TEAM_NAMES } from './teams';
+
 export interface Settings {
   /** Minutes of hunting, after the head start. */
   duration: number;
@@ -17,7 +19,9 @@ export interface Settings {
   huntersLive: boolean;
   /** Runners see each other. */
   runnersTogether: boolean;
-  /** Caught runners switch sides rather than sit out. */
+  /** How many teams there are. 0 is everyone for themselves. */
+  teams: number;
+  /** Caught runners switch sides rather than sit out. See `infectionOn`. */
   infection: boolean;
   /** Caught runners wait where they were caught, and a free runner can let them go. See `rescueOn`. */
   rescue: boolean;
@@ -46,6 +50,7 @@ export const DEFAULTS: Settings = {
   wander: true,
   huntersLive: true,
   runnersTogether: true,
+  teams: 0,
   infection: true,
   rescue: false,
   grace: 20,
@@ -67,6 +72,7 @@ export const RANGES = {
   grace: [5, 120],
   powerups: [0, 5],
   objectives: [0, 12],
+  teams: [0, TEAM_NAMES.length],
 } as const satisfies Partial<Record<keyof Settings, readonly [number, number]>>;
 
 export const PRESETS: { id: string; name: string; settings: Partial<Settings> }[] = [
@@ -94,8 +100,11 @@ export const huntersFor = (s: Settings, players: number) =>
 /** At most one a minute, so that a short game with a lot of them can still be won. */
 export const objectivesFor = (s: Settings) => Math.min(s.objectives, s.duration);
 
+/** Nobody hunts against their own team. */
+export const infectionOn = (s: Settings) => s.infection && !s.teams;
+
 /** Nobody waits to be set free in a game where caught runners change sides. */
-export const rescueOn = (s: Settings) => s.rescue && !s.infection;
+export const rescueOn = (s: Settings) => s.rescue && !infectionOn(s);
 
 /** Applies untrusted changes, dropping unknown keys and clamping the rest. */
 export function mergeSettings(current: Settings, patch: unknown): Settings {
@@ -115,5 +124,7 @@ export function mergeSettings(current: Settings, patch: unknown): Settings {
       out[key] = value;
     }
   }
+  // One team has nobody to play against.
+  if (next.teams === 1) next.teams = 0;
   return next;
 }

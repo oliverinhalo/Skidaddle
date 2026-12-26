@@ -1,5 +1,6 @@
 import type { LatLng } from './geo';
 import type { Settings } from './settings';
+import type { Team } from './teams';
 import type { Zone, ZonePlan, ZoneState } from './zone';
 
 export type Phase = 'lobby' | 'hiding' | 'active' | 'ended';
@@ -44,10 +45,14 @@ export interface PublicPlayer {
   witness: boolean;
   /** They wear an NFC tag, which a hunter can touch with a phone. */
   wears: boolean;
+  /** Which of `GameView.teams` they are in, if there are any. */
+  team: number | null;
 }
 
 /** What a round is worth. An objective or a rescue counts for every runner who was there for it. */
 export const POINTS = { away: 3, catch: 1, objective: 1, rescue: 1 };
+/** For the team that was caught last, when nobody got away and there was more than one to catch. */
+export const LAST_TEAM = 2;
 
 export type CatchHow = 'tag' | 'zone' | 'left' | 'host';
 
@@ -130,7 +135,7 @@ export interface Waiting extends LatLng {
   held: number;
 }
 
-/** `team` is everyone on your own side just now. `all` is everyone in the game. */
+/** `team` is everyone on your own side just now, and in a game with teams only your own of those. `all` is everyone in the game. */
 export type Channel = 'team' | 'all';
 
 /** Who may speak to everyone. The host always can. */
@@ -203,6 +208,8 @@ export interface GameView {
   claims: Claim[];
   /** Rounds finished with this code. */
   rounds: number;
+  /** Null unless the host made teams. `hunting` hunts in this round, or the one about to start, and `next` in the one after this. */
+  teams: { list: Team[]; hunting: number; next: number } | null;
 }
 
 export interface StateMsg {
@@ -257,6 +264,8 @@ export type GameEvent =
   | { kind: 'freeing'; id: string; by: string | null }
   /** For everyone, but only free runners and the player are told who did it. */
   | { kind: 'freed'; id: string; by: string | null }
+  /** A team has nobody left, and others have. */
+  | { kind: 'wiped'; team: number }
   | { kind: 'ended'; winner: Side };
 
 /** [time, lat, lng] */
@@ -304,6 +313,14 @@ export type ClientMsg =
   | { t: 'zone'; zone: Zone }
   | { t: 'pin'; id: string; pin: Pin }
   | { t: 'role'; id: string; role: Role }
+  /** Yourself, or anyone if you are the host. */
+  | { t: 'team'; id: string; team: number }
+  /** The host deals everyone out again, and the score starts from nothing. */
+  | { t: 'shuffle' }
+  /** The host picks the team that hunts next. */
+  | { t: 'hunting'; team: number }
+  /** By the host, or anyone in it. Nothing gives it back its colour. */
+  | { t: 'teamName'; team: number; name: string }
   | { t: 'kick'; id: string }
   | { t: 'bots'; n: number }
   | { t: 'start' }
