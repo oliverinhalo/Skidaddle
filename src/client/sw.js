@@ -29,8 +29,8 @@ addEventListener('activate', (e) => e.waitUntil(
 addEventListener('fetch', (e) => {
   const { pathname, origin } = new URL(e.request.url);
   if (e.request.method !== 'GET' || origin !== location.origin) return;
-  // The page itself, at / or at a game code.
-  if (e.request.mode === 'navigate' && /^\/[^/.]*$/.test(pathname)) e.respondWith(open(e.request));
+  // The page itself, at /, at a game code or at a tag.
+  if (e.request.mode === 'navigate' && /^\/(t\/)?[^/.]*$/.test(pathname)) e.respondWith(open(e.request));
   else if (FILES.includes(pathname)) e.respondWith(caches.match(pathname).then((kept) => kept ?? fetch(e.request)));
 });
 

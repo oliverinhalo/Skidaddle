@@ -41,6 +41,8 @@ interface Last {
 }
 /** Longer than any game. */
 const LAST = 4 * 3600_000;
+/** How long to look for the game this phone is in. */
+const LOOK = 4000;
 
 const BYE = {
   gone: 'That game has finished or does not exist.',
@@ -114,22 +116,42 @@ class Net {
 
   /** A game this phone was in and that is still on, if the page was closed on the way. */
   async unfinished(): Promise<string | null> {
-    const recent = Object.entries(this.tokens())
+    try {
+      return (await this.games()).find((g) => g.phase !== 'ended')?.code ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The game this phone is in, also when it has just ended. With no signal, the newest one is the best guess. */
+  async current(): Promise<string | null> {
+    try {
+      const games = await this.games(AbortSignal.timeout(LOOK));
+      return (games.find((g) => g.phase !== 'ended') ?? games[0])?.code ?? null;
+    } catch {
+      return this.recent()[0] ?? null;
+    }
+  }
+
+  private recent = () =>
+    Object.entries(this.tokens())
       .filter(([, v]) => Date.now() - v.at < 6 * 3600_000)
       .sort((a, b) => b[1].at - a[1].at)
-      .slice(0, 3);
-    for (const [code] of recent) {
-      try {
-        const res = await fetch(`${SERVER}/api/games/${code}`);
-        if (res.status === 404) this.remember(code, null);
-        if (!res.ok) continue;
-        const { phase, practice } = (await res.json()) as { phase: string; practice: boolean };
-        if (phase !== 'ended' && !practice) return code;
-      } catch {
-        return null;
-      }
+      .slice(0, 3)
+      .map(([code]) => code);
+
+  /** Those that are still there, newest first. */
+  private async games(signal?: AbortSignal) {
+    const found: { code: string; phase: string }[] = [];
+    for (const code of this.recent()) {
+      const res = await fetch(`${SERVER}/api/games/${code}`, { signal });
+      if (res.status === 404) this.remember(code, null);
+      if (!res.ok) continue;
+      const { phase, practice } = (await res.json()) as { phase: string; practice: boolean };
+      if (!practice) found.push({ code, phase });
+      if (!practice && phase !== 'ended') break;
     }
-    return null;
+    return found;
   }
 
   private remember(code: string, token: string | null) {
