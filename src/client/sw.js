@@ -21,8 +21,9 @@ async function keep() {
   }));
 }
 
+// The map of the zone is not part of any version. The page looks after it. See map/kept.ts.
 addEventListener('activate', (e) => e.waitUntil(
-  caches.keys().then((names) => Promise.all(names.filter((name) => name !== BUILD).map((name) => caches.delete(name)))),
+  caches.keys().then((names) => Promise.all(names.filter((name) => name !== BUILD && name !== 'map').map((name) => caches.delete(name)))),
 ));
 
 addEventListener('fetch', (e) => {

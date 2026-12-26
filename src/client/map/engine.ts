@@ -4,6 +4,8 @@ import {
   LngLatBounds,
   Map as MapLibre,
   Marker,
+  type VectorTileSource,
+  addProtocol,
   setWorkerUrl,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -13,9 +15,11 @@ import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } 
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
 import { wide } from '../ui/format';
+import { fromKept, viaKept } from './kept';
 import { type Theme, mapStyle } from './style';
 
 setWorkerUrl(workerUrl);
+addProtocol('kept', fromKept);
 // This file is loaded while the home screen is idle. The map's other half can come then too.
 void fetch(workerUrl, { priority: 'low' }).catch(() => {});
 
@@ -119,6 +123,7 @@ export class MapEngine {
       maxPitch: 65,
       attributionControl: false,
       fadeDuration: 150,
+      transformRequest: viaKept,
     });
     this.map.addControl(new AttributionControl({ compact: true }), 'top-left');
     this.map.on('style.load', () => this.dress());
@@ -200,6 +205,12 @@ export class MapEngine {
     this.stopMoving();
     this.map.remove();
   }
+
+  /** Fetches the map under it all again, or takes it from the phone. */
+  askAgain = () => {
+    const from = this.map.getSource('osm') as VectorTileSource | undefined;
+    from?.setUrl(from.url);
+  };
 
   setTheme(theme: Theme) {
     if (theme === this.theme) return;

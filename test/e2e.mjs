@@ -889,6 +889,70 @@ async function updates() {
   await moved.catch(() => assert.fail('the page did not move to the new version'));
 }
 
+/** A phone in a place with no signal has the map of the whole zone, also when the page is opened again. */
+async function signal() {
+  const ada = await phone('signal-ada', { at: metres(0, 0) });
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+
+  const bob = await phone('signal-bob', { at: metres(60, 60) });
+  await bob.goto(ada.url());
+  await bob.getByLabel('Your name').fill('Bob');
+  await bob.press('Join game');
+  await bob.locator('.waiting-line').waitFor();
+  // Until it has them all: nothing more has come for a while.
+  const count = () => bob.evaluate(async () => (await (await caches.open('map')).keys()).length);
+  for (let had = 0, now = await count(); !now || now > had; now = await count()) {
+    had = now;
+    await bob.waitForTimeout(3000);
+  }
+  await bob.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
+  // A blank map with the zone on it has about 400 colours, and up to 900 with everything else on the screen.
+  const drawn = async (name, most) => {
+    const png = await bob.screenshot({ path: `${SHOTS}/signal-${name}.png` });
+    const colours = await bob.evaluate(async (data) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const pen = new OffscreenCanvas(img.width, img.height).getContext('2d');
+      pen.drawImage(img, 0, 0);
+      return new Set(new Uint32Array(pen.getImageData(0, 150, img.width, 250).data.buffer)).size;
+    }, png.toString('base64'));
+    assert.ok(colours > most, `the map is blank without signal: ${name} has ${colours} colours`);
+  };
+
+  await bob.context().setOffline(true);
+  for (const [name, x, y] of [['north', 195, 120], ['east', 330, 260], ['south', 195, 400], ['west', 60, 260]]) {
+    await bob.mouse.move(x, y);
+    for (let i = 0; i < 4; i++) await bob.mouse.wheel(0, -300);
+    await bob.waitForTimeout(2500);
+    await drawn(name, 700);
+    for (let i = 0; i < 4; i++) await bob.mouse.wheel(0, 300);
+    await bob.waitForTimeout(500);
+  }
+  await bob.reload();
+  await bob.locator('.waiting-line').waitFor();
+  await bob.getByText('Reconnecting').waitFor();
+  await bob.waitForTimeout(3000);
+  await drawn('lobby', 2000);
+  await bob.context().setOffline(false);
+  await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
+
+  await ada.press('Start the game');
+  await bob.locator('.side-chip').waitFor();
+  await bob.locator('.reveal').waitFor({ state: 'detached' });
+  await bob.context().setOffline(true);
+  await bob.reload();
+  await bob.locator('.side-chip').waitFor();
+  await bob.waitForTimeout(3000);
+  await drawn('game', 2000);
+  await bob.context().setOffline(false);
+  await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
+}
+
 let failed = false;
 try {
   for (let i = 0; ; i++) {
@@ -906,7 +970,7 @@ try {
   assert.match(html, /og:title" content="Join game BCDFG on Skiddadle"/);
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
-  const runs = { friends, rounds, compass, rescue, recovery, practice, talk, layouts, updates };
+  const runs = { friends, rounds, compass, rescue, recovery, practice, talk, layouts, updates, signal };
   const only = process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {
     failed = true;

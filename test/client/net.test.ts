@@ -138,6 +138,52 @@ describe('losing signal', () => {
   });
 });
 
+describe('opening the page again with no signal', () => {
+  const close = () => on.pagehide.forEach((fn) => fn());
+  const again = async () => {
+    vi.resetModules();
+    vi.clearAllTimers();
+    const { net } = await import('../../src/client/net');
+    net.visit('BCDFG');
+    return net;
+  };
+
+  it('shows the game as it was, and slips back in when it can', async () => {
+    await inGame();
+    close();
+    signal = 'refused';
+    const net = await again();
+    expect(net.get().state).toBeNull();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(net.get()).toMatchObject({ link: 'lost', state: { game: { phase: 'active' } } });
+    signal = 'good';
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(net.get().link).toBe('open');
+  });
+
+  it('does not show one that is over, or from another version, or from yesterday', async () => {
+    await inGame();
+    close();
+    const kept = store.last as { build: string; at: number; state: { game: { phase: string } } };
+    signal = 'refused';
+    for (const last of [{ ...kept, build: 'older' }, { ...kept, at: kept.at - 24 * 3600_000 }, { ...kept, code: 'GHJKL' }, null]) {
+      store.last = last;
+      const net = await again();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(net.get()).toMatchObject({ link: 'connecting', state: null });
+    }
+
+    signal = 'good';
+    const net = await again();
+    await vi.advanceTimersByTimeAsync(200);
+    sockets.at(-1)!.hear(JSON.stringify({ t: 'state', now: Date.now(), live: {}, game: { phase: 'ended' } }));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(net.get().state!.game.phase).toBe('ended');
+    close();
+    expect(store.last).toBeNull();
+  });
+});
+
 describe('leaving', () => {
   const said = ['https://game.test/api/games/BCDFG/leave', { method: 'POST', headers: { authorization: 'Bearer secret' } }];
 
