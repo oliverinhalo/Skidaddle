@@ -6,6 +6,7 @@ import {
   Marker,
   type VectorTileSource,
   addProtocol,
+  importScriptInWorkers,
   setWorkerUrl,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -15,7 +16,8 @@ import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } 
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
 import { wide } from '../ui/format';
-import { fromKept, viaKept } from './kept';
+import { fromKept, missed, viaKept } from './kept';
+import keptUrl from './kept.worker.js?url';
 import { type Theme, mapStyle } from './style';
 
 setWorkerUrl(workerUrl);
@@ -129,6 +131,8 @@ export class MapEngine {
       fadeDuration: FADE,
       transformRequest: viaKept,
     });
+    void importScriptInWorkers(keptUrl).catch(() => {});
+    this.map.on('error', (e) => missed(e.error));
     this.map.addControl(new AttributionControl({ compact: true }), 'top-left');
     this.map.on('style.load', () => this.dress());
     // Show the map credit in full at first, then fold it to its button.

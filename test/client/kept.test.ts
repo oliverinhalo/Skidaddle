@@ -124,11 +124,28 @@ describe('keeping them', () => {
     await expect(kept.fromKept(kept.viaKept(tile('14/1/1')), new AbortController())).rejects.toThrow('Failed to fetch');
   });
 
+  it('is found inside the map library as well', async () => {
+    const kept = await load();
+    await want(kept, `${FROM}planet`);
+    kept.keepMap(park, again);
+    await vi.advanceTimersByTimeAsync(20_000);
+    signal = false;
+    const take: Record<string, typeof kept.fromKept> = {};
+    const add = (name: string, answer: typeof kept.fromKept) => (take[name] = answer);
+    new Function('addProtocol', 'self', readFileSync('src/client/map/kept.worker.js', 'utf8'))(add, globalThis);
+    const ask = async (t: string) => new TextDecoder().decode((await take.kept(kept.viaKept(tile(t)), new AbortController())).data as ArrayBuffer);
+    for (const t of tilesFor(park)) expect(await ask(t)).toContain(t);
+    await expect(ask('14/1/1')).rejects.toThrow('Failed to fetch');
+  });
+
   it('fills the holes in the map on the screen once there is signal', async () => {
     const kept = await load();
     signal = false;
-    const lost = () => expect(kept.fromKept(kept.viaKept(`${FROM}planet`), new AbortController())).rejects.toThrow();
-    await lost();
+    await expect(kept.fromKept(kept.viaKept(`${FROM}planet`), new AbortController())).rejects.toThrow();
+    // As the map library does with every part it could not get.
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    kept.missed(new Error('Failed to fetch'));
+    log.mockRestore();
     signal = true;
     const stop = kept.keepMap(park, again);
     await vi.advanceTimersByTimeAsync(20_000);

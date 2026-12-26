@@ -40,11 +40,11 @@ async function get(url: string, how?: RequestInit): Promise<Response> {
 
 /** The newest if it comes soon. Otherwise what was kept along with the tiles. */
 async function newest(): Promise<Planet> {
-  const old = (await (await kept(PLANET))?.json()) as Planet | undefined;
   const asked = get(PLANET).then((res) => res.json() as Promise<Planet>);
-  if (!old) return asked;
-  const late = new Promise<Planet>((done) => setTimeout(done, PATIENCE, old));
-  return Promise.race([asked, late]).catch(() => old);
+  // Looks on the phone at the same time, so that nobody waits for that.
+  const old = kept(PLANET)?.then((res) => res?.json() as Promise<Planet> | undefined);
+  const late = new Promise<null>((done) => setTimeout(done, PATIENCE, null));
+  return (await Promise.race([asked.catch(() => null), late])) ?? (await old) ?? asked;
 }
 
 export const viaKept = (url: string): RequestParameters => ({ url: url.startsWith(FROM) ? url.replace('https:', 'kept:') : url });
@@ -52,16 +52,19 @@ export const viaKept = (url: string): RequestParameters => ({ url: url.startsWit
 /** Answers the map: from the phone if it is there, and otherwise as before. */
 export async function fromKept(asked: RequestParameters, { signal }: AbortController): Promise<{ data: Planet | ArrayBuffer }> {
   const url = asked.url.replace('kept:', 'https:');
-  if (url.startsWith(FONTS)) letters.add(encodeURI(url));
-  try {
-    if (url === PLANET) return { data: await (planet = newest()) };
-    const res = (await kept(url)) ?? (await get(url, { signal }));
-    return { data: await res.arrayBuffer() };
-  } catch (e) {
-    holes ||= !signal.aborted;
-    throw e;
-  }
+  if (url === PLANET) return { data: await (planet = newest()) };
+  if (!url.startsWith(FONTS)) return { data: await ((await kept(url)) ?? (await get(url, { signal }))).arrayBuffer() };
+  letters.add(encodeURI(url));
+  // Whichever comes first. They are small, and nothing with a name on it is drawn without them.
+  const here = Promise.resolve(kept(url)).then((res) => res ?? Promise.reject(new Error('Not kept')));
+  return { data: await (await Promise.any([here, get(url, { signal })])).arrayBuffer() };
 }
+
+/** The map says that something it asked for never came. */
+export const missed = (error: unknown) => {
+  holes = true;
+  console.error(error);
+};
 
 /**
  * Fetches what is missing for this zone, when the phone has nothing better to do. Then has the map ask again
