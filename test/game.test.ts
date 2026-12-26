@@ -1272,7 +1272,7 @@ describe('rescue', () => {
     expect(held(cat)).toEqual([0.9]);
     expect(bob.role).toBe('out');
     stand(cat, at(110), 1);
-    expect(about(bob)).toMatchObject({ role: 'runner', waiting: false, caughtAt: null, caughtBy: null, caughtHow: null });
+    expect(about(bob)).toMatchObject({ role: 'runner', waiting: false, caughtAt: null, caughtBy: null, caughtHow: null, caughtProof: null });
     expect(view(cat).game.waiting).toEqual([]);
     expect(bob.tag).toMatch(/^\d{4}$/);
     expect(view(bob).you).toMatchObject({ role: 'runner', tag: bob.tag, safeUntil: now + 20_000 });

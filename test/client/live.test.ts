@@ -41,7 +41,7 @@ vi.mock('react', () => ({ useSyncExternalStore: (_: unknown, get: () => unknown)
 
 const player = (id: string, role: PublicPlayer['role'], more: Partial<PublicPlayer> = {}): PublicPlayer => ({
   id, name: id, role, startRole: role, pin: 'auto', online: true, gps: 'ok', bot: false, lost: false, exposed: false, waiting: false,
-  catches: 0, distance: 0, caughtAt: null, caughtBy: null, caughtHow: null, points: 0, witness: false, wears: false, ...more,
+  catches: 0, distance: 0, caughtAt: null, caughtBy: null, caughtHow: null, caughtProof: null, points: 0, witness: false, wears: false, ...more,
 });
 
 /** Ten minutes into a half-hour game, with one hunter and two runners. */
