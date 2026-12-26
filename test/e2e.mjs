@@ -226,7 +226,7 @@ async function rounds() {
   await ada.press('Make the game');
   await ada.locator('.big-code').waitFor();
   const code = new URL(ada.url()).pathname.slice(1);
-  const bob = await phone('rounds-bob', { at: metres(90, 40), colorScheme: 'dark' });
+  const bob = await phone('rounds-bob', { at: metres(50, 20), colorScheme: 'dark' });
   await bob.goto(`${SITE}/${code}`);
   await bob.getByLabel('Your name').fill('Bob');
   await bob.press('Join game');
@@ -283,6 +283,19 @@ async function rounds() {
   await bob.screenshot({ path: `${SHOTS}/rounds.png` });
   // The second round ran for less time than the best Bob's phone knew of, and the first for more.
   assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
+
+  // They set off together, so whoever is far from there is shown the way back, until they have been.
+  assert.equal(await ada.locator('.way-back').count(), 0, 'somebody who never left was shown the way back');
+  await bob.stand(330, 10);
+  await bob.press(/^Back to the start, 3\d\d m, west$/);
+  await bob.locator('.pip-start b').waitFor();
+  assert.equal(await bob.locator('.pip-hunter').count(), 0, 'the replay was still on the map');
+  await bob.waitForTimeout(1200);
+  await bob.screenshot({ path: `${SHOTS}/way-back.png` });
+  await bob.stand(20, 10);
+  await bob.getByText('You are back at the start').waitFor();
+  await bob.locator('.way-back').waitFor({ state: 'detached' });
+  await bob.locator('.pip-start').waitFor({ state: 'detached' });
 
   // Both rounds count, and seeing the results again does not count one twice.
   await ada.reload();

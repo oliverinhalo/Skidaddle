@@ -84,6 +84,8 @@ export interface Player {
   pin: Pin;
   role: Role;
   startRole: Role;
+  /** Became a runner this long after the start, in milliseconds. */
+  late?: number;
   online: boolean;
   offlineAt: number;
   gps: Gps;
@@ -752,6 +754,7 @@ export class Game {
     this.tracks = [];
     for (const p of d.players) {
       p.role = p.startRole = hunters.has(p.id) ? 'hunter' : 'runner';
+      delete p.late;
       p.powerups =
         p.role === 'hunter'
           ? { ghost: 0, decoy: 0, scan: s.powerups }
@@ -1047,6 +1050,11 @@ export class Game {
     return freed.map((f) => ({ ...f, at: f.at + startedAt, until: f.until + startedAt }));
   }
 
+  /** When those who were not a runner from the start became one, for the replay. */
+  late(): Record<string, number> {
+    return Object.fromEntries(this.d.players.filter((p) => p.late !== undefined).map((p) => [p.id, this.d.startedAt + p.late!]));
+  }
+
   private announceZone(now: number) {
     const { d } = this;
     const z = zoneStateAt(d.plan!, now);
@@ -1217,6 +1225,7 @@ export class Game {
     if (p.role === 'runner' || forGood) return this.takeOut(p, null, 'host', now, role);
     const neverPlayed = p.startRole === 'out';
     this.toSidelines(p, role);
+    if (role === 'runner' && p.startRole !== 'runner') p.late = (this.d.pause?.at ?? now) - this.d.startedAt;
     if (neverPlayed) p.startRole = role;
     if (role === 'runner') {
       const by = p.caughtBy && this.player(p.caughtBy);

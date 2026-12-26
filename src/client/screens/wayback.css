@@ -1,0 +1,10 @@
+/* After the game: the way to where it began. */
+.results .way-back { flex: none; width: auto; min-height: 56px; margin: calc(var(--s5) * -1) calc(var(--gap) * -1) 0; }
+.way-back .icon { flex: none; }
+.way-back[aria-pressed='true'] > .icon { fill: currentColor; }
+
+/* The start of a course on an orienteering map is a triangle. */
+.pip.pip-start { --c: #c4007a; filter: drop-shadow(0 0 1px var(--rim)) drop-shadow(0 0 1px var(--rim)); }
+[data-theme='night'] .pip.pip-start { --c: #ff5cbc; }
+.pip-start b { width: 38px; height: 34px; border-radius: 0; box-shadow: none; clip-path: polygon(50% 0, 100% 100%, 0 100%, 50% 0, 50% 24%, 17% 89%, 83% 89%, 50% 24%); }
+.pip-start .acc, .pip-start .wave { display: none; }
