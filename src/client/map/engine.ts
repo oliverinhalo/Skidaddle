@@ -70,6 +70,10 @@ const GLIDE = 1000;
 const SEEN = 1 / 3;
 const FOLLOW = 700;
 const STEER = 130;
+/** How long names on the map take to fade in. After the smallest move, the map is drawn every frame until they have. */
+const FADE = 150;
+/** Dots of the screen that the map moves at a time while it keeps up with someone. */
+const STRIDE = 1.5;
 const ease = (t: number) => t * t * (3 - 2 * t);
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 const ring = (points: LatLng[]) => {
@@ -122,7 +126,7 @@ export class MapEngine {
       zoom: 13,
       maxPitch: 65,
       attributionControl: false,
-      fadeDuration: 150,
+      fadeDuration: FADE,
       transformRequest: viaKept,
     });
     this.map.addControl(new AttributionControl({ compact: true }), 'top-left');
@@ -362,7 +366,8 @@ export class MapEngine {
   private step = 0;
   /**
    * Keeping up with someone on foot moves the map a few pixels a second, and drawing the map is the
-   * most expensive thing a phone does here. So draw it once for each dot of the screen it moves, not every frame.
+   * most expensive thing a phone does here. So draw it once every dot or two, not every frame, and let names
+   * change at once: fading them over would have it drawn all the time after all.
    */
   private follow(p: LatLng, shift: [number, number], bearing = this.map.getBearing()): boolean {
     const { map } = this;
@@ -374,8 +379,9 @@ export class MapEngine {
     const turn = turnBetween(turned, bearing);
     // Turning moves the far corners of the screen the most.
     const dots = (Math.hypot(to.x - middle[0], to.y - middle[1]) + (Math.abs(turn) * Math.hypot(w, h)) / 115) * devicePixelRatio;
-    const steps = Math.ceil(dots);
+    const steps = Math.ceil(dots / STRIDE);
     if (steps > FOLLOW / 33) return false;
+    this.map._fadeDuration = 0;
     const next = (i: number) => {
       // Fingers on the map come first.
       if (i > steps || this.touched) return;
@@ -404,6 +410,7 @@ export class MapEngine {
     if (this.sleeping) return void (this.missed.view = () => this.goTo(p, undefined, { instant: true, bearing: way }));
     this.aim = { p, way };
     if (this.steering) return;
+    this.map._fadeDuration = 0;
     clearTimeout(this.step);
     let last = performance.now();
     const next = () => {
@@ -440,6 +447,7 @@ export class MapEngine {
     clearTimeout(this.steering);
     this.steering = 0;
     this.aim = null;
+    this.map._fadeDuration = FADE;
   };
 
   /** Metres from the middle of the view to its nearest edge, for sizing new zones. */
