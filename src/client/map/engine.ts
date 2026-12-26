@@ -179,6 +179,7 @@ export class MapEngine {
       stop();
       this.held = false;
       this.touched = true;
+      this.map._fadeDuration = FADE;
       // A second finger means they are zooming.
       if (!e.isPrimary || e.button !== 0 || !this.onHold) return;
       from = { x: e.clientX, y: e.clientY };
