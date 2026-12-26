@@ -125,9 +125,9 @@ export function play(name: Sound, { quiet = false }: { quiet?: boolean } = {}) {
 
 let noteId = 1;
 
-/** In the apps, news still arrives with the phone in a pocket. */
+/** In the apps, news still arrives with the phone in a pocket, or while the game is too small to read it. */
 export function notify(body: string) {
-  if (!native || !document.hidden) return;
+  if (!native || !(document.hidden || document.documentElement.hasAttribute('data-mini'))) return;
   void import('@capacitor/local-notifications').then(({ LocalNotifications }) =>
     LocalNotifications.schedule({ notifications: [{ id: noteId++, title: 'Skiddadle', body }] }),
   ).catch(() => {});

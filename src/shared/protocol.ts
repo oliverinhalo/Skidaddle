@@ -229,6 +229,8 @@ export interface Replay {
   tracks: Record<string, Track>;
   /** Every catch that was undone, because `caughtAt` only has the one that lasted. */
   freed: Freed[];
+  /** When anyone who was not a runner from the start became one. */
+  late?: Record<string, number>;
   plan: ZonePlan;
 }
 

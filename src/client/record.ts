@@ -61,9 +61,9 @@ function closest(me: PublicPlayer, game: GameView, players: PublicPlayer[], repl
 }
 
 /** The longest stretch without being caught. Somebody set free starts again from there. */
-function longestFree(me: PublicPlayer, game: GameView, { freed }: Replay): number {
+function longestFree(me: PublicPlayer, game: GameView, { freed, late }: Replay): number {
   if (me.startRole !== 'runner') return 0;
-  let from = game.startedAt, longest = 0;
+  let from = late?.[me.id] ?? game.startedAt, longest = 0;
   for (const f of (freed ?? []).filter((f) => f.id === me.id).sort((a, b) => a.at - b.at)) {
     longest = Math.max(longest, f.at - from);
     from = Math.max(from, f.until);

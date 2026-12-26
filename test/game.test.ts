@@ -209,6 +209,27 @@ describe('who can see whom', () => {
     expect(view(dan).you.tag).toMatch(/^\d{4}$/);
   });
 
+  it('tells the replay when anyone became a runner after the start, through a pause', () => {
+    begin();
+    wait(31);
+    const dan = game.join('Dan', undefined, now);
+    wait(60);
+    send(ada, { t: 'role', id: dan.id, role: 'runner' });
+    const joined = now;
+    // Sent out and put back in, they were still a runner since then.
+    send(ada, { t: 'role', id: dan.id, role: 'out' });
+    wait(5);
+    send(ada, { t: 'role', id: dan.id, role: 'runner' });
+    send(ada, { t: 'pause' });
+    wait(100);
+    send(ada, { t: 'carryOn' });
+    expect(game.late()).toEqual({ [dan.id]: joined + 100_000 });
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    send(ada, { t: 'start' });
+    expect(game.late()).toEqual({});
+  });
+
   it('says when a signal goes and when it is back', () => {
     begin();
     wait(31);
