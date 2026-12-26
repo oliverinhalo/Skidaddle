@@ -15,7 +15,6 @@ import { type LatLng, distance, lerpLatLng, offset } from '../../shared/geo';
 import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } from '../../shared/zone';
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
-import { wide } from '../ui/format';
 import { drew, fromKept, missed, viaKept } from './kept';
 import keptUrl from './kept.worker.js?url';
 import { type Theme, mapStyle } from './style';
@@ -303,12 +302,14 @@ export class MapEngine {
     });
   }
 
-  /** Before a game: how small the zone will be at the end. Where it ends up is a secret, so it sits in the middle. */
-  setGhost(circle: Circle | null) {
+  /** How small the zone will be at the end. Where that is stays a secret unless the host chose the spot, so then it sits in the middle. */
+  setGhost(circle: Circle | null, words = '') {
     this.ghost = circle;
+    this.ghostWords = words;
     this.drawGhost();
   }
   private ghost: Circle | null = null;
+  private ghostWords = '';
   private drawGhost() {
     if (!this.ready) return;
     const { base, ghost } = this;
@@ -320,12 +321,12 @@ export class MapEngine {
     const el = document.createElement('div');
     el.className = 'ghost-tag';
     el.innerHTML = '<span></span>';
-    el.firstElementChild!.textContent = `Ends about ${wide(ghost!.r * 2)} wide`;
+    el.firstElementChild!.textContent = this.ghostWords;
     const foot = edge.reduce((a, b) => (b[1] < a[1] ? b : a));
-    // Areas that are off limits can push it to one side. There the words go inwards, so that they stay on the screen.
+    // Areas that are off limits can push it to one side. There a longer line of words goes inwards, so that it stays on the screen.
     const across = baseRing(base!).map((p) => p.lng);
     const [west, east] = [Math.min(...across), Math.max(...across)];
-    const side = (ghost!.c.lng - west) / (east - west);
+    const side = this.ghostWords.length > 12 ? (ghost!.c.lng - west) / (east - west) : 0.5;
     const anchor = side < 0.35 ? 'top-left' : side > 0.65 ? 'top-right' : 'top';
     this.ghostTag = new Marker({ element: el, anchor }).setLngLat([ghost!.c.lng, foot[1]]).addTo(this.map);
   }
@@ -620,7 +621,7 @@ export class MapEngine {
   // ---- drawing a zone by hand ----------------------------------------------------------
 
   /** Draggable handles for the zone editor. */
-  setCorners(points: LatLng[], onMove: (index: number, p: LatLng) => void, kind: 'corner' | 'centre' | 'area' = 'corner') {
+  setCorners(points: LatLng[], onMove: (index: number, p: LatLng) => void, kind: 'corner' | 'centre' | 'area' | 'end' = 'corner') {
     if (this.corners.length !== points.length || this.corners.some((m) => m.getElement().dataset.kind !== kind)) {
       this.corners.forEach((m) => m.remove());
       this.corners = points.map((p, i) => {
@@ -628,7 +629,7 @@ export class MapEngine {
         el.className = `handle handle-${kind}${points.length > 8 || kind === 'area' ? ' handle-many' : ''}`;
         el.dataset.kind = kind;
         el.setAttribute('role', 'img');
-        el.setAttribute('aria-label', kind === 'centre' ? 'Middle of the zone' : `Corner ${i + 1} of the ${kind === 'area' ? 'area' : 'zone'}`);
+        el.setAttribute('aria-label', kind === 'centre' ? 'Middle of the zone' : kind === 'end' ? 'Where the zone ends' : `Corner ${i + 1} of the ${kind === 'area' ? 'area' : 'zone'}`);
         return new Marker({ element: el, draggable: true }).setLngLat([p.lng, p.lat]).addTo(this.map);
       });
       this.corners.forEach((m, i) => {

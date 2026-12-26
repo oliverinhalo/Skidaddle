@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings, huntersFor, objectivesFor, rescueOn } from '../../shared/settings';
-import { type Zone, finalRadius, lastMiddle } from '../../shared/zone';
+import { type Zone, finalRadius, lastCircle } from '../../shared/zone';
 import { useBack } from '../back';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { net } from '../net';
 import { isIOS, joinLink, native, shareGame } from '../platform';
-import { minutes, seconds, wide } from '../ui/format';
+import { endWords, minutes, seconds, wide } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
 import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, loadQr, toast, useClearance } from '../ui/kit';
@@ -31,7 +31,6 @@ const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 },
 
 /** How wide the last circle will be: the same sum as the game does, before anything is random. */
 const finalWide = (z: Zone, pct: number) => wide(2 * finalRadius(z, pct));
-const lastCircle = (z: Zone, pct: number) => ({ c: lastMiddle(z, finalRadius(z, pct)), r: finalRadius(z, pct) });
 const across = (z: Zone) => wide(zoneWidth(z));
 
 export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
@@ -85,7 +84,9 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   // The last circle, drawn to size, so choosing a final size is something you can see.
   const { shrinks, finalPct } = game.settings;
   useEffect(() => {
-    if (!editing) map.setGhost(game.zone && shrinks ? lastCircle(game.zone, finalPct) : null);
+    if (editing) return;
+    const last = game.zone && shrinks ? lastCircle(game.zone, finalPct) : null;
+    map.setGhost(last, last ? endWords(game.zone!, last) : '');
   }, [map, zoneKey, editing, shrinks, finalPct]);
   useEffect(() => () => map.setGhost(null), [map]);
   useEffect(() => void loadQr().catch(() => {}), []);
@@ -95,7 +96,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   if (editing) {
     return (
-      <ZoneEditor map={map} zone={game.zone} near={me ?? start} finalPct={shrinks ? finalPct : null}
+      <ZoneEditor map={map} zone={game.zone} near={me ?? start} finalPct={shrinks ? finalPct : null} wander={game.settings.wander}
         onCancel={() => setEditing(false)}
         onSave={(zone) => {
           net.send({ t: 'zone', zone });
@@ -143,7 +144,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
                 <Icon name="pin" />
                 <span>
                   <b>Zone set, {across(game.zone)} wide</b>
-                  <small>{[game.settings.shrinks > 0 && `Shrinks to ${finalWide(game.zone, game.settings.finalPct)}`, offWords(game.zone)].filter(Boolean).join(', ') || 'Tap to change it'}</small>
+                  <small>{[game.settings.shrinks > 0 && `Shrinks to ${finalWide(game.zone, game.settings.finalPct)}${game.zone.end ? ' where you chose' : ''}`, offWords(game.zone)].filter(Boolean).join(', ') || 'Tap to change it'}</small>
                 </span>
                 <Icon name="chevron" turn={-90} />
               </button>
@@ -380,7 +381,7 @@ function RulesSummary({ s, zone, playerCount }: { s: Settings; zone: Zone | null
         <div><dt>Head start</dt><dd>{s.headStart ? seconds(s.headStart) : 'None'}</dd></div>
       </dl>
       <ul className="facts">
-        <li>{zone && `The zone is ${across(zone)} wide. `}{s.shrinks ? `It shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.` : 'It stays the same size.'}</li>
+        <li>{zone && `The zone is ${across(zone)} wide. `}{s.shrinks ? `It shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.${zone?.end ? ' It ends at the spot on the map.' : ''}` : 'It stays the same size.'}</li>
         {zone?.off && <li>{zone.off.length === 1 ? 'One area is off limits, hatched on the map. Being in it' : `${zone.off.length} areas are off limits, hatched on the map. Being in one`} counts as being outside.</li>}
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
         <li>{s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.'}</li>

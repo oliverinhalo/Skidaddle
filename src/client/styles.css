@@ -219,6 +219,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .game:has(.offline) .corner { top: calc(var(--top) + 45px); }
 .game .maplibregl-ctrl-top-left { top: calc(var(--top) + 50px); }
 .game:is(.phase-hiding, .phase-active) .maplibregl-ctrl-top-left { top: var(--hud); }
+.game .maplibregl-map { font-family: inherit; }
 /* Narrow letters keep the map credit on one line and off the map. */
 .game .maplibregl-ctrl-attrib.maplibregl-ctrl { font-family: 'Archivo Variable', system-ui, sans-serif; font-stretch: 80%; font-size: min(11px, 3.1vw); border-radius: 0; text-size-adjust: none; }
 
@@ -285,6 +286,8 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 /* ---- zone editor ---- */
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); padding-top: 0; padding-bottom: 0; }
 .editor .segmented { margin: 0 calc(var(--gap) * -1); line-height: 1.15; }
+/* Four of them, side by side on the smallest phone with the largest text. */
+.editor .segmented button { padding: 0 var(--s1); font-size: min(1em, 7.8vw); }
 .editor-tip { font-size: var(--t-small); font-weight: 520; color: var(--soft); padding-top: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--s4); }
 /* The number goes under the words once there is no room beside them. */
 .editor-tip > :first-child { flex: 1 1 9em; }
@@ -315,6 +318,8 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .handle { width: 48px; height: 48px; display: grid; place-items: center; cursor: grab; touch-action: none; }
 .handle::before { content: ''; width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 5px solid #c4007a; }
 .handle-many::before { width: 16px; height: 16px; border-width: 4px; }
+/* The finish on an orienteering map is two rings. */
+.handle-end::before { width: 30px; height: 30px; background: radial-gradient(#fff 0 4px, #c4007a 4.5px 7px, #fff 7.5px); }
 .handle-centre::before { width: 30px; height: 30px; background: radial-gradient(#c4007a 0 4px, #fff 4.5px); }
 
 .broken { height: 100dvh; display: grid; align-content: end; }

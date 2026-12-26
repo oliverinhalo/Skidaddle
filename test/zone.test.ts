@@ -8,6 +8,8 @@ import {
   edgeDistance,
   insideBase,
   insideZone,
+  lastCircle,
+  offDistance,
   planZone,
   zoneArea,
   zoneCenter,
@@ -91,4 +93,60 @@ it('clamps settings and ignores junk', () => {
   });
   expect(s).toEqual({ ...DEFAULTS, duration: 180, hunters: 0 });
   expect(mergeSettings(DEFAULTS, { penalty: 'out', infection: false })).toMatchObject({ penalty: 'out', infection: false });
+});
+
+describe('an end that the host chose', () => {
+  const seeded = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+  const pond = [corner(100, 100), corner(200, 100), corner(200, 200), corner(100, 200)];
+  const middle = offset(O, 40, 180);
+  const zones: [string, Zone, { lat: number; lng: number }, number][] = [
+    ['well inside a circle', circle, corner(150, -80), 0.5],
+    // The last circle has to fit in the zone, so it stops that far from the edge.
+    ['at the edge of a circle', circle, corner(395, 0), 60],
+    ['in the arm of an L', ell, corner(500, 75), 0.5],
+    ['on a corner of an L', ell, corner(3, 597), 80],
+    ['in a pond', { ...circle, off: [pond] }, corner(150, 150), 130],
+  ];
+
+  it.each(zones)('is where every game ends, %s', (_, zone, want, near) => {
+    const drawn = checkZone({ ...zone, end: want }) as Zone;
+    expect(distance(drawn.end!, want)).toBeLessThan(0.2);
+    const random = seeded(7);
+    for (let run = 0; run < 20; run++) {
+      const finalPct = [5, 15, 15, 40][run % 4];
+      const plan = planZone(drawn, 0, 600_000, { stages: 1 + (run % 6), finalPct, wander: run % 2 === 0 }, random);
+      const last = plan.circles.at(-1)!;
+      // Exactly the circle that everyone was shown in the lobby.
+      const shown = lastCircle(drawn, finalPct);
+      expect(distance(last.c, shown.c)).toBeLessThan(0.5);
+      expect(last.r).toBeCloseTo(shown.r, 5);
+      expect(insideBase(zone, last.c)).toBe(true);
+      expect(offDistance(zone, last.c)).toBeGreaterThanOrEqual(9.9);
+      if (finalPct === 15) expect(distance(last.c, want)).toBeLessThan(near);
+      for (let i = 1; i < plan.circles.length; i++) {
+        const [a, b] = [plan.circles[i - 1], plan.circles[i]];
+        expect(distance(a.c, b.c) + b.r).toBeLessThanOrEqual(a.r + 0.5);
+      }
+    }
+  });
+
+  it('stays put when it is chosen again where it is shown, so that a finger can let go of it', () => {
+    for (const [, zone, want] of zones) {
+      const once = lastCircle({ ...zone, end: want }, 15).c;
+      expect(distance(lastCircle({ ...zone, end: once }, 15).c, once)).toBeLessThan(0.3);
+    }
+  });
+
+  it('is forgotten when the zone has moved away from it, and refused when it is nonsense', () => {
+    expect(checkZone({ ...circle, end: corner(900, 0) })).toStrictEqual(circle);
+    expect(checkZone({ ...circle, end: null })).toStrictEqual(circle);
+    for (const end of ['here', {}, { lat: 'a', lng: 0 }, { lat: 91, lng: 0 }]) expect(checkZone({ ...circle, end })).toMatch(/not valid/);
+    expect(checkZone(checkZone({ ...circle, end: middle, extra: 1 }))).toEqual(checkZone({ ...circle, end: middle }));
+  });
+
+  it('changes nothing for zones without one', () => {
+    const plan = (zone: Zone) => planZone(zone, 0, 600_000, opts, seeded(11));
+    expect(plan(circle)).toEqual(plan({ ...circle, end: undefined }));
+    expect(lastCircle(circle, 15).c).toEqual(O);
+  });
 });
