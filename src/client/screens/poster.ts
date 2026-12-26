@@ -67,6 +67,7 @@ export async function drawPoster({ game, players }: StateMsg, replay: Replay): P
     g.lineWidth = 4;
     for (const area of base.off ?? []) {
       g.save();
+      trace(baseRing(base), true);
       g.clip();
       trace(area, true);
       g.stroke();
@@ -78,7 +79,6 @@ export async function drawPoster({ game, players }: StateMsg, replay: Replay): P
       }
       g.stroke();
       g.restore();
-      trace(baseRing(base), true);
     }
   };
   g.lineJoin = g.lineCap = 'round';
