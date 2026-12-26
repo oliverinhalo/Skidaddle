@@ -299,6 +299,8 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .place-results small { display: block; }
 .editor-tip b, .editor-tip output { flex: none; color: var(--ink); font-size: var(--t-lead); font-weight: 800; font-stretch: 80%; line-height: 1; }
 /* On the map, just above the panel. */
+.editor-tip:has(.shape-offer) { align-items: center; }
+.shape-offer { display: flex; align-items: center; gap: var(--s2); min-height: 44px; margin: calc(var(--s3) * -1) 0; padding: 0; color: var(--course); font-weight: 680; text-align: left; }
 .editor .locate { position: absolute; right: 0; bottom: 100%; }
 .slider, .shape-tools { display: flex; align-items: center; gap: var(--s5); min-height: 48px; margin-top: calc(var(--s2) * -1); }
 .shape-tools .button { padding: 0; min-height: 48px; gap: var(--s2); background: none; }
@@ -306,6 +308,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .editor-actions .button { min-height: calc(64px + var(--bottom)); padding-bottom: var(--bottom); }
 .handle { width: 48px; height: 48px; display: grid; place-items: center; cursor: grab; touch-action: none; }
 .handle::before { content: ''; width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 5px solid #c4007a; }
+.handle-many::before { width: 16px; height: 16px; border-width: 4px; }
 .handle-centre::before { width: 30px; height: 30px; background: radial-gradient(#c4007a 0 4px, #fff 4.5px); }
 
 .broken { height: 100dvh; display: grid; align-content: end; }
@@ -575,7 +578,7 @@ dialog .toasts { top: var(--top); }
 .pip-me.moving .cone { display: block; width: 0; height: 0; border: 10px solid transparent; border-bottom: 15px solid var(--c); border-top: 0; margin: -7.5px 0 0 -10px; transform: rotate(var(--heading)) translateY(-29px); }
 .pip.exposed b { box-shadow: 0 0 0 3px var(--rim), 0 0 0 7px #c4007a; animation: blink 0.8s steps(2, jump-none) infinite; }
 
-.ghost-tag { pointer-events: none; }
+.ghost-tag { z-index: 4; pointer-events: none; }
 .ghost-tag span { display: block; margin-top: 5px; padding: 2px 6px; background: var(--course); color: var(--on-course); font-size: var(--t-small); font-weight: 680; white-space: nowrap; }
 
 /* ---- wide screens ---- */

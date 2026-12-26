@@ -8,7 +8,7 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 
 - **Runners** see the hunters live, and try to outlast the clock.
 - **Hunters** get a frozen snapshot of every runner at each ping, and nothing in between.
-- **The zone** is a circle or any shape you tap out, and it keeps shrinking. The host sees how small it will get, drawn to size on the map. Stay outside too long and hunters see you live.
+- **The zone** is a circle, any shape you tap out, or a park: tap one and take its outline from the map. It keeps shrinking. The host sees how small it will get, drawn to size on the map. Stay outside too long and hunters see you live.
 - **Catching** is confirmed with a four-digit code on the runner's screen, so there are no arguments.
 - **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.

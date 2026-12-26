@@ -550,7 +550,7 @@ export class MapEngine {
       this.corners.forEach((m) => m.remove());
       this.corners = points.map((p, i) => {
         const el = document.createElement('div');
-        el.className = `handle handle-${kind}`;
+        el.className = `handle handle-${kind}${points.length > 8 ? ' handle-many' : ''}`;
         el.dataset.kind = kind;
         el.setAttribute('role', 'img');
         el.setAttribute('aria-label', kind === 'corner' ? `Corner ${i + 1} of the zone` : 'Middle of the zone');
