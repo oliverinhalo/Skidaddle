@@ -315,7 +315,12 @@ export class MapEngine {
     el.innerHTML = '<span></span>';
     el.firstElementChild!.textContent = `Ends about ${wide(ghost!.r * 2)} wide`;
     const foot = edge.reduce((a, b) => (b[1] < a[1] ? b : a));
-    this.ghostTag = new Marker({ element: el, anchor: 'top' }).setLngLat([ghost!.c.lng, foot[1]]).addTo(this.map);
+    // Areas that are off limits can push it to one side. There the words go inwards, so that they stay on the screen.
+    const across = baseRing(base!).map((p) => p.lng);
+    const [west, east] = [Math.min(...across), Math.max(...across)];
+    const side = (ghost!.c.lng - west) / (east - west);
+    const anchor = side < 0.35 ? 'top-left' : side > 0.65 ? 'top-right' : 'top';
+    this.ghostTag = new Marker({ element: el, anchor }).setLngLat([ghost!.c.lng, foot[1]]).addTo(this.map);
   }
   private ghostTag: Marker | null = null;
 
