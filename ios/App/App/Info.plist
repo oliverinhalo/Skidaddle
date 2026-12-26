@@ -18,6 +18,17 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>skiddadle</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
@@ -31,6 +42,8 @@
 	<string>Skiddadle shows where you are on the game map, and shares it with the other players while a game is running.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>This keeps the game going while your phone is locked or in your pocket. Sharing stops when the game ends.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>When someone is caught, Skiddadle uses Bluetooth to check who is really next to whom. It is used only during a game.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Skiddadle uses the microphone only while you are talking to the other players. Nothing you say is kept.</string>
 	<key>NSSupportsLiveActivities</key>
@@ -38,6 +51,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>bluetooth-central</string>
 	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>

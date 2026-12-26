@@ -1,0 +1,25 @@
+/* ---- NFC tags ---- */
+.tag-page { height: 100dvh; overflow-y: auto; display: grid; grid-template-rows: auto 1fr auto; padding-top: calc(var(--top) + var(--s4)); }
+.tag-page > .wordmark, .tag-page > section { padding-inline: var(--gap); }
+.tag-page > section { align-self: end; display: grid; gap: var(--s4); padding-block: var(--s6) var(--s5); max-width: 36em; }
+.tag-page h2 { font-size: var(--t-title); }
+.tag-page p { text-wrap: pretty; }
+.tag-page .slab:last-child { min-height: calc(64px + var(--bottom)); padding-bottom: var(--bottom); }
+@media (orientation: landscape) and (max-height: 500px) {
+  .tag-page > section { gap: var(--s2); padding-block: var(--s4); }
+  .tag-page .tag-ways { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .tag-page .slab { min-height: calc(54px + var(--bottom)); padding-bottom: var(--bottom); }
+}
+
+/* In the lobby. */
+.tag-line { display: flex; align-items: center; gap: var(--s2); min-height: 60px; margin: 0 calc(var(--gap) * -1); padding: 0 var(--gap); border-block: 1px solid var(--line); font-weight: 620; text-align: left; }
+.tag-line .icon { margin-left: auto; }
+
+/* In the menu, right above a row that starts with a line. */
+.tag-worn { padding-bottom: var(--s4); }
+
+/* Two slabs on top of each other, as the floor of the sheet. */
+.sheet .tag-ways .slab:not(:last-child) { margin-bottom: 0; min-height: 64px; padding-bottom: 0; }
+.tag-link { display: grid; gap: var(--s4); }
+.tag-link b { padding: var(--s3) 0; border-block: 1px solid var(--line); font-stretch: 84%; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.tag-link > div { display: flex; flex-wrap: wrap; gap: var(--s2); }

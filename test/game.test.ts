@@ -1066,6 +1066,22 @@ describe('objectives', () => {
     expect(game.d.objectives!.taken).toBe(1);
   });
 
+  it('never opens one under the feet of a runner, who would be found there', () => {
+    /** The same game each time, but for where Cat hides. */
+    const opens = (hides: LatLng) => {
+      game = new Game(Game.create('BCDFG', 'key', false, now), seeded(5e8));
+      [ada, bob, cat] = ['Ada', 'Bob', 'Cat'].map((name, i) => game.join(name, i ? undefined : 'key', now));
+      begin({ objectives: 9, shrinks: 0 });
+      wait(31);
+      const first = open().map((o) => o.id);
+      go(cat, hides);
+      stand(bob, open()[0], 15);
+      return open().find((o) => !first.includes(o.id))!;
+    };
+    const there = opens(offset(CENTER, 5000, 0));
+    expect(distance(opens(there), there)).toBeGreaterThan(50);
+  });
+
   it('stays where the zone will be, in any shape', () => {
     for (const seed of [1, 2, 3, 4]) {
       game = new Game(Game.create('BCDFG', 'key', false, now), seeded(seed * 1e9));
@@ -1257,13 +1273,13 @@ describe('rescue', () => {
   it('turns caught runners into hunters as ever if that is on too', () => {
     catchBob({ infection: true });
     expect(bob).toMatchObject({ role: 'hunter', wait: null });
-    expect(events(cat)).toContainEqual({ kind: 'caught', id: bob.id, by: ada.id, how: 'tag', waiting: false });
+    expect(events(cat)).toContainEqual({ kind: 'caught', id: bob.id, by: ada.id, how: 'tag', waiting: false, proof: 'code' });
   });
 
   it('leaves a caught runner waiting, and a free one can set them free', () => {
     const old = (catchBob(), events(bob), bob.tag);
     expect(old).toBe('');
-    expect(events(cat)).toContainEqual({ kind: 'caught', id: bob.id, by: ada.id, how: 'tag', waiting: true });
+    expect(events(cat)).toContainEqual({ kind: 'caught', id: bob.id, by: ada.id, how: 'tag', waiting: true, proof: 'code' });
     expect(about(bob)).toMatchObject({ role: 'out', waiting: true, caughtBy: ada.id, catches: 0 });
     for (const p of [ada, bob, cat, dan]) expect(view(p).game.waiting).toMatchObject([{ id: bob.id, held: 0 }]);
     expect(distance(view(cat).game.waiting[0], spot)).toBeLessThan(1);
@@ -1272,7 +1288,7 @@ describe('rescue', () => {
     expect(held(cat)).toEqual([0.9]);
     expect(bob.role).toBe('out');
     stand(cat, at(110), 1);
-    expect(about(bob)).toMatchObject({ role: 'runner', waiting: false, caughtAt: null, caughtBy: null, caughtHow: null });
+    expect(about(bob)).toMatchObject({ role: 'runner', waiting: false, caughtAt: null, caughtBy: null, caughtHow: null, caughtProof: null });
     expect(view(cat).game.waiting).toEqual([]);
     expect(bob.tag).toMatch(/^\d{4}$/);
     expect(view(bob).you).toMatchObject({ role: 'runner', tag: bob.tag, safeUntil: now + 20_000 });
@@ -1304,7 +1320,7 @@ describe('rescue', () => {
         all.push(JSON.stringify([game.dirty, ...[ada, eve, fay, late].map((p) => [view(p), events(p), game.fresh.has(p.id)])]));
       }
       const cats = [held(cat), kinds(cat)];
-      return { cats, all: all.map((t) => [...names].reduce((u, [id, name]) => u.replaceAll(id, name), t)) };
+      return { cats, all: all.map((t) => [...names].reduce((u, [id, name]) => u.replaceAll(id, name), t.replaceAll(game.d.beacons, 'beacon-'))) };
     };
     const there = told(spot);
     const away = told(far);
@@ -1495,7 +1511,7 @@ describe('rescue', () => {
     go(cat, at(700));
     wait(7);
     expect(cat).toMatchObject({ role: 'out', caughtHow: 'zone', wait: null });
-    expect(events(ada)).toContainEqual({ kind: 'caught', id: cat.id, by: null, how: 'zone', waiting: false });
+    expect(events(ada)).toContainEqual({ kind: 'caught', id: cat.id, by: null, how: 'zone', waiting: false, proof: null });
     // The host can also call it a day for someone who is waiting.
     send(ada, { t: 'role', id: bob.id, role: 'out' });
     expect(bob).toMatchObject({ role: 'out', caughtHow: 'host', wait: null });

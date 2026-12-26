@@ -71,6 +71,32 @@ export const hasLive = native && Capacitor.isPluginAvailable('Live');
 /** Apps from before the live view never asked for the microphone, so nothing in the phone's settings can allow it. */
 export const tooOldToTalk = native && !hasLive;
 
+/** What Bluetooth can do on this phone just now. */
+export interface WitnessState {
+  /** Whether the person lets this app use Bluetooth, or has not been asked yet. */
+  allowed: 'yes' | 'no' | 'ask';
+  /** Whether Bluetooth is switched on. */
+  on: boolean;
+  /** Whether anything else stops it, such as a phone that can only listen. */
+  sends: boolean;
+  listens: boolean;
+}
+
+/** Bluetooth, for knowing who was next to whom when someone is caught. WitnessPlugin.java and WitnessPlugin.swift. */
+export interface WitnessPlugin {
+  /** Never asks the person anything. */
+  state(): Promise<WitnessState>;
+  /** Asks to use Bluetooth, if they have not answered yet. */
+  allow(): Promise<WitnessState>;
+  /** What to send out and what to listen for from now on. `hard` listens as well as the phone can, for a short while. */
+  be(o: { beacon: string | null; listen: string[]; hard: boolean }): Promise<void>;
+  /** The strongest of each in about the last second, in dBm. */
+  addListener(event: 'heard', fn: (e: { heard: [beacon: string, dbm: number][] }) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'state', fn: (e: WitnessState) => void): Promise<PluginListenerHandle>;
+}
+export const Witness = registerPlugin<WitnessPlugin>('Witness');
+export const hasWitness = native && Capacitor.isPluginAvailable('Witness');
+
 /** An iPhone showing the website in a browser, rather than from its own icon. */
 export const iPhoneBrowser =
   !native && isIOS && !matchMedia('(display-mode: standalone)').matches && !(navigator as { standalone?: boolean }).standalone;

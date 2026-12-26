@@ -1,0 +1,191 @@
+import { useEffect, useRef, useState } from 'react';
+import { distance } from '../../shared/geo';
+import { CLAIM_ASK, CLAIM_JUDGE, type Claim, GRAB_HOLD, type PublicPlayer, type StateMsg } from '../../shared/protocol';
+import { play } from '../fx';
+import { useMe } from '../location';
+import { net } from '../net';
+import { clock, metres } from '../ui/format';
+import { Icon } from '../ui/icons';
+import { Digits, HoldButton, Segmented, Sheet, useProblems } from '../ui/kit';
+import './catching.css';
+
+const nameIn = (state: StateMsg, id: string) => state.players.find((p) => p.id === id)?.name ?? 'Someone';
+const NO_SIGNAL = 'No signal. Try again in a moment.';
+
+/** Time running out, as a bar and in seconds. */
+function Countdown({ until, of, now, label }: { until: number; of: number; now: number; label: string }) {
+  const left = Math.max(0, until - now);
+  return (
+    <div className="claim-time">
+      <i style={{ transform: `scaleX(${Math.min(1, left / of)})` }} />
+      <span>{label} <Digits label={label}>{clock(left)}</Digits></span>
+    </div>
+  );
+}
+
+/** Whoever is nearest on this hunter's own map comes first. The rest tell nothing by where they stand in the list. */
+export function byNearness(state: StateMsg, me: { lat: number; lng: number } | null): PublicPlayer[] {
+  const away = (p: PublicPlayer) => {
+    const at = state.pings[p.id]?.[0];
+    return me && at ? distance(me, at) : Infinity;
+  };
+  return state.players.filter((p) => p.role === 'runner')
+    .map((p) => ({ p, m: away(p) }))
+    .sort((a, b) => (a.m === b.m ? a.p.name.localeCompare(b.p.name) : a.m - b.m))
+    .map(({ p }) => p);
+}
+
+/** For hunters: name who you caught, or type their code. */
+export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: number; onClose: () => void }) {
+  const [how, setHow] = useState<'name' | 'code'>('name');
+  const [tag, setTag] = useState('');
+  const [problem, setProblem] = useState('');
+  const { me } = useMe();
+  const mine = state.players.find((p) => p.id === state.you.id)!.catches;
+  const before = useRef(mine);
+  const claim = state.game.claims.find((c) => c.by === state.you.id);
+  // The server is the judge: close when the catch counts, clear when it does not.
+  useEffect(() => {
+    if (mine > before.current) onClose();
+  }, [mine]);
+  const last = useRef(claim);
+  useEffect(() => {
+    if (last.current && !claim && mine === before.current) setProblem(`That one does not count. ${nameIn(state, last.current.id)} is still in the game.`);
+    last.current = claim;
+  }, [claim]);
+  useProblems((msg) => {
+    setTag('');
+    setProblem(msg);
+    play('back');
+  });
+  const press = (d: string) => {
+    if (tag.length >= 4) return;
+    const next = tag + d;
+    setProblem('');
+    setTag(next);
+    if (next.length === 4 && !net.send({ t: 'catch', tag: next })) {
+      setTag('');
+      setProblem(NO_SIGNAL);
+    }
+  };
+  const name = (id: string) => {
+    setProblem('');
+    if (!net.send({ t: 'claim', id })) setProblem(NO_SIGNAL);
+  };
+  useEffect(() => {
+    if (how !== 'code') return;
+    const key = (e: KeyboardEvent) => {
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === 'Backspace') setTag((t) => t.slice(0, -1));
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+  return (
+    <Sheet title="Caught someone?" onClose={onClose} className="tag-sheet">
+      <Segmented label="How to show it" value={how} onChange={(v) => { setHow(v); setProblem(''); }}
+        options={[{ value: 'name', label: 'Say who' }, { value: 'code', label: 'Their code' }]} />
+      {how === 'code' ? <>
+        <p className="aside">Type the 4 digits on their screen. They tap “Caught?” to show them.</p>
+        <output className="tag-entry" aria-label="Digits so far">
+          {[0, 1, 2, 3].map((i) => <i key={i} className={i === tag.length ? 'next' : ''}>{tag[i]}</i>)}
+        </output>
+        {problem && <p className="problem" role="alert">{problem}</p>}
+        <div className="keypad">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0'].map((d) =>
+            d ? <button key={d} type="button" onClick={() => press(d)}>{d}</button> : <span key="gap" />)}
+          <button type="button" aria-label="Delete" onClick={() => setTag(tag.slice(0, -1))}><Icon name="back" /></button>
+        </div>
+      </> : claim ? <Waiting state={state} claim={claim} now={now} /> : <>
+        <p className="aside">Side by side, your phones settle it. If they cannot, the runner is asked.</p>
+        {problem && <p className="problem" role="alert">{problem}</p>}
+        <ul className="claim-names">
+          {byNearness(state, me).map((p) => (
+            <li key={p.id}>
+              <button type="button" onClick={() => name(p.id)}><b>{p.name}</b>{p.wears && <small>Wears a tag</small>}</button>
+            </li>
+          ))}
+        </ul>
+      </>}
+    </Sheet>
+  );
+}
+
+function Waiting({ state, claim, now }: { state: StateMsg; claim: Claim; now: number }) {
+  const runner = nameIn(state, claim.id);
+  return (
+    <div className="claim" aria-live="polite">
+      <p className="claim-lead">{claim.judge ? `${nameIn(state, claim.judge)} decides` : `Asking ${runner}`}</p>
+      <p className="aside">
+        {claim.judge ? `${runner} ${claim.said === 'no' ? 'says no' : 'did not answer'}. Their code settles it at once.`
+          : `Stay next to them. If ${runner} says no, somebody else decides.`}
+      </p>
+      <Countdown until={claim.until} of={claim.judge ? CLAIM_JUDGE : CLAIM_ASK} now={now} label={claim.judge ? 'Time to decide' : 'Time to answer'} />
+    </div>
+  );
+}
+
+/** For a runner: a hunter says they caught you. Yes has to be held, because the phone may be in a pocket. */
+export function AskedSheet({ state, claim, now, onClose }: { state: StateMsg; claim: Claim; now: number; onClose: () => void }) {
+  const answer = (yes: boolean) => net.send({ t: 'answer', by: claim.by, yes });
+  return (
+    <Sheet title={`Did ${nameIn(state, claim.by)} catch you?`} onClose={onClose} className="tag-sheet claim-sheet">
+      <p className="aside">Say no, or nothing, and somebody else decides. They see how far apart your phones were.</p>
+      <Countdown until={claim.until} of={CLAIM_ASK} now={now} label="Time to answer" />
+      <div className="claim-answers">
+        <HoldButton className="slab course" onHeld={() => answer(true)}>Hold for yes</HoldButton>
+        <button type="button" className="slab ink" onClick={() => answer(false)}>No, they did not</button>
+      </div>
+    </Sheet>
+  );
+}
+
+/** For whoever has nothing to gain: the runner did not agree, and no phone could tell. */
+export function JudgeSheet({ state, claim, now, onClose }: { state: StateMsg; claim: Claim; now: number; onClose: () => void }) {
+  const hunter = nameIn(state, claim.by);
+  const runner = nameIn(state, claim.id);
+  const both = [claim.by, claim.id].every((id) => state.players.find((p) => p.id === id)?.witness);
+  const judge = (yes: boolean) => net.send({ t: 'judge', by: claim.by, id: claim.id, yes });
+  return (
+    <Sheet title={`Was ${runner} caught?`} onClose={onClose} className="tag-sheet claim-sheet">
+      <ul className="claim-facts">
+        <li><b>{hunter}</b> says yes</li>
+        <li><b>{runner}</b> {claim.said === 'no' ? 'says no' : 'has not answered'}</li>
+        <li>{claim.metres === null ? 'Nobody knows how far apart their phones were' : <>Their phones were about <b>{metres(claim.metres)}</b> apart</>}</li>
+        {both && <li>{runner}’s phone was listening, and did not hear {hunter} right beside it. A pocket can block that.</li>}
+      </ul>
+      <Countdown until={claim.until} of={CLAIM_JUDGE} now={now} label="Time to decide" />
+      <div className="claim-answers two">
+        <button type="button" className="slab course" onClick={() => judge(true)}>Caught</button>
+        <button type="button" className="slab ink" onClick={() => judge(false)}>Not caught</button>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Comes up by itself, over whatever is open. Closing it leaves the question to run out. */
+export function ClaimSheets({ state, now }: { state: StateMsg; now: number }) {
+  const { claims } = state.game;
+  const me = state.you.id;
+  const [shut, setShut] = useState('');
+  const asked = claims.find((c) => c.id === me && !c.judge);
+  const deciding = claims.find((c) => c.judge === me);
+  const it = asked ?? deciding;
+  if (!it) return null;
+  const key = `${it.by} ${it.id} ${it.judge}`;
+  if (shut === key) return null;
+  const props = { state, claim: it, now, onClose: () => setShut(key) };
+  return asked ? <AskedSheet key={key} {...props} /> : <JudgeSheet key={key} {...props} />;
+}
+
+/** At the top of the map in a game with automatic catches: a hunter is right here. */
+export function GrabAlarm({ state, now }: { state: StateMsg; now: number }) {
+  const { grab } = state.you;
+  if (!grab) return null;
+  return (
+    <div className="alarm grab">
+      <span><b>Get away from {nameIn(state, grab.by)}</b><small>Caught in {clock(Math.max(0, grab.at - now))}</small></span>
+      <i style={{ transform: `scaleX(${Math.max(0, Math.min(1, (grab.at - now) / GRAB_HOLD))})` }} />
+    </div>
+  );
+}

@@ -32,6 +32,8 @@ export interface Settings {
   objectives: number;
   /** Hunters get a direction and a distance at each ping, and no spot on the map. */
   compassOnly: boolean;
+  /** Staying right next to a runner for a few seconds catches them, with nobody pressing anything. */
+  autoCatch: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -52,6 +54,7 @@ export const DEFAULTS: Settings = {
   drops: true,
   objectives: 0,
   compassOnly: false,
+  autoCatch: false,
 };
 
 export const RANGES = {

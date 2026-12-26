@@ -9,8 +9,13 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Runners** see the hunters live, and try to outlast the clock.
 - **Hunters** get a frozen snapshot of every runner at each ping, and nothing in between.
 - **The zone** is a circle, any shape you tap out, or a park: tap one and take its outline from the map. It keeps shrinking. The host sees how small it will get, drawn to size on the map. Stay outside too long and hunters see you live.
+- **Where it ends** is a secret, unless the host picks the spot, such as the car park or the café. Then everyone sees it on the map, so nobody has an advantage.
 - **Off limits**: tap a pond or a building inside the zone, or mark out a road, and nobody may go there. It is hatched on the map, as on an orienteering map, and being in it counts as being outside.
-- **Catching** is confirmed with a four-digit code on the runner's screen, so there are no arguments.
+- **Catching**: the hunter taps the name of who they caught, or types the four digits on the runner's screen. Nobody can make a catch up, and nobody can deny one:
+  - Side by side, the two phones settle it, and nobody is asked anything. In the apps, a runner's phone listens for the hunter's over Bluetooth.
+  - Too far apart, and the server refuses it. The hunter then has to wait 30 seconds, so naming people is no way to find them.
+  - Somewhere near each other, and the runner is asked. If they say no, or nothing, the host decides, and is shown how far apart the two phones were. The host never decides about themselves.
+  - With an [NFC tag](#nfc-tags) on the runner, a hunter only has to touch it with a phone.
 - **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
 - **Buzzes and sounds** let you play without looking: one buzz when somebody is near (150 m), two when they are close (70 m), three when they are right there (30 m), and others for pings, the zone edge and catches. iPhones cannot buzz from a web page.
@@ -28,13 +33,26 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 
 The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
 
-Three options change the game:
+Four options change the game:
 
 - **Objectives.** Spots appear in the zone. A runner takes one by standing on it for 15 seconds. The runners win as soon as they have them all, and lose if the clock runs out first.
 - **Compass only.** Hunters never see a runner on the map. Each ping gives them just the direction and rough distance to the nearest one.
 - **Rescue.** Caught runners wait where they were caught. A friend sets one free by standing next to them for 10 seconds, and then nobody can catch them for 20. The hunters win once everyone is caught at the same time.
+- **Catch by staying close.** A hunter who stays right next to a runner for 5 seconds catches them, with nobody pressing anything. The runner is warned and can still get away. It is for open places, because it only goes by GPS when that is good.
 
 To try it alone, choose **Play against bots** and tap the map to walk.
+
+## NFC tags
+
+A runner can wear a small tag. A hunter who touches it with a phone has caught them, as long as the two phones are not far apart. So both have to share their location, and keeping a tag’s link is no use. Nobody needs one, and the other ways to catch still work.
+
+**What to buy.** Blank NFC stickers or wristbands of the kind **NTAG213**. NTAG215 and NTAG216 work too. For anything that touches metal or sits on a phone, get the "on metal" kind. Do not get "MIFARE Classic" ones, because many phones cannot read them.
+
+**Set one up.** In the lobby, open **NFC tag > Set up a tag** and hold the tag to the back of the phone. That works in the Android app and in Chrome on Android. A website cannot write tags on an iPhone, so there the same place gives you a link to put on the tag with any NFC writing app. A tag only holds that link, never a name, and can be used again in every game.
+
+**Put it on.** Touch it with your own phone while you are in the lobby. It stays yours when you play again with the same code, and in a new game you can put it on without touching it. Wear it where a hand can reach it.
+
+**Phones that can read it.** iPhones from the XS on, and Android phones with NFC turned on. No app is needed. An iPhone shows a banner to tap, and so do the newest Android phones when the game is not open. On an iPhone the tag opens in Safari, so if you play in the iPhone app, tap **Open it in the app** there. Tags cannot open a game that was started from an icon on the Home Screen of an iPhone, so type the runner's code instead.
 
 ## Run it on your computer
 
@@ -79,11 +97,11 @@ If a test fails, nothing is published and the old version stays up. A game in pr
 
 ## Phone apps
 
-The website works everywhere. The apps add two things: they keep sharing your location with the screen off, and they show the game outside the app. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
+The website works everywhere. The apps add three things: they keep sharing your location with the screen off, they show the game outside the app, and their phones can tell who is right next to whom when someone is caught. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
 
 **Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out the updater in `ShellPlugin.java` and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there.
 
-**iPhone.** Use Safari, then **Share > Add to Home Screen**. Each release also has `skiddadle-iphone-unsigned.ipa`. Apple only lets it install once it is signed with an Apple account, which tools such as Sideloadly or AltStore can do. To build and sign it yourself, on a Mac with Xcode:
+**iPhone.** Use Safari, then **Share > Add to Home Screen**. Each release also has `skiddadle-iphone-unsigned.ipa`. Apple only lets it install once it is signed with an Apple account, which tools such as Sideloadly or AltStore can do. A hunter's iPhone can only be heard over Bluetooth while the app is open on it. A runner's goes on listening when it is locked. To build and sign it yourself, on a Mac with Xcode:
 
 ```sh
 SERVER_URL=https://skiddadle.your-name.workers.dev npm run ios
@@ -113,6 +131,8 @@ npm run build && npm run e2e   # whole games in real browsers
 
 - Locations are sent only while a game is running.
 - The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed, or has asked for help. It is not hidden in the app: it is not there.
+- Bluetooth is only for the apps, only during a game, and only if you allow it. Hunters' phones send out a number that is new in every round and says nothing about who they are. Runners' phones only listen, so nobody can find a runner this way, and only the runner's own phone can say that a hunter was right beside it.
+- If a runner says they were not caught, whoever decides is told about how far apart the two phones were, and nobody else is.
 - What you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button. Messages are kept with the game, so that somebody who reconnects can read them.
 - Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.

@@ -62,12 +62,27 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
     felt: (pattern) => page.waitForFunction((p) => window.buzzes.includes(p), pattern),
     heard: (words) => page.waitForFunction((w) => window.said.some((line) => new RegExp(w).test(line)), words.source, { timeout: 25_000 }),
     forget: () => page.evaluate(() => void (window.buzzes = [])),
+    // Until it has worked, which takes away the button. A busy computer may see a press of a fixed time as a shorter one.
     hold: async (name) => {
-      await page.getByRole('button', { name }).hover();
+      const button = page.getByRole('button', { name });
+      await button.hover();
       await page.mouse.down();
-      await page.waitForTimeout(1200);
+      await button.waitFor({ state: 'detached' });
       await page.mouse.up();
     },
+    // Where these are once the map has stopped gliding. A busy computer draws few frames, so this counts frames and not time.
+    still: (...what) => page.evaluate((selectors) => new Promise((done) => {
+      let [last, same] = ['', 0];
+      const look = () => {
+        const boxes = selectors.map((one) => document.querySelector(one)?.getBoundingClientRect().toJSON());
+        const here = JSON.stringify(boxes);
+        same = here === last && boxes.every(Boolean) ? same + 1 : 0;
+        last = here;
+        if (same < 10) requestAnimationFrame(look);
+        else done(boxes);
+      };
+      look();
+    }), what),
     press: (label, options) => page.getByRole('button', { name: label, ...options }).click(),
   });
 }
@@ -188,6 +203,7 @@ async function friends() {
   await bob.press('Caught?');
   const tag = await bob.locator('.tag-code').textContent();
   await ada.press('Catch a runner');
+  await ada.press('Their code');
   for (const digit of tag) await ada.locator('.keypad').getByRole('button', { name: digit, exact: true }).click();
   await bob.getByText(/You are out of this one/).waitFor();
 
@@ -198,10 +214,7 @@ async function friends() {
   await cat.press(`Back to game ${code}`);
   await cat.locator('.side-chip.side-runner').waitFor();
   await cat.press('Caught?');
-  await cat.getByRole('button', { name: /Or hold/ }).hover();
-  await cat.mouse.down();
-  await cat.waitForTimeout(1200);
-  await cat.mouse.up();
+  await cat.hold(/Or hold/);
 
   for (const p of [ada, bob, cat]) await p.getByRole('heading', { name: 'Hunters win' }).waitFor();
   await bob.getByRole('button', { name: /^First caught, .*Bob/ }).click();
@@ -235,9 +248,8 @@ async function rounds() {
 
   await ada.press('Draw the zone');
   await ada.locator('.ghost-tag').waitFor();
-  await ada.waitForTimeout(1200);
   // Where a spot is on the screen, going by the middle of the zone and the foot of the last circle.
-  const [middle, foot] = [await ada.locator('.handle-centre').boundingBox(), await ada.locator('.ghost-tag').boundingBox()];
+  const [middle, foot] = await ada.still('.handle-centre', '.ghost-tag');
   const [x, y] = [middle.x + middle.width / 2, middle.y + middle.height / 2];
   const scale = (foot.y - y) / (Number((await ada.locator('.ghost-tag').textContent()).match(/\d+/)[0]) / 2);
   const tap = (east, north) => ada.touchscreen.tap(x + east * scale, y - north * scale);
@@ -256,10 +268,28 @@ async function rounds() {
   // Back goes up to the zone, and the area stays.
   await ada.goBack();
   await ada.getByRole('slider', { name: 'Size' }).waitFor();
+
+  // Where it ends is a secret until the host picks a spot, and then everybody sees it.
+  await ada.press('End', { exact: true });
+  await ada.getByText('A secret', { exact: true }).waitFor();
+  await tap(-120, -60);
+  await ada.getByText('Everyone will see this spot').waitFor();
+  const [ends] = await ada.still('.handle-end');
+  assert.ok(Math.hypot(ends.x + ends.width / 2 - (x - 120 * scale), ends.y + ends.height / 2 - (y + 60 * scale)) < 3, 'it does not end where the host tapped');
+  await ada.locator('.ghost-tag').getByText(/^Ends here/).waitFor();
+  await ada.screenshot({ path: `${SHOTS}/zone-end.png` });
+  await ada.press('Keep it a secret');
+  await ada.getByText('A secret', { exact: true }).waitFor();
+  // Somewhere else, because twice in the same place is a double tap to the map if it is quick.
+  await tap(-120, 60);
+  await ada.getByText('Everyone will see this spot').waitFor();
   await ada.press('Use this zone');
   await ada.getByText(/^Zone set/).waitFor();
   await ada.getByText('1 area off limits', { exact: false }).waitFor();
   await bob.getByText(/^One area is off limits, hatched on the map/).waitFor();
+  await ada.getByText('where you chose', { exact: false }).waitFor();
+  await bob.getByText(/It ends at the spot on the map/).waitFor();
+  await bob.locator('.ghost-tag').getByText(/^Ends here/).waitFor();
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
   // Nobody is told off during a head start, so there is none.
   await ada.getByRole('button', { name: /More rules/ }).click();
@@ -268,6 +298,8 @@ async function rounds() {
   await ada.press('Start the game');
   await ada.locator('.reveal').waitFor();
   await bob.locator('.reveal').waitFor({ state: 'detached' });
+
+  await bob.locator('.ghost-tag').getByText('Ends here', { exact: true }).waitFor();
 
   // Being in it is the same as being outside, and the way out is the short one.
   await bob.press('Menu');
@@ -437,12 +469,17 @@ async function compass() {
   await bob.getByText(/^Compass only\./).waitFor();
   await ada.press('Start the game');
   await bob.locator('.reveal').getByText('Reach all 2 objectives').waitFor();
+  // Bob waits well away from both, or he would take one before anyone looks. Two can never be in the way of all three.
+  // The compass only counts in steps of 25 m.
+  const away = (o, north) => Math.hypot((o.lng - MID.longitude) * 111_195 * Math.cos((MID.latitude * Math.PI) / 180), (o.lat - MID.latitude) * 111_195 - north);
+  const north = [200, 100, 275].find((m) => open.every((o) => away(o, m) > 36));
+  await bob.stand(0, north);
   await bob.locator('.reveal').waitFor({ state: 'detached' });
 
   // The hunter gets a direction at the ping, on a compass that comes up by itself, and no spot on the map.
   await ada.face(90);
   await ada.locator('.needle-lead').waitFor({ timeout: 30_000 });
-  await ada.locator('.reading').getByText('200 m').waitFor();
+  await ada.locator('.reading').getByText(`${north} m`).waitFor();
   await ada.getByText('You are facing east').waitFor();
   assert.ok(await ada.locator('.talk-row').isVisible(), 'talking has to work with the compass open');
   await ada.locator('.reading').getByText('to your left').waitFor();
@@ -552,6 +589,7 @@ async function rescue() {
     return bob.locator('.tag-code').textContent();
   };
   const type = async (tag) => {
+    await ada.press('Their code');
     for (const digit of tag) await ada.locator('.keypad').getByRole('button', { name: digit, exact: true }).click();
   };
   await ada.stand(150, 5);
@@ -627,6 +665,195 @@ async function rescue() {
   await ada.getByText(/set free once/).waitFor();
   await ada.getByRole('button', { name: /^First caught, .*Bob/ }).waitFor();
   await bob.screenshot({ path: `${SHOTS}/rescue-results.png` });
+}
+
+/** A catch without a code: the runner says no, the host decides, and then a runner says yes. After that, a round where staying close is enough. */
+async function catching() {
+  const dan = await phone('catching-dan', { at: metres(-200, 0) });
+  const ada = await phone('catching-ada', { at: metres(100, 0) });
+  const bob = await phone('catching-bob', { at: metres(108, 0), colorScheme: 'dark' });
+  await dan.goto(SITE);
+  await dan.press('Start a game');
+  await dan.getByLabel('Your name').fill('Dan');
+  await dan.press('Make the game');
+  await dan.locator('.big-code').waitFor();
+  const code = new URL(dan.url()).pathname.slice(1);
+  for (const [page, name] of [[ada, 'Ada'], [bob, 'Bob']]) {
+    await page.goto(`${SITE}/${code}`);
+    await page.getByLabel('Your name').fill(name);
+    await page.press('Join game');
+    await page.locator('.waiting-line').waitFor();
+  }
+  await dan.press('Draw the zone');
+  await dan.press('Use this zone');
+  await dan.getByText(/^Zone set/).waitFor();
+  await dan.getByRole('button', { name: /^Ada plays/ }).click();
+  await dan.getByRole('button', { name: /^Blitz/ }).click();
+  await dan.getByRole('button', { name: /More rules/ }).click();
+  for (let i = 0; i < 3; i++) await dan.press('Less: Head start for runners');
+  await dan.press('Start the game');
+  await Promise.all([dan, ada, bob].map(async (p) => {
+    await p.locator('.reveal').waitFor();
+    await p.locator('.reveal').waitFor({ state: 'detached' });
+  }));
+  await bob.press('Menu');
+  await bob.press('Voice off');
+  await bob.press('Close');
+
+  await ada.press('Catch a runner');
+  await ada.screenshot({ path: `${SHOTS}/catch-who.png` });
+  await ada.press('Bob', { exact: true });
+  await ada.getByText('Asking Bob').waitFor();
+  await bob.getByRole('heading', { name: 'Did Ada catch you?' }).waitFor();
+  await bob.heard(/Ada says they caught you/);
+  assert.equal(await dan.locator('dialog').count(), 0, 'the host was asked before the runner');
+  await ada.screenshot({ path: `${SHOTS}/catch-asking.png` });
+  await bob.screenshot({ path: `${SHOTS}/catch-asked.png` });
+  await bob.press('No, they did not');
+  await dan.getByRole('heading', { name: 'Was Bob caught?' }).waitFor();
+  await dan.getByText('Bob says no').waitFor();
+  await dan.getByText('Their phones were about 8 m apart').waitFor();
+  await ada.getByText('Dan decides', { exact: true }).waitFor();
+  await dan.screenshot({ path: `${SHOTS}/catch-judge.png` });
+  await dan.press('Not caught');
+  await dan.locator('dialog').waitFor({ state: 'detached' });
+  await ada.locator('.problem').getByText('That one does not count. Bob is still in the game.').waitFor();
+  await bob.getByText('That catch does not count. You are still in.').waitFor();
+  // Naming one person after another must not be a way to find them.
+  await ada.press('Dan', { exact: true });
+  await ada.locator('.problem').getByText(/^Wait \d+ seconds? before you name someone again\./).waitFor();
+  assert.equal(await dan.locator('dialog').count(), 0, 'someone was asked too soon');
+  await ada.waitForTimeout(30_000);
+  await ada.press('Bob', { exact: true });
+  await bob.hold('Hold for yes');
+  await dan.getByText('Bob was caught by Ada').waitFor();
+  await ada.locator('dialog').waitFor({ state: 'detached' });
+  await bob.locator('.side-chip.side-hunter').waitFor();
+
+  await dan.press('Menu');
+  await dan.press('End game');
+  await dan.press('End it for everyone');
+  await dan.press('Play again');
+  await dan.getByRole('button', { name: /More rules/ }).click();
+  await dan.getByRole('switch', { name: /^Catch by staying close/ }).click();
+  await ada.getByText('A hunter who stays right next to a runner for 5 seconds catches them.').waitFor();
+  await bob.stand(180, 0);
+  await dan.press('Start the game');
+  await bob.locator('.reveal').waitFor();
+  await bob.locator('.reveal').waitFor({ state: 'detached' });
+  await bob.stand(106, 0);
+  await bob.getByText('Get away from Ada').waitFor();
+  await bob.screenshot({ path: `${SHOTS}/catch-close.png` });
+  await bob.stand(150, 0);
+  await bob.getByText('Get away from Ada').waitFor({ state: 'detached' });
+  assert.equal(await bob.locator('.side-chip.side-runner').count(), 1, 'caught although they got away');
+  await bob.stand(105, 0);
+  await dan.getByText('Bob was caught by Ada').waitFor();
+  await dan.press('Menu');
+  await dan.press('End game');
+  await dan.press('End it for everyone');
+  await dan.getByText(/^Caught at .* by Ada, who stayed close$/).waitFor();
+  await dan.screenshot({ path: `${SHOTS}/catch-results.png` });
+}
+
+/** Makes a phone believe that this is the Android app, with a stand-in for Bluetooth. `radio.be` is what it was last told to do. */
+const inTheApp = (page, can) => page.context().addInitScript((can) => {
+  const listeners = {};
+  const radio = (window.radio = {
+    can,
+    turn: (change) => listeners.state(Object.assign(radio.can, change)),
+    hear: (heard) => listeners.heard({ heard }),
+  });
+  const does = {
+    Witness: {
+      state: () => ({ ...radio.can }),
+      allow: () => Object.assign(radio.can, { allowed: 'yes' }),
+      be: (duty) => void (radio.be = duty),
+    },
+    BackgroundGeolocation: { removeWatcher: () => {}, openSettings: () => {} },
+  };
+  const headers = Object.entries(does).map(([name, methods]) => ({
+    name,
+    methods: [...Object.keys(methods).map((m) => ({ name: m, rtype: 'promise' })), { name: 'addListener' }, { name: 'removeListener' }, { name: 'addWatcher' }],
+  }));
+  window.CapacitorCustomPlatform = { name: 'android' };
+  window.Capacitor = {
+    PluginHeaders: headers,
+    nativePromise: async (plugin, method, options) => does[plugin][method](options),
+    nativeCallback: async (plugin, method, options, fn) => {
+      if (method === 'addListener') listeners[options.eventName] = fn;
+      if (method === 'addWatcher') {
+        navigator.geolocation.watchPosition(({ coords: c }) => fn({ latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, bearing: c.heading }));
+      }
+      return 'id';
+    },
+  };
+}, can);
+
+/** Two phones in the app settle a catch by Bluetooth, although the runner does not answer. */
+async function bluetooth() {
+  const ada = await phone('bluetooth-ada', { at: metres(0, 0) });
+  const bob = await phone('bluetooth-bob', { at: metres(12, 0), colorScheme: 'dark' });
+  const cat = await phone('bluetooth-cat', { at: metres(-150, 0) });
+  await inTheApp(ada, { allowed: 'ask', on: true, sends: true, listens: true });
+  await inTheApp(bob, { allowed: 'yes', on: false, sends: true, listens: true });
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const code = new URL(ada.url()).pathname.slice(1);
+  for (const [page, name] of [[bob, 'Bob'], [cat, 'Cat']]) {
+    await page.goto(`${SITE}/${code}`);
+    await page.getByLabel('Your name').fill(name);
+    await page.press('Join game');
+    await page.locator('.waiting-line').waitFor();
+  }
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+
+  // One question at a time: first where they are, and only then this.
+  assert.equal(await ada.locator('.witness-line').count(), 0, 'asked about Bluetooth before location');
+  await ada.press('Turn on location');
+  await ada.locator('.witness-line').waitFor();
+  await ada.screenshot({ path: `${SHOTS}/bluetooth-ask.png` });
+  await ada.press(/^Let phones settle catches/);
+  await ada.locator('.witness-line').waitFor({ state: 'detached' });
+  await bob.press('Turn on location');
+  await bob.getByText('Bluetooth is off').waitFor();
+  await bob.screenshot({ path: `${SHOTS}/bluetooth-off.png` });
+  await bob.evaluate(() => window.radio.turn({ on: true }));
+  await bob.locator('.witness-line').waitFor({ state: 'detached' });
+  assert.equal(await cat.locator('.witness-line').count(), 0, 'the website was asked for something it cannot do');
+
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  await ada.getByRole('button', { name: /^Blitz/ }).click();
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
+  await ada.press('Start the game');
+  await ada.locator('.side-chip.side-hunter').waitFor();
+  await ada.waitForFunction(() => window.radio.be?.beacon);
+  await bob.waitForFunction(() => window.radio.be?.listen.length);
+  const sent = await ada.evaluate(() => window.radio.be);
+  const listens = await bob.evaluate(() => window.radio.be);
+  assert.deepEqual(sent, { beacon: listens.listen[0], listen: [], hard: false });
+  assert.deepEqual(listens, { beacon: null, listen: [sent.beacon], hard: false }, 'a runner can be found by Bluetooth');
+
+  await bob.locator('.reveal').waitFor({ state: 'detached' });
+  await ada.locator('.reveal').waitFor({ state: 'detached' });
+  await ada.press('Catch a runner');
+  await ada.press('Bob', { exact: true });
+  await bob.getByRole('heading', { name: 'Did Ada catch you?' }).waitFor();
+  await bob.waitForFunction(() => window.radio.be.hard);
+  // Somewhere near is no proof.
+  const hear = (dbm) => bob.evaluate(([beacon, dbm]) => window.radio.hear([[beacon, dbm]]), [sent.beacon, dbm]);
+  await hear(-80);
+  await bob.waitForTimeout(2500);
+  assert.equal(await bob.locator('.side-chip.side-runner').count(), 1, 'caught by a hunter who was only near');
+  await hear(-55);
+  await cat.getByText('Bob was caught by Ada').waitFor();
+  await bob.waitForFunction(() => !window.radio.be.listen.length);
 }
 
 /** A screen that breaks mid-game brings itself back once, then stops and offers a way in. */
@@ -873,6 +1100,123 @@ async function talk() {
   stranger.close();
 }
 
+/** Three phones and a stranger: a runner puts on an NFC tag, and a hunter touches it. */
+async function tags() {
+  const key = 'k7m2qxw4';
+  const tag = `${SITE}/t/${key}`;
+  const ada = await phone('tags-ada');
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const game = ada.url();
+  const bob = await phone('tags-bob', { at: metres(12, 0), colorScheme: 'dark' });
+  // A phone that can write tags, with a stand-in for the part that does.
+  const cat = await phone('tags-cat', { at: metres(-150, 40) });
+  await cat.addInitScript(() => {
+    window.written = [];
+    window.NDEFReader = class extends EventTarget {
+      async scan() {
+        window.hold = (id, records) => this.dispatchEvent(Object.assign(new Event('reading'), { serialNumber: id, message: { records } }));
+      }
+      async write({ records }) {
+        window.written.push(records[0].data);
+      }
+    };
+  });
+  for (const [page, name] of [[bob, 'Bob'], [cat, 'Cat']]) {
+    await page.goto(game);
+    await page.getByLabel('Your name').fill(name);
+    await page.press('Join game');
+    await page.locator('.waiting-line').waitFor();
+  }
+
+  /** What a touch does: the phone opens the link on a page of its own. */
+  const touches = async (phone) => {
+    const page = await phone.context().newPage();
+    page.setDefaultTimeout(15_000);
+    const told = [];
+    page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => /"touch"/.test(payload) && told.push(payload)));
+    await page.goto(tag);
+    return Object.assign(page, { told });
+  };
+  const again = await touches(bob);
+  await again.getByText('This tag is yours now').waitFor();
+  assert.equal(again.url(), game, 'the address is not the game\u2019s again');
+  await again.getByRole('button', { name: 'NFC tag You wear one' }).waitFor();
+  await bob.getByText('You opened this game somewhere else.').waitFor();
+  // Neither loading the page again nor going back touches it again.
+  await again.reload();
+  await again.locator('.waiting-line').waitFor();
+  await again.goBack();
+  await again.waitForTimeout(1500);
+  assert.equal(again.told.length, 1, 'one touch was told more than once');
+  await again.goto(game);
+  await again.locator('.waiting-line').waitFor();
+
+  // One that is new gets a link. One with something else on it is left alone until somebody says so.
+  await cat.getByRole('button', { name: 'NFC tag None' }).click();
+  await cat.screenshot({ path: `${SHOTS}/tag.png` });
+  await cat.press('Set up a tag');
+  await cat.getByRole('heading', { name: 'Hold it to your phone' }).waitFor();
+  await cat.waitForFunction(() => window.hold);
+  const other = () => cat.evaluate(() => window.hold('04b2', [{ recordType: 'text', data: new DataView(new TextEncoder().encode('Door 5').buffer) }]));
+  await other();
+  await cat.getByRole('heading', { name: 'Write over it?' }).waitFor();
+  assert.deepEqual(await cat.evaluate(() => window.written), [], 'a tag was written over without asking');
+  await cat.screenshot({ path: `${SHOTS}/tag-over.png` });
+  await cat.press('Write over it');
+  await other();
+  await cat.getByRole('heading', { name: 'You wear a tag' }).waitFor();
+  const [link] = await cat.evaluate(() => window.written);
+  assert.match(link, new RegExp(`^${SITE}/t/[a-z0-9]{8}$`));
+  await cat.press('Take it off');
+  await cat.press('Wear your last tag again');
+  await cat.getByRole('heading', { name: 'You wear a tag' }).waitFor();
+  await cat.press('Close');
+
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  const less = ada.getByRole('button', { name: 'Less: Head start for runners' });
+  for (let i = 0; i < 12 && await less.isEnabled(); i++) await less.click();
+  await ada.press('Start the game');
+  await ada.locator('.reveal').waitFor();
+  await again.locator('.reveal').waitFor({ state: 'detached' });
+  await again.getByRole('button', { name: 'Menu' }).click();
+  await again.getByText('A hunter who touches it with a phone has caught you.', { exact: false }).scrollIntoViewIfNeeded();
+  await again.screenshot({ path: `${SHOTS}/tag-menu.png` });
+  await again.getByRole('button', { name: 'Close' }).click();
+
+  // The hunter stands next to Bob, and Cat is far away.
+  const hunter = await touches(ada);
+  await hunter.getByText('Bob was caught by you').waitFor();
+  // In this game, whoever is caught hunts from then on.
+  await again.locator('.side-chip.side-hunter').waitFor();
+  assert.equal(hunter.url(), game);
+  await hunter.goto(link);
+  await hunter.getByText('The runner who wears that tag is somewhere else.').waitFor();
+  assert.equal(hunter.told.length, 2);
+  await hunter.reload();
+  await hunter.locator('.side-chip.side-hunter').waitFor();
+  await hunter.waitForTimeout(1500);
+  assert.equal(hunter.told.length, 2, 'a touch was told again after loading the page');
+
+  // Somebody who finds one is told what it is, and an iPhone can hand it to the app.
+  const eve = await touches(await phone('tags-eve'));
+  await eve.getByRole('heading', { name: 'This is a player\u2019s tag' }).waitFor();
+  assert.equal(await eve.getByRole('link').count(), 0);
+  await eve.getByRole('button', { name: 'Join or start a game' }).click();
+  await eve.getByRole('button', { name: 'Start a game' }).waitFor();
+  assert.deepEqual(eve.told, []);
+  const iphone = await touches(await phone('tags-iphone', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1' }));
+  assert.equal(await iphone.getByRole('link', { name: 'Open it in the app' }).getAttribute('href'), `skiddadle://t/${key}`);
+  await iphone.screenshot({ path: `${SHOTS}/tag-found.png` });
+}
+
 async function layouts() {
   for (const viewport of [{ width: 320, height: 568 }, { width: 1280, height: 800 }]) {
     const page = await phone(`layout-${viewport.width}`, { viewport, isMobile: false });
@@ -1064,8 +1408,10 @@ try {
   assert.match(html, /og:title" content="Join game BCDFG on Skiddadle"/);
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
-  const runs = { friends, rounds, compass, rescue, recovery, practice, talk, layouts, updates, signal };
-  const only = process.argv.slice(2);
+  // The longest first, so that every part of "2/4" gets one of those.
+  const runs = { rounds, compass, catching, signal, friends, rescue, practice, talk, tags, bluetooth, layouts, updates, recovery };
+  const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];
+  const only = part ? Object.keys(runs).filter((_, i) => i % parts === part - 1) : process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {
     failed = true;
     console.error(`FAIL ${name}: there is no such game. There are ${Object.keys(runs).join(', ')}.`);

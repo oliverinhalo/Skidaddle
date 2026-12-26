@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { Circle, Zone } from '../../shared/zone';
 import { net } from '../net';
 
 export function clock(ms: number): string {
@@ -24,6 +25,9 @@ export function wide(m: number): string {
   const step = m < 100 ? 5 : 10;
   return metres(Math.round(m / step) * step);
 }
+
+/** What to write at the last circle. Only a spot the host chose is really where the zone will end. */
+export const endWords = (z: Zone, last: Circle) => z.end ? 'Ends here' : `Ends about ${wide(last.r * 2)} wide`;
 
 export function seconds(s: number): string {
   if (s < 60) return `${s} sec`;

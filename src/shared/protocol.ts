@@ -36,14 +36,41 @@ export interface PublicPlayer {
   caughtAt: number | null;
   caughtBy: string | null;
   caughtHow: CatchHow | null;
+  /** What settled it, so that nobody has to argue about it afterwards. */
+  caughtProof: Proof | null;
   /** Across every round of this game so far. */
   points: number;
+  /** Their phone listens for hunters over Bluetooth, or lets itself be heard. See `You.listen`. */
+  witness: boolean;
+  /** They wear an NFC tag, which a hunter can touch with a phone. */
+  wears: boolean;
 }
 
 /** What a round is worth. An objective or a rescue counts for every runner who was there for it. */
 export const POINTS = { away: 3, catch: 1, objective: 1, rescue: 1 };
 
 export type CatchHow = 'tag' | 'zone' | 'left' | 'host';
+
+/**
+ * What settled a catch: the runner's code or word, two phones side by side over Bluetooth, the runner's
+ * NFC tag, staying close in a game with automatic catches, or whoever was asked to decide.
+ */
+export type Proof = 'code' | 'yes' | 'phones' | 'touch' | 'near' | 'judge';
+
+/** A hunter says they caught someone, and nothing has settled it yet. Only the people in it are told. */
+export interface Claim {
+  /** The hunter. */
+  by: string;
+  /** The runner. */
+  id: string;
+  /** Who decides, once the runner has said no or nothing. Until then, null. */
+  judge: string | null;
+  said: 'no' | 'nothing' | null;
+  /** How far apart their phones were, for the judge only. Null if nobody knows. */
+  metres: number | null;
+  /** When the runner, or the judge, runs out of time. */
+  until: number;
+}
 
 export interface You {
   id: string;
@@ -59,6 +86,16 @@ export interface You {
   lead: Lead | null;
   /** Just set free, so nobody can catch you until this time, and you cannot set anyone free. */
   safeUntil: number | null;
+  /** Runners in a game with automatic catches: who is right next to you, and when that catches you. */
+  grab: { by: string; at: number } | null;
+  /**
+   * Bluetooth, in the apps. A hunter's phone sends this service UUID out, and a runner's phone listens
+   * for all the ones in `listen` and reports them with `heard`. Only hunters send, so nobody can find a
+   * runner this way, and only the runner's own phone can say that a hunter was there, so no hunter can
+   * make it up. All of them are the same up to the last 8 digits.
+   */
+  beacon: string | null;
+  listen: string[];
 }
 
 /** Worked out by the server from where the hunter stood, so no phone is ever told the spot. */
@@ -163,6 +200,7 @@ export interface GameView {
   floor: Floor;
   winner: Side | null;
   pause: Pause | null;
+  claims: Claim[];
   /** Rounds finished with this code. */
   rounds: number;
 }
@@ -206,7 +244,15 @@ export type GameEvent =
   /** To the person who asked, or who had it taken back. */
   | { kind: 'floor'; ok: boolean }
   /** `waiting` is whether they can still be set free. */
-  | { kind: 'caught'; id: string; by: string | null; how: CatchHow; waiting: boolean }
+  | { kind: 'caught'; id: string; by: string | null; how: CatchHow; waiting: boolean; proof: Proof | null }
+  /** To the runner: this hunter says they caught you. */
+  | { kind: 'claimed'; id: string; by: string }
+  /** To the hunter, the runner and the judge: the runner did not agree, so somebody else decides. */
+  | { kind: 'unsure'; id: string; by: string; judge: string }
+  /** To the hunter and the runner: it does not count. */
+  | { kind: 'cleared'; id: string; by: string }
+  /** To the runner: stay this close to them and you are caught. */
+  | { kind: 'grabbed'; by: string }
   /** Someone has started to set this player free. For free runners, and for the player, who is not told who. */
   | { kind: 'freeing'; id: string; by: string | null }
   /** For everyone, but only free runners and the player are told who did it. */
@@ -268,6 +314,17 @@ export type ClientMsg =
   | { t: 'carryOn' }
   | { t: 'catch'; tag?: string }
   | { t: 'caught' }
+  /** A hunter says who they caught, without a code. */
+  | { t: 'claim'; id: string }
+  /** The runner's answer to that. */
+  | { t: 'answer'; by: string; yes: boolean }
+  | { t: 'judge'; by: string; id: string; yes: boolean }
+  /** Whether this phone can use Bluetooth to check catches. */
+  | { t: 'witness'; on: boolean }
+  /** Runners only: the hunters' beacons just heard, and how strongly, in dBm. */
+  | { t: 'heard'; heard: [beacon: string, dbm: number][] }
+  /** An NFC tag was touched. For a hunter in a game that is a catch. For anyone else it makes the tag theirs. Null takes theirs off. */
+  | { t: 'touch'; key: string | null }
   | { t: 'ghost' }
   | { t: 'decoy'; at: LatLng }
   | { t: 'scan' }
@@ -313,6 +370,25 @@ export const RESCUE_RANGE = 15;
 export const RESCUE_HOLD = 10_000;
 /** How long nobody can catch them again, so that a hunter cannot simply wait there. They cannot free anyone else either. */
 export const RESCUE_SAFE = 20_000;
+
+/** How close the phones must be for a hunter to say who they caught, on top of how vague their GPS is, in metres. */
+export const CLAIM_RANGE = 15;
+/** How long a runner has to answer that, and how long whoever decides it has after that. */
+export const CLAIM_ASK = 20_000;
+export const CLAIM_JUDGE = 60_000;
+/** After one that came to nothing. Without a wait, naming people would be a way to find them. */
+export const CLAIM_WAIT = 30_000;
+/** Bluetooth at least this strong is two phones within about an arm's length or two, in dBm. */
+export const TOUCH_DBM = -68;
+/** A pocket or a body in between makes it weaker. When a hunter names someone and GPS has them near too, this will do. */
+export const NEAR_DBM = -75;
+/** Automatic catches: how close by GPS, in metres, how far to have got away, and how long it takes. */
+export const GRAB_RANGE = 10;
+export const GRAB_FREE = 15;
+export const GRAB_HOLD = 5_000;
+
+/** What a tag's link ends with: skiddadle…/t/KEY. */
+export const isKey = (s: unknown): s is string => typeof s === 'string' && /^[a-z0-9]{6,24}$/.test(s);
 
 export const LINE_LENGTH = 140;
 /** How many lines the server keeps for people who come back. */

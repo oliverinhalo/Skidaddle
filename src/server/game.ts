@@ -1,13 +1,21 @@
 import { type LatLng, bearing, distance, offset } from '../shared/geo';
 import {
   BOT_TAG_RANGE,
+  CLAIM_ASK,
+  CLAIM_JUDGE,
+  CLAIM_RANGE,
+  CLAIM_WAIT,
   type CatchHow,
   type Channel,
+  type Claim,
   type ClientMsg,
   DROP_RANGE,
   type Drop,
   type Floor,
   type Freed,
+  GRAB_FREE,
+  GRAB_HOLD,
+  GRAB_RANGE,
   type GameEvent,
   type Gps,
   LINES_KEPT,
@@ -18,6 +26,7 @@ import {
   MAX_PLAYERS,
   type Mark,
   NAME_LENGTH,
+  NEAR_DBM,
   OBJECTIVES_OPEN,
   OBJECTIVE_HOLD,
   OBJECTIVE_RANGE,
@@ -27,6 +36,7 @@ import {
   type Phase,
   type Pin,
   type Ping,
+  type Proof,
   type PublicPlayer,
   RESCUE_HOLD,
   RESCUE_RANGE,
@@ -36,7 +46,9 @@ import {
   type Saying,
   type Side,
   type StateMsg,
+  TOUCH_DBM,
   type Waiting,
+  isKey,
 } from '../shared/protocol';
 import { DEFAULTS, type Settings, huntersFor, mergeSettings, objectivesFor, rescueOn } from '../shared/settings';
 import {
@@ -71,9 +83,18 @@ const WRITE_BURST = 5 * WRITE_EVERY;
 const ASK_EVERY = 10_000;
 /** Phones that stand still repeat themselves every 20 seconds, and one that went quiet is not holding anything. */
 const HOLD_FRESH = 30_000;
+/** Phones that hardly move say where they are less often. Beyond this many ms, they may have run on since, in metres a second. */
+const BEHIND = 5000;
+const RUN = 4;
 /** Runners hear that the same rescue has begun no more often than this. */
 const FREEING_EVERY = 30_000;
 const FREED_KEPT = 200;
+/** Bluetooth comes and goes with every turn of a body, so what was heard stays true for this long. */
+const HEARD_FRESH = 10_000;
+/** Automatic catches: shorter than they take, so that nobody is caught who has already got away. Phones tell every 2 s. */
+const GRAB_HEARD = 4000;
+/** GPS vaguer than this, in metres, never catches anyone by itself. */
+const GRAB_VAGUE = 20;
 /** How far things people walk to keep from the edge of an area that is off limits, in metres. */
 const CLEAR = 5;
 /** A game nobody comes back to should not wait for ever. */
@@ -106,6 +127,7 @@ export interface Player {
   caughtAt: number | null;
   caughtBy: string | null;
   caughtHow: CatchHow | null;
+  caughtProof: Proof | null;
   tag: string;
   powerups: { ghost: number; decoy: number; scan: number };
   armed: 'ghost' | 'decoy' | null;
@@ -137,6 +159,18 @@ export interface Player {
   safeUntil: number;
   /** Runners they were there to set free. */
   rescues: number;
+  /** Their phone can use Bluetooth to check catches. */
+  witness: boolean;
+  /** What a hunter's phone sends out, so that a runner's phone can tell it was there. */
+  beacon: string;
+  /** Runners: the strongest each hunter was heard lately, by their id. */
+  heard: Record<string, { dbm: number; at: number }>;
+  /** The key of the NFC tag they wear. */
+  wears: string | null;
+  /** When a hunter may next say who they caught. */
+  claimAfter: number;
+  /** Automatic catches: the hunter who is right next to this runner, and when that is a catch. */
+  grab: { by: string; at: number } | null;
 }
 
 /** `held` is in milliseconds here. */
@@ -185,6 +219,9 @@ export interface GameData {
   lineId: number;
   /** Timed from the start of the round, like the routes. */
   freed: Freed[];
+  claims: Claim[];
+  /** What every hunter's beacon in this round starts with. */
+  beacons: string;
 }
 
 export interface Outgoing {
@@ -239,12 +276,21 @@ export class Game {
     d.lines ??= [];
     d.lineId ??= 0;
     d.freed ??= [];
+    d.claims ??= [];
+    d.beacons ??= '';
     for (const p of d.players) {
       p.mark ??= null;
       p.lead ??= null;
       p.took ??= p.wroteAt ??= p.askedAt ??= 0;
       p.wait ??= null;
       p.safeUntil ??= p.rescues ??= 0;
+      p.claimAfter ??= 0;
+      p.caughtProof ??= null;
+      p.witness ??= false;
+      p.beacon ??= '';
+      p.heard ??= {};
+      p.wears ??= null;
+      p.grab ??= null;
     }
   }
 
@@ -282,6 +328,8 @@ export class Game {
       lines: [],
       lineId: 0,
       freed: [],
+      claims: [],
+      beacons: '',
     };
   }
 
@@ -358,6 +406,7 @@ export class Game {
       caughtAt: null,
       caughtBy: null,
       caughtHow: null,
+      caughtProof: null,
       tag: '',
       powerups: { ghost: 0, decoy: 0, scan: 0 },
       armed: null,
@@ -379,6 +428,12 @@ export class Game {
       wait: null,
       safeUntil: 0,
       rescues: 0,
+      witness: false,
+      beacon: '',
+      heard: {},
+      wears: null,
+      claimAfter: 0,
+      grab: null,
     };
   }
 
@@ -416,10 +471,11 @@ export class Game {
       p.online = false;
       p.offlineAt = now;
       p.left = true;
+      p.wears = null;
       // The old key would let someone who was removed watch the rest of the game.
       p.token = randomId(24);
       if (this.running) {
-        if (p.role === 'runner') this.takeOut(p, null, 'left', now, 'out');
+        if (p.role === 'runner') this.takeOut(p, null, 'left', now, null, 'out');
         else p.role = 'out';
         p.wait = null;
       }
@@ -564,7 +620,35 @@ export class Game {
         playing();
         if (d.phase !== 'active' || p.role !== 'runner') return;
         if (now < p.safeUntil) throw new Refused(`You cannot be caught for another ${secondsTo(p.safeUntil, now)}.`);
-        this.takeOut(p, this.nearestHunter(p, 150), 'tag', now);
+        this.takeOut(p, this.player(this.claimOn(p)?.by ?? '') ?? this.nearestHunter(p, 150), 'tag', now, 'yes');
+        break;
+      case 'claim':
+        playing();
+        this.claim(p, m.id, now);
+        break;
+      case 'answer': {
+        playing();
+        const c = d.claims.find((q) => q.id === id && q.by === m.by && !q.judge);
+        if (!c) return;
+        if (m.yes === true) this.settle(c, 'yes', now);
+        else this.doubt(c, 'no', now);
+        break;
+      }
+      case 'judge': {
+        playing();
+        const c = d.claims.find((q) => q.id === m.id && q.by === m.by && q.judge === id);
+        if (!c) return;
+        this.settle(c, m.yes === true ? 'judge' : null, now);
+        break;
+      }
+      case 'witness':
+        if (p.witness === (m.on === true)) return;
+        p.witness = !p.witness;
+        break;
+      case 'heard':
+        return this.hear(p, m.heard, now);
+      case 'touch':
+        this.touch(p, m.key, now);
         break;
       case 'ghost':
         playing();
@@ -760,9 +844,12 @@ export class Game {
     d.objectives = total ? { total, taken: 0, made: 0, open: [] } : null;
     this.openObjectives(now);
     d.freed = [];
+    d.claims = [];
     this.clearTracks = true;
     this.tracks = [];
+    d.beacons = crypto.randomUUID().slice(0, -8);
     for (const p of d.players) {
+      p.beacon = this.newBeacon(p);
       p.role = p.startRole = hunters.has(p.id) ? 'hunter' : 'runner';
       delete p.late;
       p.powerups =
@@ -774,6 +861,11 @@ export class Game {
     }
     this.tell({ kind: 'started' });
     this.changed(now);
+  }
+
+  /** The same for everyone up to the last 8 digits, so that a phone can listen for all of them as one. */
+  private newBeacon(p: Player) {
+    return this.d.beacons + (this.d.players.indexOf(p) + 1).toString(16).padStart(8, '0');
   }
 
   private freeTag() {
@@ -793,6 +885,7 @@ export class Game {
     d.plan = null;
     d.drop = null;
     d.objectives = null;
+    d.claims = [];
     // Sides are drawn again, so what was said to a side goes.
     d.lines = d.lines.filter((l) => !l.for);
     d.winner = null;
@@ -809,6 +902,8 @@ export class Game {
         hunts: p.hunts,
         wroteAt: p.wroteAt,
         askedAt: p.askedAt,
+        witness: p.witness,
+        wears: p.wears,
       }));
     this.clearTracks = true;
     this.tracks = [];
@@ -867,6 +962,9 @@ export class Game {
     this.moveObjectives(dt * 1000, now);
     if (!this.running) return;
     this.moveRescues(dt * 1000, now);
+    this.moveClaims(now);
+    this.moveGrabs(now);
+    if (!this.running) return;
     this.checkEdges(now);
     this.checkWin(now);
   }
@@ -890,6 +988,7 @@ export class Game {
       d.drop.until += by;
     }
     for (const o of d.objectives?.open ?? []) o.until += by;
+    for (const c of d.claims) c.until += by;
     for (const w of d.plan!.windows) {
       w.reveal += by;
       w.start += by;
@@ -901,6 +1000,8 @@ export class Game {
       p.trackedAt += by;
       p.lockedUntil += by;
       p.safeUntil += by;
+      p.claimAfter += by;
+      if (p.grab) p.grab = { ...p.grab, at: p.grab.at + by };
       if (p.wait) p.wait.toldAt += by;
       if (p.mark) p.mark = { ...p.mark, at: p.mark.at + by, until: p.mark.until + by };
       if (p.lead) p.lead = { ...p.lead, at: p.lead.at + by };
@@ -945,7 +1046,7 @@ export class Game {
 
   // ---- objectives --------------------------------------------------------------
 
-  /** Keeps a few on the map, far from each other and from `last`. */
+  /** Keeps a few on the map, far from each other and from `last`, and not under anyone's feet. */
   private openObjectives(now: number, last: LatLng[] = []) {
     const o = this.d.objectives;
     if (!o) return;
@@ -954,7 +1055,8 @@ export class Game {
       const others = [...o.open, ...last];
       const room = (at: LatLng) => Math.min(Infinity, ...others.map((q) => distance(at, q)));
       const spots = Array.from({ length: others.length ? 12 : 1 }, () => this.randomSpot(now));
-      const at = spots.reduce((best, spot) => (room(spot) > room(best) ? spot : best));
+      const free = spots.filter((spot) => !this.runnersAt(spot, 2 * OBJECTIVE_RANGE, now).length);
+      const at = (free.length ? free : spots).reduce((best, spot) => (room(spot) > room(best) ? spot : best));
       const until = Math.max(now, this.d.hideUntil) + lasts;
       o.open.push({ id: ++o.made, lat: round(at.lat), lng: round(at.lng), until, held: 0 });
       this.dirty = true;
@@ -1039,7 +1141,7 @@ export class Game {
     for (const q of there) q.rescues++;
     d.freed = [...d.freed, { id: p.id, by: p.caughtBy, at: p.caughtAt! - d.startedAt, until: now - d.startedAt }].slice(-FREED_KEPT);
     p.role = 'runner';
-    p.wait = p.caughtAt = p.caughtBy = p.caughtHow = null;
+    p.wait = p.caughtAt = p.caughtBy = p.caughtHow = p.caughtProof = null;
     p.tag = this.freeTag();
     p.safeUntil = now + RESCUE_SAFE;
     this.tell({ kind: 'freed', id: p.id, by }, (q) => q.role === 'runner');
@@ -1168,7 +1270,7 @@ export class Game {
       );
       const bot = near.find((q) => now >= q.safeUntil) ?? near[0];
       if (!d.practice || !bot) throw new Refused('Nobody close enough. Keep moving.');
-      return this.tagged(bot, p, now);
+      return this.tagged(bot, p, 'near', now);
     }
     if (now < p.lockedUntil) {
       throw new Refused(`Too many tries. Wait ${secondsTo(p.lockedUntil, now)}.`);
@@ -1180,12 +1282,189 @@ export class Game {
       throw new Refused('No runner has that tag code.');
     }
     p.misses = 0;
-    this.tagged(q, p, now);
+    this.tagged(q, p, 'code', now);
   }
 
-  private tagged(q: Player, by: Player, now: number) {
+  private tagged(q: Player, by: Player, proof: Proof, now: number) {
     if (now < q.safeUntil) throw new Refused(`${q.name} was only just set free. Wait ${secondsTo(q.safeUntil, now)}.`);
-    this.takeOut(q, by, 'tag', now);
+    this.takeOut(q, by, 'tag', now, proof);
+  }
+
+  // ---- catching without a code ---------------------------------------------------
+
+  /** What the phones know about how close a hunter is to a runner. */
+  private closeness(runner: Player, hunter: Player, now: number): { how: 'touching' | 'near' | 'far' | 'unknown'; metres: number | null } {
+    const a = runner.fix;
+    const b = hunter.fix;
+    const known = a && b && now - a.at <= HOLD_FRESH && now - b.at <= HOLD_FRESH;
+    const metres = known ? distance(a, b) : null;
+    const slack = known ? vague(a, b) : 0;
+    const near = metres !== null && metres <= CLAIM_RANGE + slack;
+    // Bluetooth does not reach that far, so then something is wrong with it.
+    if (this.heardBy(runner, hunter, near ? NEAR_DBM : TOUCH_DBM, HEARD_FRESH, now) && !(metres !== null && metres > 100 + slack)) {
+      return { how: 'touching', metres };
+    }
+    if (metres === null) return { how: 'unknown', metres };
+    return { how: near ? 'near' : 'far', metres };
+  }
+
+  /** Whether a runner's phone has just heard a hunter's at least this well. */
+  private heardBy(runner: Player, hunter: Player, dbm: number, within: number, now: number): boolean {
+    const heard = runner.heard[hunter.id];
+    return !!heard && now - heard.at <= within && heard.dbm >= dbm;
+  }
+
+  private claimOn(runner: Player) {
+    return this.d.claims.find((c) => c.id === runner.id);
+  }
+
+  /**
+   * A hunter names who they caught. Two phones side by side are proof. If the phones are only somewhere
+   * near each other, that is not: the runner may be behind a hedge, so they are asked. Too far apart
+   * is refused, and costs a wait, because otherwise naming people would be a way to find them.
+   */
+  private claim(p: Player, id: unknown, now: number) {
+    const { d } = this;
+    if (d.phase !== 'active' || p.role !== 'hunter') return;
+    const q = this.having('runner').find((r) => r.id === id);
+    if (!q) throw new Refused('They are not a runner any more.');
+    if (d.claims.some((c) => c.by === p.id)) throw new Refused('Wait until the last one is settled.');
+    if (now < p.claimAfter) throw new Refused(`Wait ${secondsTo(p.claimAfter, now)} before you name someone again. A code always works.`);
+    if (now < q.safeUntil) throw new Refused(`${q.name} was only just set free. Wait ${secondsTo(q.safeUntil, now)}.`);
+    if (this.claimOn(q)) throw new Refused(`Another hunter says they caught ${q.name}. Wait a moment.`);
+    const { how, metres } = this.closeness(q, p, now);
+    if (how === 'far') {
+      p.claimAfter = now + CLAIM_WAIT;
+      throw new Refused(`Your phone is not close enough to ${q.name}’s. Type the code on their screen instead.`);
+    }
+    if (how === 'touching') return this.tagged(q, p, 'phones', now);
+    if (q.bot) return this.tagged(q, p, 'near', now);
+    d.claims.push({ by: p.id, id: q.id, judge: null, said: null, metres: metres === null ? null : Math.round(metres), until: now + CLAIM_ASK });
+    this.tell({ kind: 'claimed', id: q.id, by: p.id }, (r) => r === q);
+  }
+
+  /** The runner did not agree. Somebody with nothing to gain decides, and if nobody can, it does not count. */
+  private doubt(c: Claim, said: 'no' | 'nothing', now: number) {
+    const judge = this.judgeFor(c);
+    if (!judge) return this.settle(c, null, now);
+    c.said = said;
+    c.judge = judge.id;
+    c.until = now + CLAIM_JUDGE;
+    this.tell({ kind: 'unsure', id: c.id, by: c.by, judge: judge.id }, (p) => [c.id, c.by, judge.id].includes(p.id));
+    this.dirty = true;
+  }
+
+  private judgeFor(c: Claim): Player | null {
+    const fair = (p: Player | undefined) => p && p.online && !p.bot && p.id !== c.by && p.id !== c.id;
+    const host = this.player(this.d.hostId);
+    // Someone waiting to be set free is still a runner.
+    return fair(host) ? host! : (this.having('out').find((p) => fair(p) && this.tookPart(p) && !p.wait) ?? null);
+  }
+
+  private settle(c: Claim, proof: Proof | null, now: number) {
+    const { d } = this;
+    d.claims = d.claims.filter((q) => q !== c);
+    this.dirty = true;
+    const by = this.player(c.by);
+    const q = this.player(c.id);
+    if (by?.role !== 'hunter' || q?.role !== 'runner') return;
+    if (proof) return this.takeOut(q, by, 'tag', now, proof);
+    by.claimAfter = now + CLAIM_WAIT;
+    this.tell({ kind: 'cleared', id: c.id, by: c.by }, (p) => p === by || p === q);
+  }
+
+  private moveClaims(now: number) {
+    for (const c of [...this.d.claims]) {
+      // Settling one can end the game, and settle others.
+      if (!this.d.claims.includes(c)) continue;
+      const by = this.player(c.by);
+      const q = this.player(c.id);
+      if (by?.role !== 'hunter' || q?.role !== 'runner') this.settle(c, null, now);
+      else if (this.closeness(q, by, now).how === 'touching') this.settle(c, 'phones', now);
+      else if (c.judge && !this.player(c.judge)?.online) this.doubt(c, c.said!, now);
+      else if (now < c.until) continue;
+      else if (c.judge) this.settle(c, null, now);
+      else this.doubt(c, 'nothing', now);
+    }
+  }
+
+  /** In a game with automatic catches, staying right next to a runner is enough. The runner is warned, and can still get away. */
+  private moveGrabs(now: number) {
+    if (!this.d.settings.autoCatch) return;
+    for (const p of this.having('runner')) {
+      const held = p.grab && this.player(p.grab.by);
+      const beside = (h: Player | null | undefined) => !!h && h.role === 'hunter' && now >= p.safeUntil && this.rightBeside(p, h, h === held, now);
+      if (beside(held)) {
+        if (now < p.grab!.at) continue;
+        this.takeOut(p, held!, 'tag', now, this.closeness(p, held!, now).how === 'touching' ? 'phones' : 'near');
+        if (!this.running) return;
+        continue;
+      }
+      const by = this.having('hunter').find((h) => h !== held && beside(h));
+      if (!by && !p.grab) continue;
+      p.grab = by ? { by: by.id, at: now + GRAB_HOLD } : null;
+      if (by) this.tell({ kind: 'grabbed', by: by.id }, (q) => q === p);
+      this.fresh.add(p.id);
+    }
+  }
+
+  /** Vague GPS never catches anyone by itself, and good GPS lets them go again whatever was heard. */
+  private rightBeside(p: Player, h: Player, already: boolean, now: number): boolean {
+    const { metres } = this.closeness(p, h, now);
+    const sure = metres !== null && Math.max(p.fix!.acc, h.fix!.acc) <= GRAB_VAGUE;
+    if (sure && metres <= (already ? GRAB_FREE : GRAB_RANGE)) return true;
+    if (sure && metres > GRAB_FREE + vague(p.fix!, h.fix!)) return false;
+    return this.heardBy(p, h, TOUCH_DBM, GRAB_HEARD, now);
+  }
+
+  /** What a runner's phone heard over Bluetooth. The strongest of the last few seconds counts, because bodies get in the way. */
+  private hear(p: Player, heard: unknown, now: number) {
+    if (this.d.phase !== 'active' || this.d.pause || p.role !== 'runner' || !Array.isArray(heard)) return;
+    for (const one of heard.slice(0, MAX_PLAYERS)) {
+      if (!Array.isArray(one)) continue;
+      const [beacon, dbm] = one;
+      if (typeof beacon !== 'string' || typeof dbm !== 'number' || !(dbm < 20 && dbm > -128)) continue;
+      const h = this.having('hunter').find((q) => q.beacon === beacon.toLowerCase());
+      if (!h) continue;
+      const was = p.heard[h.id];
+      if (!was || dbm >= Math.min(was.dbm, TOUCH_DBM) || now - was.at > HEARD_FRESH) p.heard[h.id] = { dbm, at: now };
+    }
+    // Nobody should have to wait for the next tick to know.
+    this.moveClaims(now);
+  }
+
+  private touch(p: Player, key: unknown, now: number) {
+    const { d } = this;
+    if (key === null) {
+      // Halfway through, that would be a way out of being caught.
+      if (this.running && p.role === 'runner') throw new Refused('You can take your tag off when the game is over.');
+      p.wears = null;
+      return;
+    }
+    if (!isKey(key)) return;
+    const q = d.players.find((r) => r.wears === key);
+    if (d.phase === 'active' && p.role === 'hunter') {
+      if (d.pause) throw new Refused('The game is paused.');
+      if (q === p) throw new Refused('That is your own tag.');
+      if (q?.role !== 'runner') throw new Refused(q ? `${q.name} is not a runner.` : 'No runner wears that tag.');
+      this.checkTouch(q, p, now);
+      return this.tagged(q, p, 'touch', now);
+    }
+    if (q === p) return;
+    if (q) throw new Refused(`${q.name} is already wearing that tag.`);
+    if (this.running && p.role === 'runner' && p.wears) throw new Refused('You can change your tag when the game is over.');
+    p.wears = key;
+  }
+
+  /** Anyone can keep the link on a tag, so it only works right where the runner is, and not for a hunter who does not say where they are. */
+  private checkTouch(runner: Player, hunter: Player, now: number) {
+    if (this.closeness(runner, hunter, now).how === 'touching') return;
+    const [a, b] = [runner.fix, hunter.fix];
+    if (!b || now - b.at > HOLD_FRESH) throw new Refused('Your phone has to know where you are for a tag to count. Turn on location, then touch it again.');
+    // Never told, so there is nothing to go by. Going quiet must not be a way out of being caught.
+    if (!a) return;
+    const since = [a, b].reduce((sum, { at }) => sum + Math.max(0, now - at - BEHIND), 0);
+    if (distance(a, b) > CLAIM_RANGE + vague(a, b) + (since / 1000) * RUN) throw new Refused('The runner who wears that tag is somewhere else.');
   }
 
   private nearestHunter(p: Player, within: number): Player | null {
@@ -1202,11 +1481,12 @@ export class Game {
     return best;
   }
 
-  private takeOut(p: Player, by: Player | null, how: CatchHow, now: number, to: Role = this.d.settings.infection ? 'hunter' : 'out') {
+  private takeOut(p: Player, by: Player | null, how: CatchHow, now: number, proof: Proof | null = null, to: Role = this.d.settings.infection ? 'hunter' : 'out') {
     // A pause is no time at all, so leaving during one counts from when it began.
     p.caughtAt = this.d.pause?.at ?? now;
     p.caughtBy = by?.id ?? null;
     p.caughtHow = how;
+    p.caughtProof = proof;
     if (by) by.catches++;
     const { powerups } = p;
     this.toSidelines(p, to);
@@ -1215,7 +1495,7 @@ export class Game {
       p.wait = { spot: this.whereCaught(p, by, now), held: 0, toldAt: 0 };
       p.powerups = powerups;
     }
-    this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how, waiting: !!p.wait });
+    this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how, waiting: !!p.wait, proof });
     this.checkWin(now);
     this.changed(now);
   }
@@ -1234,21 +1514,27 @@ export class Game {
     p.target = null;
     p.wait = null;
     p.safeUntil = 0;
+    p.heard = {};
+    p.grab = null;
+    p.claimAfter = 0;
+    this.d.claims = this.d.claims.filter((c) => c.by !== p.id && c.id !== p.id);
   }
 
   /** Host override: fixes mistakes and places late arrivals. */
   private assign(p: Player, role: Role, now: number) {
     const forGood = p.wait && role === 'out';
     if (p.role === role && !forGood) return;
-    if (p.role === 'runner' || forGood) return this.takeOut(p, null, 'host', now, role);
+    if (p.role === 'runner' || forGood) return this.takeOut(p, null, 'host', now, null, role);
     const neverPlayed = p.startRole === 'out';
     this.toSidelines(p, role);
     if (role === 'runner' && p.startRole !== 'runner') p.late = (this.d.pause?.at ?? now) - this.d.startedAt;
     if (neverPlayed) p.startRole = role;
+    // Late arrivals have none yet.
+    if (this.d.beacons) p.beacon ||= this.newBeacon(p);
     if (role === 'runner') {
       const by = p.caughtBy && this.player(p.caughtBy);
       if (by) by.catches = Math.max(0, by.catches - 1);
-      p.caughtAt = p.caughtBy = p.caughtHow = null;
+      p.caughtAt = p.caughtBy = p.caughtHow = p.caughtProof = null;
       p.tag = this.freeTag();
       if (p.startRole === 'hunter') p.startRole = 'runner';
     }
@@ -1269,11 +1555,14 @@ export class Game {
     d.rounds++;
     d.winner = winner;
     d.endedAt = now;
+    d.claims = [];
     for (const p of d.players) {
       p.exposed = false;
       p.outsideSince = null;
       p.wait = null;
       p.safeUntil = 0;
+      p.grab = null;
+      p.heard = {};
       p.points += p.catches * POINTS.catch + p.took * POINTS.objective + p.rescues * POINTS.rescue;
       // Hiding until the end is not getting away if they left the objectives.
       if (winner === 'runners' && p.startRole === 'runner' && p.caughtAt === null) p.points += POINTS.away;
@@ -1396,7 +1685,7 @@ export class Game {
           const prey = seen.sort((x, y) => near(x.fix!) - near(y.fix!))[0];
           b.target = prey.fix;
           if (near(prey.fix!) < 7) {
-            this.takeOut(prey, b, 'tag', now);
+            this.takeOut(prey, b, 'tag', now, 'near');
             if (!this.running) return;
             b.target = null;
             continue;
@@ -1500,6 +1789,11 @@ export class Game {
     });
   }
 
+  private claimsFor(viewer: Player): Claim[] {
+    return this.d.claims.filter((c) => [c.by, c.id, c.judge].includes(viewer.id))
+      .map((c) => (c.judge === viewer.id ? c : { ...c, metres: null }));
+  }
+
   private floorFor(viewer: Player): Floor {
     const { speakers, asking } = this.d.floor;
     const here = (id: string) => !!this.player(id);
@@ -1540,6 +1834,7 @@ export class Game {
         floor: this.floorFor(viewer),
         winner: d.winner,
         pause: d.pause,
+        claims: this.claimsFor(viewer),
         rounds: d.rounds,
       },
       you: {
@@ -1553,6 +1848,10 @@ export class Game {
         outsideSince: viewer.outsideSince,
         lead: viewer.role === 'hunter' && d.settings.compassOnly ? viewer.lead : null,
         safeUntil: viewer.safeUntil > (d.pause?.at ?? now) ? viewer.safeUntil : null,
+        grab: viewer.grab,
+        // From the head start on, because a phone that is in a pocket by the time it matters may not hear of it.
+        beacon: this.running && viewer.role === 'hunter' ? viewer.beacon || null : null,
+        listen: this.running && viewer.role === 'runner' ? this.having('hunter').flatMap((h) => (h.bot || !h.beacon ? [] : h.beacon)) : [],
       },
       players: d.players.map((p): PublicPlayer => ({
         id: p.id,
@@ -1571,7 +1870,10 @@ export class Game {
         caughtAt: p.caughtAt,
         caughtBy: p.caughtBy,
         caughtHow: p.caughtHow,
+        caughtProof: p.caughtProof,
         points: p.points,
+        witness: p.witness,
+        wears: !!p.wears,
       })),
       pings,
       marks,
@@ -1609,6 +1911,9 @@ export function cleanName(name: unknown): string {
   const clean = s.replace(/[\p{C}\s\u115F\u1160\u2800\u3164\uFFA0]+/gu, ' ').trim();
   return [...clean].slice(0, NAME_LENGTH).join('').trim() || 'Player';
 }
+
+/** How far off the distance between two phones can be, in metres. */
+const vague = (a: { acc: number }, b: { acc: number }) => Math.min(40, a.acc + b.acc);
 
 export function randomId(n: number): string {
   const bytes = crypto.getRandomValues(new Uint8Array(n));

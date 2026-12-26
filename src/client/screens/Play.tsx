@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { type Lead, type Ping, type PublicPlayer, type Role, type StateMsg } from '../../shared/protocol';
 import { objectivesFor } from '../../shared/settings';
-import { edgeAt, offDistance, wayBack, zoneEdge } from '../../shared/zone';
+import { edgeAt, lastCircle, offDistance, wayBack, zoneEdge } from '../../shared/zone';
 import { useBack } from '../back';
 import { Facing, leadCall, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
 import { compass, useCompass } from '../compass';
@@ -18,13 +18,15 @@ import { isIOS, native } from '../platform';
 import { friendFirst, friendsWaiting, mySide, sideOf, waitingPips } from '../rescue';
 import { clock, metres, useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { Digits, HoldButton, IconButton, Segmented, Sheet, Toasts, toast, useClearance, useDialog, useProblems, wide } from '../ui/kit';
+import { Digits, HoldButton, IconButton, Segmented, Sheet, Toasts, toast, useClearance, useDialog, wide } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { statusBarOn, toggleTheme, useTheme } from '../ui/theme';
 import { canSpeak, setVoice, speak, voiceOn } from '../voice';
+import { CatchSheet, ClaimSheets, GrabAlarm } from './Catching';
 import { Compass, LeadReadout } from './Compass';
 import { ObjectiveLine, useHeld } from './objectives';
 import { CaughtScreen, FreeScreen, RescueLine, useRescues } from './Rescue';
+import { TagLine } from './Tags';
 import { PocketTalk, RadioTools, TalkRow, TalkSheet, mayAll, useTalking } from './Talk';
 
 const PITCH = 30;
@@ -95,6 +97,13 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   useLayoutEffect(() => {
     map.setZone(game.zone, game.live, pause ? () => pause.at : undefined);
   }, [map, state]);
+  // Where it ends, if the host chose that. By the last stage the dashed ring is there already.
+  const { finalPct } = game.settings;
+  const goal = game.zone?.end && game.live && game.live.stage < game.live.stages ? JSON.stringify(game.zone) : null;
+  useEffect(() => {
+    map.setGhost(goal ? lastCircle(JSON.parse(goal), finalPct) : null, 'Ends here');
+    return () => map.setGhost(null);
+  }, [map, goal, finalPct]);
   /** No room for a column of map buttons, so there are fewer of them, in a row. */
   const [tight, setTight] = useState(false);
   // Messages sit below the scoreboard and the map tools above the panel, however tall those are just now.
@@ -419,7 +428,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           </div>
           <i className="bar" style={{ transform: `scaleX(${Math.max(0, Math.min(1, (game.nextPing - now) / (game.settings.pingEvery * 1000)))})` }} />
         </div>
-        {you.outsideSince !== null && (
+        {you.grab ? <GrabAlarm state={state} now={now} /> : you.outsideSince !== null && (
           <div className="alarm">
             {me && home && <Icon name="arrow" size={24} turn={bearing(me, home) - up} />}
             <span>
@@ -505,11 +514,11 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       <RoleReveal role={mySide(state)} startedAt={game.startedAt} now={now} objectives={objectivesFor(game.settings)} />
       {(open === 'team' || open === 'all') && <TalkSheet state={state} start={open} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
       {pocket && you.role !== 'out' && (
-        <Pocket role={you.role} left={clock(deadline - now)} hiding={hiding} outside={you.outsideSince === null ? null : back?.off ? 'Off limits' : 'Get back in the zone'}
+        <Pocket role={you.role} left={clock(deadline - now)} hiding={hiding} outside={you.grab ? 'Get away' : you.outsideSince === null ? null : back?.off ? 'Off limits' : 'Get back in the zone'}
           nearest={foes[0] ?? null} lead={lead} me={me} now={now} onOpen={() => setPocket(false)}><PocketTalk state={state} /></Pocket>
       )}
       {open === 'menu' && <Menu state={state} onClose={() => setOpen(null)} />}
-      {open === 'catch' && <CatchSheet state={state} onClose={() => setOpen(null)} />}
+      {open === 'catch' && <CatchSheet state={state} now={now} onClose={() => setOpen(null)} />}
       {open === 'caught' && runner && (
         <Sheet title="Been caught?" onClose={() => setOpen(null)} className="tag-sheet">
           <p className="aside">Show this to the hunter who caught you.</p>
@@ -517,6 +526,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           <HoldButton className="slab course" onHeld={() => { net.send({ t: 'caught' }); setOpen(null); }}>Or hold to say you are caught</HoldButton>
         </Sheet>
       )}
+      {!pause && <ClaimSheets state={state} now={now} />}
     </>
   );
 }
@@ -637,54 +647,6 @@ function Power({ icon, name, left, ready, disabled, onClick }: {
       aria-label={ready ? `${name} ready` : `${name}, ${left} left`}>
       <Icon name={icon} /><span>{ready ? 'Ready' : name}</span>{!ready && <i>{left}</i>}
     </button>
-  );
-}
-
-function CatchSheet({ state, onClose }: { state: StateMsg; onClose: () => void }) {
-  const [tag, setTag] = useState('');
-  const [problem, setProblem] = useState('');
-  const mine = state.players.find((p) => p.id === state.you.id)!.catches;
-  const before = useRef(mine);
-  // The server is the judge: close when the catch counts, clear when it does not.
-  useEffect(() => {
-    if (mine > before.current) onClose();
-  }, [mine]);
-  useProblems((msg) => {
-    setTag('');
-    setProblem(msg);
-    play('back');
-  });
-  const press = (d: string) => {
-    if (tag.length >= 4) return;
-    const next = tag + d;
-    setProblem('');
-    setTag(next);
-    if (next.length === 4 && !net.send({ t: 'catch', tag: next })) {
-      setTag('');
-      setProblem('No signal. Try again in a moment.');
-    }
-  };
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (/^\d$/.test(e.key)) press(e.key);
-      else if (e.key === 'Backspace') setTag((t) => t.slice(0, -1));
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  });
-  return (
-    <Sheet title="Caught someone?" onClose={onClose} className="tag-sheet">
-      <p className="aside">Type the 4 digits on their screen. They tap “Caught?” to show them.</p>
-      <output className="tag-entry" aria-label="Digits so far">
-        {[0, 1, 2, 3].map((i) => <i key={i} className={i === tag.length ? 'next' : ''}>{tag[i]}</i>)}
-      </output>
-      {problem && <p className="problem" role="alert">{problem}</p>}
-      <div className="keypad">
-        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0'].map((d) =>
-          d ? <button key={d} type="button" onClick={() => press(d)}>{d}</button> : <span key="gap" />)}
-        <button type="button" aria-label="Delete" onClick={() => setTag(tag.slice(0, -1))}><Icon name="back" /></button>
-      </div>
-    </Sheet>
   );
 }
 
@@ -833,6 +795,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
         </button>
       </div>
       {!game.practice && <RadioTools />}
+      <TagLine state={state} />
       {/* Up to 50 people, so they wait until someone wants them. */}
       <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
         Players <span className="count">{players.length}</span> <Icon name="chevron" turn={listed ? 180 : 0} />

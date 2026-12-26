@@ -1,0 +1,3 @@
+/* No gap to what is above, as in the rest of the stack, and room for all of its words. */
+.lobby .witness-line { flex: none; margin-top: calc(var(--s6) * -1); padding-block: var(--s3); }
+.witness-line small { text-wrap: pretty; }
