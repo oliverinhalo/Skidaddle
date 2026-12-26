@@ -650,9 +650,9 @@ dialog .toasts { top: var(--top); }
   .targets li:first-child .exposed { box-shadow: var(--edge) var(--course); }
   /* The keys beside the digits, so that nobody has to scroll to a number. */
   .sheet:has(.keypad) { width: 640px; }
-  .sheet-body:has(.keypad) { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto 1fr; column-gap: var(--gap); padding-bottom: 0; }
+  .sheet-body:has(.keypad) { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto auto 1fr; gap: var(--s3) var(--gap); padding-bottom: 0; }
   .sheet-body:has(.keypad) header { grid-column: 1; }
-  .keypad { grid-area: 1 / 2 / 5; margin: calc(var(--s1) * -1) calc(var(--gap) * -1) 0 0; border-left: 1px solid var(--line); }
+  .keypad { grid-area: 1 / 2 / 6; margin: calc(var(--s1) * -1) calc(var(--gap) * -1) 0 0; border-left: 1px solid var(--line); }
 }
 @media (max-width: 359px) {
   :root { --gap: 16px; --s5: 20px; --s6: 32px; }

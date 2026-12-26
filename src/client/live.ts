@@ -76,6 +76,10 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
     if (pause.help.length) return say('Everyone can see you', 'The game has stopped and your friends know where you are', true);
     return say('Paused', you.host ? 'The game is waiting for you' : 'Stay where you are');
   }
+  const asked = game.claims.find((c) => c.id === you.id && !c.judge);
+  if (asked) return say('Were you caught?', `${players.find((p) => p.id === asked.by)?.name ?? 'A hunter'} says so. Open the game to answer`, true);
+  if (game.claims.some((c) => c.judge === you.id)) return say('You decide', 'Someone says they were not caught. Open the game', true);
+  if (you.grab) return say('Get away!', `${players.find((p) => p.id === you.grab!.by)?.name ?? 'A hunter'} is right next to you`, true);
   if (you.outsideSince !== null && game.live) {
     const back = me && wayBack(game.live, me, at);
     const go = me && back?.to ? `Go ${compass(bearing(me, back.to))}` : null;

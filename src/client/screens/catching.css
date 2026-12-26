@@ -1,0 +1,30 @@
+/* A long name in the title leaves room for the way out. */
+.tag-sheet h2 { min-width: 0; font-size: min(var(--t-figure), 12vw); overflow-wrap: anywhere; }
+
+/* Who was caught: one name to a line, as wide as the sheet, big enough for someone out of breath. */
+.claim-names { margin: 0 calc(var(--gap) * -1); border-top: 1px solid var(--line); }
+.claim-names li { border-bottom: 1px solid var(--line); }
+.claim-names li:last-child { border-bottom: 0; }
+.claim-names button { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); width: 100%; min-height: 60px; padding: var(--s4) var(--gap); text-align: left; }
+.claim-names button:active { background: var(--act); color: var(--on-act); }
+.claim-names b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-head); font-weight: 800; font-stretch: 82%; line-height: 1.15; }
+.claim-names small { flex: none; color: var(--soft); }
+.claim-names button:active small { color: inherit; }
+
+.claim { display: grid; gap: var(--s3); }
+.claim-lead { font-size: var(--t-title); font-weight: 860; font-stretch: 78%; line-height: 1; text-wrap: balance; }
+.claim-time { display: grid; gap: var(--s2); padding-block: var(--s2) var(--s3); }
+.claim-time > i { display: block; height: 6px; background: var(--course); transform-origin: left; transition: transform 0.5s linear; }
+.claim-time > span { font-size: var(--t-small); font-weight: 600; }
+.claim-facts { border-top: 1px solid var(--line); }
+.claim-facts li { padding: var(--s3) 0; border-bottom: 1px solid var(--line); font-size: var(--t-lead); font-weight: 540; line-height: 1.25; text-wrap: pretty; }
+.claim-facts b { font-weight: 780; }
+/* The answers reach from edge to edge, and stay in reach when large text fills the screen above them. */
+.claim-sheet .sheet-body { padding-bottom: 0; }
+.claim-answers { position: sticky; bottom: 0; z-index: 1; display: grid; margin: 0 calc(var(--gap) * -1); }
+.claim-answers.two { grid-template-columns: 1fr 1fr; }
+.sheet .claim-answers .slab { justify-content: flex-start; width: 100%; min-height: 64px; margin: 0; padding-bottom: 0; }
+.sheet .claim-answers .ink, .sheet .claim-answers.two .slab { min-height: calc(64px + var(--bottom)); padding-bottom: var(--bottom); }
+
+.alarm.grab { position: relative; padding-bottom: calc(var(--s3) + 5px); }
+.alarm.grab > i { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--on-course); transform-origin: left; transition: transform 0.5s linear; }
