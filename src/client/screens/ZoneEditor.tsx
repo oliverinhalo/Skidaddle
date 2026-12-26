@@ -1,7 +1,8 @@
 import { type FormEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LatLng } from '../../shared/geo';
 import type { Place } from '../../shared/protocol';
-import { type Zone, ZONE_LIMITS, checkZone, finalRadius, zoneCenter } from '../../shared/zone';
+import { OFF_LIMITS, type Zone, ZONE_LIMITS, baseRing, checkZone, finalRadius, lastMiddle, overlaps, zoneCenter } from '../../shared/zone';
+import { areasOf, finish, moveCorner, remove, takeShape, tapArea, undo } from '../areas';
 import { useBack } from '../back';
 import { play } from '../fx';
 import { locator, useMe } from '../location';
@@ -20,7 +21,7 @@ const MAX = Math.log(5000);
 /** A circle in the same place and of the same size. */
 const roundOff = (z: Zone) => (z.type === 'circle' ? { center: z.center, radius: z.radius } : { center: zoneCenter(z), radius: zoneWidth(z) / 2 });
 
-/** Tap to place a circle, or tap out the corners of any shape. */
+/** Tap to place a circle, or tap out the corners of any shape, and then of any part of it that is off limits. */
 export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
   map: MapEngine; zone: Zone | null; near: LatLng | null; finalPct: number | null; onSave: (z: Zone) => void; onCancel: () => void;
 }) {
@@ -30,16 +31,30 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
   const [mode, setMode] = useState<Zone['type']>(zone?.type ?? 'circle');
   const [circle, setCircle] = useState(() => (zone ? roundOff(zone) : { center: near ?? map.center, radius: 300 }));
   const [points, setPoints] = useState<LatLng[]>(zone?.type === 'polygon' ? zone.points : []);
+  const [areas, setAreas] = useState(() => areasOf(zone?.off));
+  const [marking, setMarking] = useState(false);
+  const show = (tab: Zone['type'] | 'off') => {
+    setAreas(finish);
+    setMarking(tab === 'off');
+    if (tab !== 'off') setMode(tab);
+  };
+  useBack(() => show(mode), marking);
   // What the place is called, for when this zone is offered again.
   const [place, setPlace] = useState<Named | null>(() => zone && nameFor(zone));
 
-  const draft: Zone = mode === 'circle' ? { type: 'circle', ...circle } : { type: 'polygon', points };
-  const checked = checkZone(draft);
+  const drawn = mode === 'circle' || points.length >= 3;
+  const base: Zone = mode === 'circle' ? { type: 'circle', ...circle } : { type: 'polygon', points };
+  const draft: Zone = { ...base, off: areas.list };
+  // Areas that the zone has been moved away from do no harm, and count again if it comes back.
+  const inside = drawn ? areas.list.filter((a, i) => i === areas.active || overlaps(base, a)) : [];
+  const area = areas.active === null ? null : areas.list[areas.active];
+  const begun = !!area && area.length < 3;
+  const checked = checkZone({ ...base, off: inside });
   const problem = typeof checked === 'string' ? checked : null;
 
   // Before the first fit, so it has something to fit to.
   useLayoutEffect(() => {
-    if (mode === 'circle' || points.length >= 3) map.setZone(draft);
+    if (drawn) map.setZone(draft);
   }, []);
   useClearance(map, panel, 66, () => map.fitZone());
   // The button that opened this has gone, so the keyboard and screen reader start again at the top.
@@ -47,41 +62,54 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
   useEffect(() => title.current?.focus(), []);
 
   useEffect(() => {
-    const drawn = mode === 'circle' || points.length >= 3;
     map.setZone(drawn ? draft : null);
-    map.setGhost(drawn && !problem && finalPct ? { c: zoneCenter(draft), r: finalRadius(draft, finalPct) } : null);
-    if (mode === 'circle') {
+    if (typeof checked !== 'string' && finalPct) {
+      const r = finalRadius(checked, finalPct);
+      map.setGhost({ c: lastMiddle(checked, r), r });
+    } else map.setGhost(null);
+    if (marking) {
+      map.setCorners(area ?? [], (i, p) => setAreas((all) => moveCorner(all, i, p)), 'area');
+    } else if (mode === 'circle') {
       map.setCorners([circle.center], (_, center) => setCircle((c) => ({ ...c, center })), 'centre');
     } else {
       map.setCorners(points, (i, p) => setPoints((all) => all.map((q, j) => (j === i ? p : q))));
     }
-  }, [map, mode, circle, points, finalPct]);
+  }, [map, mode, circle, points, areas, marking, finalPct]);
 
   useEffect(() => {
     map.onTap = (p) => {
       play('tap');
-      if (mode === 'circle') setCircle((c) => ({ ...c, center: p }));
+      if (marking) drawn && setAreas((all) => tapArea(all, p));
+      else if (mode === 'circle') setCircle((c) => ({ ...c, center: p }));
       else setPoints((all) => (all.length < ZONE_LIMITS.maxPoints ? [...all, p] : all));
     };
     return () => {
       map.onTap = null;
     };
-  }, [map, mode]);
+  }, [map, mode, marking, drawn]);
 
   // Jump to the player once, if they ask for it before the GPS has settled.
   const [seeking, setSeeking] = useState(false);
   useEffect(() => {
     if (!seeking || !me) return;
     setSeeking(false);
-    if (mode === 'circle') setCircle((c) => ({ ...c, center: me }));
+    if (mode === 'circle' && !marking) setCircle((c) => ({ ...c, center: me }));
     map.goTo(me, 15.5);
   }, [seeking, me]);
 
   // Only until there is a shape, which it would replace.
-  const spot = mode === 'circle' ? circle.center : points.length < 3 ? points.at(-1) ?? null : null;
-  const [area, takeArea] = useTapped(map, spot, (shape) => typeof checkZone({ type: 'polygon', points: shape }) !== 'string');
+  const spot = marking ? (begun ? area.at(-1)! : null) : mode === 'circle' ? circle.center : points.length < 3 ? points.at(-1) ?? null : null;
+  const [offer, take] = useTapped(map, spot, (shape) => typeof checkZone(marking ? { ...base, off: [...inside.filter((a) => a !== area), shape] } : { type: 'polygon', points: shape }) !== 'string',
+    marking && drawn ? baseRing(base) : undefined);
 
-  const size = mode === 'polygon' && points.length < 3 ? 0 : zoneWidth(draft);
+  const size = drawn ? zoneWidth(base) : 0;
+  const tip = !marking
+    ? mode === 'circle' ? 'Tap the map to move the circle' : !points.length ? 'Tap a park, or add corners' : points.length < 3 ? 'Tap the map to add corners' : 'Drag corners, or tap to add'
+    : !drawn ? 'Draw the zone first'
+    : begun ? 'Tap the map to add corners'
+    : area ? (area.length < OFF_LIMITS.maxPoints ? 'Drag corners, or tap to add' : 'Drag corners to move them')
+    : !areas.list.length ? 'Tap a pond or a building, or add corners'
+    : areas.list.length < OFF_LIMITS.most ? 'Tap one to change it, or mark another' : 'Tap one to change it';
 
   return (
     <>
@@ -90,6 +118,7 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
         // A town is not a zone. Go there, but start from a size people can run around.
         const reach = p.radius && p.radius < 2500 ? p.radius : 0;
         const radius = reach ? Math.max(100, Math.round(reach / 25) * 25) : 300;
+        if (marking) return map.goTo(p, 16);
         setPlace({ name: p.name, lat: p.lat, lng: p.lng, reach });
         if (mode === 'circle') {
           setCircle({ center: { lat: p.lat, lng: p.lng }, radius });
@@ -98,28 +127,37 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
         } else map.goTo(p, 15.5);
       }} onReuse={({ zone: again, name }) => {
         setPlace(name ? { name, ...zoneCenter(again), reach: 0 } : null);
-        setMode(again.type);
+        show(again.type);
+        setAreas(areasOf(again.off));
         setCircle(roundOff(again));
         setPoints(again.type === 'polygon' ? again.points : []);
         map.setZone(again);
         map.fitZone();
       }} />
       <div ref={panel} className="panel editor">
-        <Segmented label="Zone shape" value={mode} onChange={setMode}
-          options={[{ value: 'circle', label: 'Circle' }, { value: 'polygon', label: 'Tap out a shape' }]} />
+        <Segmented label="What to draw" value={marking ? 'off' : mode} onChange={show}
+          options={[{ value: 'circle', label: 'Circle' }, { value: 'polygon', label: 'Shape' }, { value: 'off', label: 'Off limits' }]} />
         <div className="editor-tip">
-          {area ? (
-            <ShapeOffer name={area.name} onClick={() => takeArea((shape) => {
+          {offer ? (
+            <ShapeOffer name={offer.name} onClick={() => take((shape) => {
+              if (marking) return setAreas((all) => takeShape(all, shape));
               setMode('polygon');
               setPoints(shape);
-              map.setZone({ type: 'polygon', points: shape });
+              map.setZone({ ...draft, type: 'polygon', points: shape });
               map.fitZone();
             })} />
-          ) : <span>{mode === 'circle' ? 'Tap the map to move the circle' : !points.length ? 'Tap a park, or add corners' : points.length < 3 ? 'Tap the map to add corners' : 'Drag corners, or tap to add'}</span>}
-          {mode === 'circle' ? <b aria-hidden="true">{wide(size)}</b>
+          ) : <span>{tip}</span>}
+          {marking ? <output>{begun ? `${area.length} of 3 corners` : !area && drawn && `${areas.list.length} of ${OFF_LIMITS.most}`}</output>
+            : mode === 'circle' ? <b aria-hidden="true">{wide(size)}</b>
             : <output>{points.length < 3 ? `${points.length} of 3 corners` : !problem && `${wide(size)} wide`}</output>}
         </div>
-        {mode === 'circle' ? (
+        {marking ? (
+            <div className="shape-tools">
+              <button type="button" className="button" disabled={!areas.past.length} onClick={() => setAreas(undo)}><Icon name="undo" /> Undo</button>
+              <button type="button" className="button" disabled={!area} onClick={() => setAreas(remove)}><Icon name="trash" /> Remove</button>
+              <button type="button" className="button" disabled={!area || begun} onClick={() => setAreas(finish)}><Icon name="check" /> Done</button>
+            </div>
+          ) : mode === 'circle' ? (
             <label className="slider">
               <span className="unseen">Size</span>
               <input type="range" min={0} max={1000} aria-valuetext={`${wide(size)} wide`}
@@ -140,7 +178,7 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
             setSeeking(true);
             if (gps !== 'ok') void locator.start();
           }} />
-        {problem && points.length >= 3 && mode === 'polygon' && <p className="problem" role="alert">{problem}</p>}
+        {problem && drawn && !begun && <p className="problem" role="alert">{problem}</p>}
         <div className="editor-actions">
           <button type="button" className="button" onClick={onCancel}>Cancel</button>
           <button type="button" className="button primary" disabled={!!problem} onClick={() => {

@@ -355,21 +355,29 @@ export function insideZone(z: ZoneState, p: LatLng, now: number): boolean {
   return distance(p, k.c) <= k.r && inPlay(z.base, p);
 }
 
-/** Metres to the nearest live edge, positive for someone in play and negative for someone who is not, and whether it is that of an area. */
-export function edgeAt(z: ZoneState, p: LatLng, now: number): { metres: number; off: boolean } {
+/** Metres to the live edge of the zone itself: positive inside, negative outside. */
+export function zoneEdge(z: ZoneState, p: LatLng, now: number): number {
   const k = circleAt(z, now);
   const toCircle = k.r - distance(p, k.c);
-  const toEdge = z.base.type === 'circle' ? toCircle : Math.min(toCircle, depth(z.base.points, p));
+  return z.base.type === 'circle' ? toCircle : Math.min(toCircle, depth(z.base.points, p));
+}
+
+/** Metres to the nearest edge of any kind, positive for someone in play and negative for someone who is not, and whether it is that of an area. */
+export function edgeAt(z: ZoneState, p: LatLng, now: number): { metres: number; off: boolean } {
+  const toEdge = zoneEdge(z, p, now);
   const toOff = offDistance(z.base, p);
   return toOff < toEdge ? { metres: toOff, off: true } : { metres: toEdge, off: false };
 }
 export const edgeDistance = (z: ZoneState, p: LatLng, now: number) => edgeAt(z, p, now).metres;
 
-/** For someone who is not in play: whether they are somewhere off limits, and the spot to head for. */
-export function wayBack(z: ZoneState, p: LatLng, now: number): { off: boolean; to: LatLng } {
-  const { off } = edgeAt(z, p, now);
+/** Far enough out of an area for the game to notice. */
+const OUT = 3;
+/** For someone the game says is not in play: whether it is somewhere off limits, and the spot to head for, unless they are out already. */
+export function wayBack(z: ZoneState, p: LatLng, now: number): { off: boolean; to: LatLng | null } {
+  const { metres, off } = edgeAt(z, p, now);
   const k = circleAt(z, now);
-  return { off, to: (off && stepOut(z.base, p, 3, (at) => distance(at, k.c) <= k.r)) || k.c };
+  if (!off) return { off, to: k.c };
+  return { off, to: metres >= OUT ? null : stepOut(z.base, p, OUT, (at) => distance(at, k.c) <= k.r) ?? k.c };
 }
 
 /** Outline of `base ∩ circle`, for drawing. */

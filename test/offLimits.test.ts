@@ -112,22 +112,26 @@ describe('the edge of an area', () => {
   });
 
   it('is left at the nearest way out that is still in play', () => {
-    const out = wayBack(still(circle(300, pond)), spot(30, 5), 0);
+    const z = still(circle(300, pond));
+    const out = wayBack(z, spot(30, 5), 0);
     expect(out.off).toBe(true);
-    expect(toXY(out.to, O).x).toBeGreaterThan(40);
-    expect(toXY(out.to, O).x).toBeLessThan(45);
-    expect(toXY(out.to, O).y).toBeCloseTo(5, 0);
+    const { x, y } = toXY(out.to!, O);
+    expect(x).toBeGreaterThan(40);
+    expect(x).toBeLessThan(45);
+    expect(y).toBeCloseTo(5, 0);
+    // Nowhere to send someone who is out already, and only waiting for the game to notice.
+    expect(wayBack(z, spot(44, 5), 0)).toEqual({ off: true, to: null });
     // The near side leads out of the zone, and another area lies against the top.
     const wall = still(circle(300, box(200, -40, 310, 40), box(150, 30, 310, 90)));
     const { off, to } = wayBack(wall, spot(280, 25), 0);
     expect(off).toBe(true);
-    expect(toXY(to, O).y).toBeLessThan(-40);
-    expect(insideZone(wall, to, 0)).toBe(true);
+    expect(toXY(to!, O).y).toBeLessThan(-40);
+    expect(insideZone(wall, to!, 0)).toBe(true);
     // Nor is it any good to come out where the zone has closed already.
     const small = { ...still(circle(300, box(60, -40, 140, 40))), from: { c: O, r: 100 }, to: { c: O, r: 100 } };
     const back = wayBack(small, spot(95, 30), 0);
     expect(back.off).toBe(true);
-    expect(insideZone(small, back.to, 0)).toBe(true);
+    expect(insideZone(small, back.to!, 0)).toBe(true);
   });
 
   it('is not why, for someone who has left the zone itself', () => {

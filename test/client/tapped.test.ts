@@ -1,6 +1,6 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
-import { PLACES, tapped } from '../../src/client/map/tapped';
+import { OFF_LIMITS_HERE, PLACES, tapped } from '../../src/client/map/tapped';
 import { type LatLng, type XY, fromXY, ringArea, toXY } from '../../src/shared/geo';
 import { checkZone } from '../../src/shared/zone';
 
@@ -65,5 +65,43 @@ describe('what somebody means by a tap on the map', () => {
   it('says when it goes on past the edge of what is loaded', () => {
     expect(tap([area('landcover', 'park', 1, box(-6000, -400, 400, 400))])).toEqual(['park', 0]);
     expect(tap([area('landcover', 'park', 1, box(-6000, -400, 400, 400))], 0, 0, 7000)?.[1]).toBeGreaterThan(2000);
+  });
+});
+
+describe('what somebody means to mark off limits by a tap on the map', () => {
+  const zone = box(-300, -300, 300, 300).slice(1).map(([lng, lat]) => ({ lat, lng }));
+  const mark = (areas: Area[], x = 0, y = 0, view?: number) => {
+    const found = tapped(map(areas, view), at(x, y), OFF_LIMITS_HERE, 12, (p) => ringArea(p.map((q) => toXY(q, MID))) > 50, { smallest: true, around: zone });
+    return found && { name: found.name, points: found.points.map((p) => toXY(p, MID)) };
+  };
+  const wide = (points: XY[]) => Math.round(Math.sqrt(ringArea(points)) / 10) * 10;
+
+  it('is the lake, and never the park it is in', () => {
+    const it = mark([homes, park, lake, wood])!;
+    expect(it.name).toBe('water');
+    expect(wide(it.points)).toBe(100);
+    expect(mark([homes, park], 200, 200)).toBeNull();
+  });
+
+  it('is the building, and not the school or the wood around it', () => {
+    const it = mark([area('landuse', 'school', 6, box(-150, -150, 150, 150)), wood, area('building', '', 8, box(-15, -15, 15, 15))])!;
+    expect(it.name).toBe('building');
+    expect(wide(it.points)).toBe(30);
+    // Too small to mark, so whatever is next.
+    expect(mark([wood, area('building', '', 8, box(-2, -2, 2, 2))])!.name).toBe('wood');
+  });
+
+  it('is only as much of a river as is near the zone, however long it is', () => {
+    const river = area('water', 'river', 10, box(-9000, 200, 9000, 280));
+    const it = mark([river], 0, 240)!;
+    expect(it.points.length).toBeLessThanOrEqual(12);
+    const xs = it.points.map((p) => p.x);
+    expect(Math.min(...xs)).toBeLessThan(-300);
+    expect(Math.min(...xs)).toBeGreaterThan(-400);
+    expect(Math.max(...xs)).toBeLessThan(400);
+    // Part of the zone is off the screen, so the rest has to be loaded first.
+    expect(tapped(map([area('water', 'river', 10, box(-9000, 200, 9000, 280))], 60), at(0, 240), OFF_LIMITS_HERE, 12, () => true, {
+      smallest: true, around: box(-3000, -3000, 3000, 3000).slice(1).map(([lng, lat]) => ({ lat, lng })),
+    })).toEqual({ name: 'water', points: [] });
   });
 });

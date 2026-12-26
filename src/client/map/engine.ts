@@ -83,6 +83,19 @@ const spoken = ({ id, kind, side, label = 'Someone', note, why, number }: Pip) =
 const polygon = (rings: number[][][]): GeoJSON.Feature => ({
   type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: rings },
 });
+/** Slanted lines, as on orienteering maps over ground that nobody may enter. The tile repeats without a seam. */
+function hatching(colour: string) {
+  const size = 28, half = 1.7;
+  const data = new Uint8ClampedArray(size * size * 4);
+  const rgb = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16));
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const off = Math.abs(((x + y + 1) % size) - size / 2) / Math.SQRT2;
+      data.set([...rgb, 255 * Math.max(0, Math.min(1, half + 0.5 - off))], (y * size + x) * 4);
+    }
+  }
+  return { width: size, height: size, data };
+}
 const WORLD = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
 
 /**
@@ -210,8 +223,12 @@ export class MapEngine {
 
   private dress() {
     const { map, theme } = this;
-    for (const id of ['outside', 'edge', 'next', 'final', 'trails']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.02 });
+    for (const id of ['off', 'outside', 'edge', 'next', 'final', 'trails']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.02 });
     const under = map.getLayer('street-name') ? 'street-name' : undefined;
+    // Off limits is under the paper, so that whatever of it is outside the zone fades with the rest.
+    map.addImage('hatching', hatching(COURSE[theme]), { pixelRatio: 2 });
+    map.addLayer({ id: 'off', type: 'fill', source: 'off', paint: { 'fill-pattern': 'hatching' } }, under);
+    map.addLayer({ id: 'off-edge', type: 'line', source: 'off', layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 2.5 } }, under);
     // Out of bounds is simply off the map: it fades back to blank paper.
     map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': PAPER[theme], 'fill-opacity': theme === 'day' ? 0.8 : 0.78 } }, under);
     map.addLayer({ id: 'edge-case', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': PAPER[theme], 'line-width': 9 } });
@@ -227,6 +244,7 @@ export class MapEngine {
     this.wake();
     this.drawTrails();
     this.drawGhost();
+    this.drawOff();
   }
 
   // ---- zone --------------------------------------------------------------------
@@ -237,6 +255,17 @@ export class MapEngine {
     this.live = live;
     this.clock = clock;
     this.wake();
+    // Every message from the game brings the same ones again.
+    if (JSON.stringify(base?.off ?? []) !== this.offDrawn) this.drawOff();
+  }
+
+  private offDrawn = '[]';
+  /** Areas where nobody may go. */
+  private drawOff() {
+    if (!this.ready) return;
+    const off = this.base?.off ?? [];
+    this.offDrawn = JSON.stringify(off);
+    this.source('off').setData({ type: 'FeatureCollection', features: off.filter((a) => a.length > 1).map((a) => polygon([ring(a)])) });
   }
 
   /** Before a game: how small the zone will be at the end. Where it ends up is a secret, so it sits in the middle. */
@@ -545,7 +574,7 @@ export class MapEngine {
   // ---- drawing a zone by hand ----------------------------------------------------------
 
   /** Draggable handles for the zone editor. */
-  setCorners(points: LatLng[], onMove: (index: number, p: LatLng) => void, kind: 'corner' | 'centre' = 'corner') {
+  setCorners(points: LatLng[], onMove: (index: number, p: LatLng) => void, kind: 'corner' | 'centre' | 'area' = 'corner') {
     if (this.corners.length !== points.length || this.corners.some((m) => m.getElement().dataset.kind !== kind)) {
       this.corners.forEach((m) => m.remove());
       this.corners = points.map((p, i) => {
@@ -553,7 +582,7 @@ export class MapEngine {
         el.className = `handle handle-${kind}${points.length > 8 ? ' handle-many' : ''}`;
         el.dataset.kind = kind;
         el.setAttribute('role', 'img');
-        el.setAttribute('aria-label', kind === 'corner' ? `Corner ${i + 1} of the zone` : 'Middle of the zone');
+        el.setAttribute('aria-label', kind === 'centre' ? 'Middle of the zone' : `Corner ${i + 1} of the ${kind === 'area' ? 'area' : 'zone'}`);
         return new Marker({ element: el, draggable: true }).setLngLat([p.lng, p.lat]).addTo(this.map);
       });
       this.corners.forEach((m, i) => {

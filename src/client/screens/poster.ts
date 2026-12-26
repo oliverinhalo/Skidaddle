@@ -61,6 +61,26 @@ export async function drawPoster({ game, players }: StateMsg, replay: Replay): P
     points.forEach((p, i) => (i ? g.lineTo(...at(p)) : g.moveTo(...at(p))));
     if (closed) g.closePath();
   };
+  /** Slanted lines over every area that is off limits, as on the map, and only where it is inside the zone. */
+  const hatchOff = () => {
+    g.strokeStyle = C.course;
+    g.lineWidth = 4;
+    for (const area of base.off ?? []) {
+      g.save();
+      g.clip();
+      trace(area, true);
+      g.stroke();
+      g.clip();
+      g.beginPath();
+      for (let x = -H; x < W; x += 24) {
+        g.moveTo(x, H);
+        g.lineTo(x + H, 0);
+      }
+      g.stroke();
+      g.restore();
+      trace(baseRing(base), true);
+    }
+  };
   g.lineJoin = g.lineCap = 'round';
   g.save();
   g.beginPath();
@@ -69,7 +89,8 @@ export async function drawPoster({ game, players }: StateMsg, replay: Replay): P
   trace(baseRing(base), true);
   g.fillStyle = C.ground;
   g.fill();
-  g.strokeStyle = C.course;
+  hatchOff();
+  trace(baseRing(base), true);
   g.lineWidth = 9;
   g.stroke();
   g.lineWidth = 3;

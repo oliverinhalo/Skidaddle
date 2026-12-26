@@ -1,6 +1,6 @@
 import { type LatLng, bearing, distance } from '../shared/geo';
 import type { PublicPlayer, StateMsg } from '../shared/protocol';
-import { circleAt, edgeDistance } from '../shared/zone';
+import { edgeDistance, wayBack } from '../shared/zone';
 import { clock } from './ui/format';
 
 /** Someone or something the compass can point at. */
@@ -47,7 +47,8 @@ export function sightsFrom({ game, you, players, marks }: StateMsg, seen: Spotte
 
   const list: Sight[] = [];
   if (you.outsideSince !== null && game.live) {
-    list.push({ id: 'zone', kind: 'zone', name: 'Back to the zone', way: to(circleAt(game.live, now).c).way, metres: Math.max(0, -edgeDistance(game.live, me, now)) });
+    const back = wayBack(game.live, me, now);
+    if (back.to) list.push({ id: 'zone', kind: 'zone', name: back.off ? 'Way out' : 'Back to the zone', way: to(back.to).way, metres: Math.max(0, -edgeDistance(game.live, me, now)) });
   }
   const { lead } = you;
   if (runner) list.push(...foes.filter((s) => s.metres < CLOSE), ...[...controls, ...stuck].sort(near), ...foes.filter((s) => s.metres >= CLOSE));
