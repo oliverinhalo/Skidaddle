@@ -156,7 +156,7 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
             <div className="shape-tools">
               <button type="button" className="button" disabled={!areas.past.length} onClick={() => setAreas(undo)}><Icon name="undo" /> Undo</button>
               {area && <button type="button" className="button" onClick={() => setAreas(remove)}><Icon name="trash" /> Remove</button>}
-              {area && !begun && <button type="button" className="button" onClick={() => setAreas(finish)}><Icon name="check" /> Done</button>}
+              {area && !begun && !problem && <button type="button" className="button" onClick={() => setAreas(finish)}><Icon name="check" /> Done</button>}
             </div>
           ) : mode === 'circle' ? (
             <label className="slider">
