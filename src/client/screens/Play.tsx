@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { type Lead, type Ping, type PublicPlayer, type Role, type StateMsg } from '../../shared/protocol';
 import { objectivesFor } from '../../shared/settings';
-import { edgeAt, offDistance, wayBack, zoneEdge } from '../../shared/zone';
+import { edgeAt, lastCircle, offDistance, wayBack, zoneEdge } from '../../shared/zone';
 import { useBack } from '../back';
 import { Facing, leadCall, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
 import { compass, useCompass } from '../compass';
@@ -97,6 +97,13 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   useLayoutEffect(() => {
     map.setZone(game.zone, game.live, pause ? () => pause.at : undefined);
   }, [map, state]);
+  // Where it ends, if the host chose that. By the last stage the dashed ring is there already.
+  const { finalPct } = game.settings;
+  const goal = game.zone?.end && game.live && game.live.stage < game.live.stages ? JSON.stringify(game.zone) : null;
+  useEffect(() => {
+    map.setGhost(goal ? lastCircle(JSON.parse(goal), finalPct) : null, 'Ends here');
+    return () => map.setGhost(null);
+  }, [map, goal, finalPct]);
   /** No room for a column of map buttons, so there are fewer of them, in a row. */
   const [tight, setTight] = useState(false);
   // Messages sit below the scoreboard and the map tools above the panel, however tall those are just now.
