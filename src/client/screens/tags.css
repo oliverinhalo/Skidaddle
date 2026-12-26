@@ -15,6 +15,9 @@
 .tag-line { display: flex; align-items: center; gap: var(--s2); min-height: 60px; margin: 0 calc(var(--gap) * -1); padding: 0 var(--gap); border-block: 1px solid var(--line); font-weight: 620; text-align: left; }
 .tag-line .icon { margin-left: auto; }
 
+/* In the menu, right above a row that starts with a line. */
+.tag-worn { padding-bottom: var(--s4); }
+
 /* Two slabs on top of each other, as the floor of the sheet. */
 .sheet .tag-ways .slab:not(:last-child) { margin-bottom: 0; min-height: 64px; padding-bottom: 0; }
 .tag-link { display: grid; gap: var(--s4); }

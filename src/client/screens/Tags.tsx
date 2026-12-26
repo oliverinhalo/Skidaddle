@@ -36,7 +36,7 @@ export function TagLine({ state }: { state: StateMsg }) {
   const wears = !!players.find((p) => p.id === you.id)?.wears;
   if (game.practice) return null;
   if (game.phase === 'hiding' || game.phase === 'active') {
-    return wears ? <p className="aside">You wear an NFC tag. {you.role === 'runner' ? 'A hunter who touches it with a phone has caught you.' : 'It only counts for runners.'}</p> : null;
+    return wears ? <p className="aside tag-worn">You wear an NFC tag. {you.role === 'runner' ? 'A hunter who touches it with a phone has caught you.' : 'It only counts for runners.'}</p> : null;
   }
   return <>
     <button type="button" className="tag-line" onClick={() => setOpen(true)}>
