@@ -184,8 +184,11 @@ export interface StateMsg {
 export type LivePositions = Record<string, [number, number, number]>;
 
 export type GameEvent =
-  | { kind: 'joined' | 'left' | 'late' | 'host' | 'ghosted' | 'exposed'; id: string }
-  | { kind: 'started' | 'released' | 'pinged' | 'closing' | 'outside' | 'back' }
+  | { kind: 'joined' | 'left' | 'late' | 'host' | 'ghosted'; id: string }
+  | { kind: 'started' | 'released' | 'pinged' | 'closing' | 'back' }
+  /** `off` is whether they are somewhere that is off limits, and not outside the zone itself. */
+  | { kind: 'outside'; off?: true }
+  | { kind: 'exposed'; id: string; off?: true }
   | { kind: 'zone'; stage: number }
   | { kind: 'paused'; id: string; help: boolean }
   | { kind: 'resumed' }
