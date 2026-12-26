@@ -1,10 +1,11 @@
 // Plays whole games in real browsers against the built site. Run `npm run build` first, then `npm run e2e`.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { runnerImport } from 'vite';
 
 const PORT = Number(process.env.PORT ?? 8792);
 const SITE = `http://localhost:${PORT}`;
@@ -906,6 +907,14 @@ async function updates() {
 async function signal() {
   const ada = await phone('signal-ada', { at: metres(0, 0) });
   await ada.goto(SITE);
+  // A new version throws away the files of the one before it, but not the map.
+  assert.ok(await ada.evaluate(async () => {
+    localStorage.setItem('skiddadle.mapAt', Date.now());
+    for (const name of ['map', 'an older version']) await (await caches.open(name)).put('/x', new Response('x'));
+    await navigator.serviceWorker.ready;
+    while (await caches.has('an older version')) await new Promise((done) => setTimeout(done, 100));
+    return caches.has('map');
+  }), 'an update threw the map away');
   await ada.press('Start a game');
   await ada.getByLabel('Your name').fill('Ada');
   await ada.press('Make the game');
@@ -914,43 +923,68 @@ async function signal() {
   await ada.getByText(/^Zone set/).waitFor();
 
   const bob = await phone('signal-bob', { at: metres(60, 60) });
+  // The map keeps its picture, so that it can be read, and says when it was drawn. A screenshot will not do:
+  // on some computers the map is missing from it.
+  await bob.addInitScript(() => {
+    const open = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, how) {
+      return open.call(this, kind, /webgl/.test(kind) ? { ...how, preserveDrawingBuffer: true } : how);
+    };
+    const draw = WebGL2RenderingContext.prototype.drawElements;
+    WebGL2RenderingContext.prototype.drawElements = function (...how) {
+      window.drawnAt = performance.now();
+      return draw.apply(this, how);
+    };
+  });
   await bob.goto(ada.url());
   await bob.getByLabel('Your name').fill('Bob');
   await bob.press('Join game');
   await bob.locator('.waiting-line').waitFor();
-  // Until it has them all: nothing more has come for a while.
-  const count = () => bob.evaluate(async () => (await (await caches.open('map')).keys()).length);
-  for (let had = 0, now = await count(); !now || now > had; now = await count()) {
-    had = now;
-    await bob.waitForTimeout(3000);
+
+  // Every tile that the zone needs, as the app itself works it out.
+  const { module: { tilesFor } } = await runnerImport('./src/client/map/tiles.ts');
+  const zone = await bob.evaluate(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    return JSON.parse(localStorage.getItem('skiddadle.last')).state.game.zone;
+  });
+  const missing = async () => {
+    const kept = await bob.evaluate(async () => (await (await caches.open('map')).keys()).map((r) => r.url));
+    return [...tilesFor(zone).map((t) => `/${t}.pbf`), '/planet', '/0-255.pbf'].filter((end) => !kept.some((url) => url.endsWith(end)));
+  };
+  for (const from = Date.now(); (await missing()).length; await bob.waitForTimeout(500)) {
+    assert.ok(Date.now() - from < 60_000, `never kept ${await missing()}`);
   }
   await bob.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
-  // A blank map with the zone on it has about 400 colours, and up to 900 with everything else on the screen.
-  const drawn = async (name, most) => {
-    const png = await bob.screenshot({ path: `${SHOTS}/signal-${name}.png` });
-    const colours = await bob.evaluate(async (data) => {
-      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
-      const pen = new OffscreenCanvas(img.width, img.height).getContext('2d');
-      pen.drawImage(img, 0, 0);
-      return new Set(new Uint32Array(pen.getImageData(0, 150, img.width, 250).data.buffer)).size;
-    }, png.toString('base64'));
-    assert.ok(colours > most, `the map is blank without signal: ${name} has ${colours} colours`);
+
+  /** Waits until the map has drawn something new and then rested. A blank one with a zone on it has up to 750 colours, a real one over 2,900. */
+  const drawn = async (name, since) => {
+    await bob.waitForFunction((since) => window.drawnAt > since && performance.now() - window.drawnAt > 1000, since);
+    const [colours, picture] = await bob.evaluate(() => {
+      const map = document.querySelector('.maplibregl-canvas');
+      const copy = Object.assign(document.createElement('canvas'), { width: map.width, height: map.height });
+      const pen = copy.getContext('2d');
+      pen.drawImage(map, 0, 0);
+      return [new Set(new Uint32Array(pen.getImageData(0, 0, map.width, map.height).data.buffer)).size, copy.toDataURL()];
+    });
+    writeFileSync(`${SHOTS}/signal-${name}.png`, Buffer.from(picture.split(',')[1], 'base64'));
+    assert.ok(colours > 2000, `the map is blank without signal: ${name} has ${colours} colours, and these are not kept: ${await missing()}`);
   };
+  const now = () => bob.evaluate(() => performance.now());
 
   await bob.context().setOffline(true);
   for (const [name, x, y] of [['north', 195, 120], ['east', 330, 260], ['south', 195, 400], ['west', 60, 260]]) {
     await bob.mouse.move(x, y);
+    let since = await now();
     for (let i = 0; i < 4; i++) await bob.mouse.wheel(0, -300);
-    await bob.waitForTimeout(2500);
-    await drawn(name, 700);
+    await drawn(name, since);
+    since = await now();
     for (let i = 0; i < 4; i++) await bob.mouse.wheel(0, 300);
-    await bob.waitForTimeout(500);
+    await drawn('all', since);
   }
   await bob.reload();
   await bob.locator('.waiting-line').waitFor();
   await bob.getByText('Reconnecting').waitFor();
-  await bob.waitForTimeout(3000);
-  await drawn('lobby', 2000);
+  await drawn('lobby', 0);
   await bob.context().setOffline(false);
   await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
 
@@ -960,8 +994,7 @@ async function signal() {
   await bob.context().setOffline(true);
   await bob.reload();
   await bob.locator('.side-chip').waitFor();
-  await bob.waitForTimeout(3000);
-  await drawn('game', 2000);
+  await drawn('game', 0);
   await bob.context().setOffline(false);
   await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
 }

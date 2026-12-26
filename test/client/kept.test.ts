@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { tilesFor } from '../../src/client/map/tiles';
 import type { Zone } from '../../src/shared/zone';
 
 let store: Record<string, unknown> = {};
@@ -57,8 +59,7 @@ const want = (kept: Kept, url: string) => {
 const tile = (name: string) => `${FROM}planet/${week}/${name}.pbf`;
 
 describe('which tiles cover a zone', () => {
-  it('takes a handful, from the zoom that shows all of it to the closest there is', async () => {
-    const { tilesFor } = await load();
+  it('takes a handful, from the zoom that shows all of it to the closest there is', () => {
     const tiles = tilesFor(park);
     expect(levels(tiles)).toEqual([13, 14]);
     expect(tiles.length).toBeLessThan(12);
@@ -67,8 +68,7 @@ describe('which tiles cover a zone', () => {
     expect(new Set(tiles).size).toBe(tiles.length);
   });
 
-  it('covers a little more than the zone, whatever its shape', async () => {
-    const { tilesFor } = await load();
+  it('covers a little more than the zone, whatever its shape', () => {
     const corners = [{ lat: 51.5, lng: -0.17 }, { lat: 51.52, lng: -0.17 }, { lat: 51.51, lng: -0.13 }];
     const tiles = tilesFor({ type: 'polygon', points: corners });
     const at = (lat: number, lng: number) => {
@@ -80,8 +80,7 @@ describe('which tiles cover a zone', () => {
     }
   });
 
-  it('never takes more than 40, and leaves out the closest ones first', async () => {
-    const { tilesFor } = await load();
+  it('never takes more than 40, and leaves out the closest ones first', () => {
     for (const lat of [0, 51.5, 70]) {
       for (const radius of [30, 200, 1000, 2500, 5000, 10_000]) {
         const tiles = tilesFor({ type: 'circle', center: { lat, lng: 10 }, radius });
@@ -91,8 +90,7 @@ describe('which tiles cover a zone', () => {
     }
   });
 
-  it('goes round the back of the world', async () => {
-    const { tilesFor } = await load();
+  it('goes round the back of the world', () => {
     const tiles = tilesFor({ type: 'circle', center: { lat: -16.8, lng: 179.999 }, radius: 300 });
     const across = tiles.filter((t) => t.startsWith('14/')).map((t) => Number(t.split('/')[1]));
     expect(across).toContain(0);
@@ -112,7 +110,7 @@ describe('keeping them', () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(asked).toEqual([]);
     await vi.advanceTimersByTimeAsync(10_000);
-    const tiles = kept.tilesFor(park);
+    const tiles = tilesFor(park);
     // The three kinds of letters, and each tile once.
     expect(asked.length).toBe(tiles.length + 3);
     expect(together.most).toBe(2);
@@ -151,12 +149,12 @@ describe('keeping them', () => {
     await vi.advanceTimersByTimeAsync(1000);
     stop();
     const some = asked.length;
-    expect(some).toBeLessThan(kept.tilesFor(park).length);
+    expect(some).toBeLessThan(tilesFor(park).length);
     signal = true;
     kept.keepMap(park, again);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(new Set(asked).size).toBe(asked.length);
-    expect(asked.length).toBe(kept.tilesFor(park).length + 4);
+    expect(asked.length).toBe(tilesFor(park).length + 4);
   });
 
   it('keeps one zone at a time, and forgets it after a week', async () => {
@@ -168,7 +166,7 @@ describe('keeping them', () => {
     kept.keepMap(away, again);
     await vi.advanceTimersByTimeAsync(20_000);
     // The tiles, the letters and where the tiles come from.
-    expect(boxes.map.size).toBe(kept.tilesFor(away).length + 4);
+    expect(boxes.map.size).toBe(tilesFor(away).length + 4);
 
     vi.resetModules();
     kept = await load();
@@ -189,4 +187,11 @@ describe('keeping them', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(asked).toEqual([`${FROM}planet`]);
   });
+});
+
+it('knows the setting inside the map library that lets names change at once', () => {
+  // engine.ts turns it off while the map keeps up with someone. Under another name that would do nothing, and cost battery.
+  const library = readFileSync('node_modules/maplibre-gl/dist/maplibre-gl-dev.mjs', 'utf8');
+  expect(library).toMatch(/fadeDuration = this\._idleTriggered \? this\._fadeDuration : 0/);
+  expect(readFileSync('src/client/map/engine.ts', 'utf8')).toContain('this.map._fadeDuration = 0');
 });
