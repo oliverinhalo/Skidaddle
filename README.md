@@ -9,6 +9,7 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Runners** see the hunters live, and try to outlast the clock.
 - **Hunters** get a frozen snapshot of every runner at each ping, and nothing in between.
 - **The zone** is a circle, any shape you tap out, or a park: tap one and take its outline from the map. It keeps shrinking. The host sees how small it will get, drawn to size on the map. Stay outside too long and hunters see you live.
+- **Where it ends** is a secret, unless the host picks the spot, such as the car park or the café. Then everyone sees it on the map, so nobody has an advantage.
 - **Off limits**: tap a pond or a building inside the zone, or mark out a road, and nobody may go there. It is hatched on the map, as on an orienteering map, and being in it counts as being outside.
 - **Catching**: the hunter taps the name of who they caught, or types the four digits on the runner's screen. Nobody can make a catch up, and nobody can deny one:
   - Side by side, the two phones settle it, and nobody is asked anything. In the apps, a runner's phone listens for the hunter's over Bluetooth.

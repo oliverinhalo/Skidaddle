@@ -62,12 +62,27 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
     felt: (pattern) => page.waitForFunction((p) => window.buzzes.includes(p), pattern),
     heard: (words) => page.waitForFunction((w) => window.said.some((line) => new RegExp(w).test(line)), words.source, { timeout: 25_000 }),
     forget: () => page.evaluate(() => void (window.buzzes = [])),
+    // Until it has worked, which takes away the button. A busy computer may see a press of a fixed time as a shorter one.
     hold: async (name) => {
-      await page.getByRole('button', { name }).hover();
+      const button = page.getByRole('button', { name });
+      await button.hover();
       await page.mouse.down();
-      await page.waitForTimeout(1200);
+      await button.waitFor({ state: 'detached' });
       await page.mouse.up();
     },
+    // Where these are once the map has stopped gliding. A busy computer draws few frames, so this counts frames and not time.
+    still: (...what) => page.evaluate((selectors) => new Promise((done) => {
+      let [last, same] = ['', 0];
+      const look = () => {
+        const boxes = selectors.map((one) => document.querySelector(one)?.getBoundingClientRect().toJSON());
+        const here = JSON.stringify(boxes);
+        same = here === last && boxes.every(Boolean) ? same + 1 : 0;
+        last = here;
+        if (same < 10) requestAnimationFrame(look);
+        else done(boxes);
+      };
+      look();
+    }), what),
     press: (label, options) => page.getByRole('button', { name: label, ...options }).click(),
   });
 }
@@ -199,10 +214,7 @@ async function friends() {
   await cat.press(`Back to game ${code}`);
   await cat.locator('.side-chip.side-runner').waitFor();
   await cat.press('Caught?');
-  await cat.getByRole('button', { name: /Or hold/ }).hover();
-  await cat.mouse.down();
-  await cat.waitForTimeout(1200);
-  await cat.mouse.up();
+  await cat.hold(/Or hold/);
 
   for (const p of [ada, bob, cat]) await p.getByRole('heading', { name: 'Hunters win' }).waitFor();
   await bob.getByRole('button', { name: /^First caught, .*Bob/ }).click();
@@ -236,9 +248,8 @@ async function rounds() {
 
   await ada.press('Draw the zone');
   await ada.locator('.ghost-tag').waitFor();
-  await ada.waitForTimeout(1200);
   // Where a spot is on the screen, going by the middle of the zone and the foot of the last circle.
-  const [middle, foot] = [await ada.locator('.handle-centre').boundingBox(), await ada.locator('.ghost-tag').boundingBox()];
+  const [middle, foot] = await ada.still('.handle-centre', '.ghost-tag');
   const [x, y] = [middle.x + middle.width / 2, middle.y + middle.height / 2];
   const scale = (foot.y - y) / (Number((await ada.locator('.ghost-tag').textContent()).match(/\d+/)[0]) / 2);
   const tap = (east, north) => ada.touchscreen.tap(x + east * scale, y - north * scale);
@@ -257,10 +268,27 @@ async function rounds() {
   // Back goes up to the zone, and the area stays.
   await ada.goBack();
   await ada.getByRole('slider', { name: 'Size' }).waitFor();
+
+  // Where it ends is a secret until the host picks a spot, and then everybody sees it.
+  await ada.press('End', { exact: true });
+  await ada.getByText('A secret', { exact: true }).waitFor();
+  await tap(-120, -60);
+  await ada.getByText('Everyone will see this spot').waitFor();
+  const [ends] = await ada.still('.handle-end');
+  assert.ok(Math.hypot(ends.x + ends.width / 2 - (x - 120 * scale), ends.y + ends.height / 2 - (y + 60 * scale)) < 3, 'it does not end where the host tapped');
+  await ada.locator('.ghost-tag').getByText(/^Ends here/).waitFor();
+  await ada.screenshot({ path: `${SHOTS}/zone-end.png` });
+  await ada.press('Keep it a secret');
+  await ada.getByText('A secret', { exact: true }).waitFor();
+  await tap(-120, -60);
+  await ada.getByText('Everyone will see this spot').waitFor();
   await ada.press('Use this zone');
   await ada.getByText(/^Zone set/).waitFor();
   await ada.getByText('1 area off limits', { exact: false }).waitFor();
   await bob.getByText(/^One area is off limits, hatched on the map/).waitFor();
+  await ada.getByText('where you chose', { exact: false }).waitFor();
+  await bob.getByText(/It ends at the spot on the map/).waitFor();
+  await bob.locator('.ghost-tag').getByText(/^Ends here/).waitFor();
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
   // Nobody is told off during a head start, so there is none.
   await ada.getByRole('button', { name: /More rules/ }).click();
@@ -269,6 +297,8 @@ async function rounds() {
   await ada.press('Start the game');
   await ada.locator('.reveal').waitFor();
   await bob.locator('.reveal').waitFor({ state: 'detached' });
+
+  await bob.locator('.ghost-tag').getByText('Ends here', { exact: true }).waitFor();
 
   // Being in it is the same as being outside, and the way out is the short one.
   await bob.press('Menu');
@@ -713,6 +743,11 @@ async function catching() {
   assert.equal(await bob.locator('.side-chip.side-runner').count(), 1, 'caught although they got away');
   await bob.stand(105, 0);
   await dan.getByText('Bob was caught by Ada').waitFor();
+  await dan.press('Menu');
+  await dan.press('End game');
+  await dan.press('End it for everyone');
+  await dan.getByText(/^Caught at .* by Ada, who stayed close$/).waitFor();
+  await dan.screenshot({ path: `${SHOTS}/catch-results.png` });
 }
 
 /** Makes a phone believe that this is the Android app, with a stand-in for Bluetooth. `radio.be` is what it was last told to do. */
@@ -1250,8 +1285,10 @@ try {
   assert.match(html, /og:title" content="Join game BCDFG on Skiddadle"/);
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
-  const runs = { friends, rounds, compass, rescue, catching, bluetooth, recovery, practice, talk, layouts, updates, signal };
-  const only = process.argv.slice(2);
+  // The longest first, so that every part of "2/4" gets one of those.
+  const runs = { rounds, compass, catching, signal, friends, rescue, practice, talk, layouts, bluetooth, updates, recovery };
+  const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];
+  const only = part ? Object.keys(runs).filter((_, i) => i % parts === part - 1) : process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {
     failed = true;
     console.error(`FAIL ${name}: there is no such game. There are ${Object.keys(runs).join(', ')}.`);

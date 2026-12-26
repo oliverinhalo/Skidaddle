@@ -24,6 +24,8 @@ export type Zone = (
 ) & {
   /** Areas where nobody may go, such as a pond or a road. Being in one is the same as being outside the zone. */
   off?: LatLng[][];
+  /** Where the host wants the last circle. Left out, nobody is told where that will be. */
+  end?: LatLng;
 };
 
 export interface Circle {
@@ -88,9 +90,13 @@ export function checkZone(input: unknown): Zone | string {
   if (typeof zone === 'string') return zone;
   const off = checkOff(zone, (input as Zone).off);
   if (typeof off === 'string') return off;
-  if (!off.length) return zone;
-  const whole = { ...zone, off };
-  return enoughLeft(whole) ? whole : 'That leaves too little room to play in. Make an area smaller, or the zone bigger.';
+  const all: Zone = off.length ? { ...zone, off } : zone;
+  if (off.length && !enoughLeft(all)) return 'That leaves too little room to play in. Make an area smaller, or the zone bigger.';
+  const { end } = input as Zone;
+  if (end === undefined || end === null) return all;
+  if (!validPoint(end)) return 'That zone is not valid.';
+  // The zone may have been moved away from it since.
+  return insideBase(zone, end) ? { ...all, end: { lat: fine(end.lat), lng: fine(end.lng) } } : all;
 }
 
 function checkShape(input: unknown): Zone | string {
@@ -238,6 +244,7 @@ function enoughLeft(z: Zone): boolean {
  */
 export function lastMiddle(z: Zone, r: number, random?: () => number): LatLng {
   const all = whole(z);
+  if (z.end) return nearestEnd(z, r, all, z.end) ?? lastMiddle({ ...z, end: undefined }, r);
   if (!z.off) return all.c;
   // The circles nest, so this is as far as the last one can get.
   const slack = Math.max(0, all.r - r);
@@ -245,15 +252,42 @@ export function lastMiddle(z: Zone, r: number, random?: () => number): LatLng {
   const tries = random
     ? Array.from({ length: 60 }, () => offset(all.c, Math.sqrt(random()) * slack * 0.85, random() * 360))
     : [all.c, ...Array.from({ length: 20 }, (_, i) => ring(i + 1)).flat()];
-  const lie = lieOf(z, all.c);
-  const found = tries.find((c) => {
-    const p = toXY(c, all.c);
-    return Math.min(lie.edge(p), lie.off(p)) >= ROOM && freeShare(z, { c, r }, 60) >= 0.75;
-  });
+  const found = tries.find(fitForEnd(z, r, all));
   if (found) return found;
   // Round the widest open spot, or as close to that as nesting allows, which still leaves all of the spot inside.
   const { at } = roomiest(z, all);
   return lerpLatLng(all.c, at, Math.min(1, slack / Math.max(1, distance(all.c, at))));
+}
+
+/** Whether the last circle can go round a spot: room to stand there, and most of what is round it not off limits. */
+function fitForEnd(z: Zone, r: number, all: Circle): (c: LatLng) => boolean {
+  const lie = lieOf(z, all.c);
+  return (c) => {
+    const p = toXY(c, all.c);
+    return Math.min(lie.edge(p), lie.off(p)) >= ROOM && (!z.off || freeShare(z, { c, r }, 60) >= 0.75);
+  };
+}
+
+/** As near to where the host wants it as the last circle can go. */
+function nearestEnd(z: Zone, r: number, all: Circle, want: LatLng): LatLng | null {
+  const slack = Math.max(0, all.r - r);
+  const from = lerpLatLng(all.c, want, Math.min(1, slack / Math.max(0.01, distance(all.c, want))));
+  const fits = fitForEnd(z, r, all);
+  if (fits(from)) return from;
+  // Close together at first and wider further out, so that dragging it along an edge runs smoothly.
+  for (let i = 1; i <= 60; i++) {
+    for (let a = 0; a < 36; a++) {
+      const at = offset(from, 2 * all.r * (i / 60) ** 2, a * 10);
+      if (distance(all.c, at) <= slack && fits(at)) return at;
+    }
+  }
+  return null;
+}
+
+/** The last circle, as far as anyone can tell before the game. Where it goes is only settled if the host has chosen that. */
+export function lastCircle(z: Zone, finalPct: number): Circle {
+  const r = Math.min(finalRadius(z, finalPct), whole(z).r);
+  return { c: lastMiddle(z, r), r };
 }
 
 /** The nearest spot that is this far out of every area and still in the zone, or null if there is none. Where they are, if that is far enough. */
@@ -294,9 +328,9 @@ export function planZone(
   if (!n) return { base, circles, windows };
 
   const last = finalRadius(base, opts.finalPct);
-  // With places nobody may go, it is settled first where this ends, and every circle on the way has that one inside it.
+  // With places nobody may go, or a spot the host chose, it is settled first where this ends, and every circle on the way has that one inside it.
   const least = Math.min(last, reach);
-  const end = base.off ? lastMiddle(base, least, opts.wander ? random : undefined) : null;
+  const end = base.off || base.end ? lastMiddle(base, least, opts.wander ? random : undefined) : null;
   // The final segment has no shrink, so there is always a showdown at the smallest size.
   const segment = (endAt - startAt) / (n + 1);
   for (let i = 0; i < n; i++) {

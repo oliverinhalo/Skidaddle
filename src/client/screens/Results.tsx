@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { POINTS, type PublicPlayer, type StateMsg } from '../../shared/protocol';
+import { POINTS, type Proof, type PublicPlayer, type StateMsg } from '../../shared/protocol';
 import { rescueOn } from '../../shared/settings';
 import { zoneStateAt } from '../../shared/zone';
 import { useBack } from '../back';
@@ -20,6 +20,11 @@ import { WayBackLine, useWayBack } from './WayBack';
 /** However long the game was, its replay takes about this long. */
 const REPLAY_SECONDS = 30;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** How a catch was settled, unless the runner simply agreed or showed their code. */
+const SETTLED: Partial<Record<Proof, string>> = {
+  phones: ', phones side by side', touch: ', by their tag', near: ', who stayed close', judge: ', after a ruling',
+};
 
 export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
@@ -169,7 +174,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         : p.caughtAt === null ? (game.winner === 'runners' ? 'Got away' : 'Not caught')
         : p.caughtHow === 'left' ? `Left after ${clock(survived(p))}`
         : p.caughtHow === 'zone' ? `Zone got them at ${clock(survived(p))}`
-        : `Caught at ${clock(survived(p))}${by ? ` by ${by}` : ''}`;
+        : `Caught at ${clock(survived(p))}${by ? ` by ${by}` : ''}${(!game.practice && p.caughtProof && SETTLED[p.caughtProof]) || ''}`;
     const freed = replay?.freed.filter((f) => f.id === p.id).length ?? 0;
     return (
       <li key={p.id}>

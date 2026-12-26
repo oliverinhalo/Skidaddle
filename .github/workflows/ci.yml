@@ -16,8 +16,11 @@ jobs:
       - run: npm run build
       - run: npm test
   game:
-    # Plays whole games in real browsers.
+    # Plays whole games in real browsers. Spread over four machines, because all of them at once make one stutter.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,7 +28,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - run: npm run e2e
+      - run: npm run e2e -- ${{ matrix.part }}/4
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: screenshots, path: test-results }
+        with: { name: 'screenshots-${{ matrix.part }}', path: test-results }

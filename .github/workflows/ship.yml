@@ -85,8 +85,9 @@ jobs:
       SITE: ${{ needs.website.outputs.url }}
       TAG: v1.0.${{ github.run_number }}
     steps:
+      # Only the two apps. A run whose first try failed has screenshots of that lying around as well.
       - uses: actions/download-artifact@v4
-        with: { path: files, merge-multiple: true }
+        with: { pattern: '{android,ios}', path: files, merge-multiple: true }
       - name: Publish the downloads
         run: |
           cat > notes.md <<EOF
@@ -102,8 +103,8 @@ jobs:
           EOF
           # A second try of the same run replaces the files instead of failing.
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" files/* --clobber
+            gh release upload "$TAG" files/*.apk files/*.ipa --clobber
           else
-            gh release create "$TAG" files/* --title "Skiddadle ${TAG#v}" --notes-file notes.md --generate-notes --latest --target "$GITHUB_SHA"
+            gh release create "$TAG" files/*.apk files/*.ipa --title "Skiddadle ${TAG#v}" --notes-file notes.md --generate-notes --latest --target "$GITHUB_SHA"
           fi
           echo "### Downloads: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest" >> "$GITHUB_STEP_SUMMARY"
