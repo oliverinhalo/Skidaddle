@@ -103,6 +103,7 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
     marking && drawn ? baseRing(base) : undefined);
 
   const size = drawn ? zoneWidth(base) : 0;
+  const wrong = drawn && !begun ? problem : null;
   const tip = !marking
     ? mode === 'circle' ? 'Tap the map to move the circle' : !points.length ? 'Tap a park, or add corners' : points.length < 3 ? 'Tap the map to add corners' : 'Drag corners, or tap to add'
     : !drawn ? 'Draw the zone first'
@@ -146,16 +147,16 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
               map.setZone({ ...draft, type: 'polygon', points: shape });
               map.fitZone();
             })} />
-          ) : <span>{tip}</span>}
-          {marking ? <output>{begun ? `${area.length} of 3 corners` : area ? `${wide(zoneWidth({ type: 'polygon', points: area }))} wide` : drawn && `${areas.list.length} of ${OFF_LIMITS.most}`}</output>
+          ) : wrong ? <p className="problem" role="alert">{wrong}</p> : <span>{tip}</span>}
+          {marking ? <output>{begun ? `${area.length} of 3 corners` : wrong ? '' : area ? `${wide(zoneWidth({ type: 'polygon', points: area }))} wide` : drawn && `${areas.list.length} of ${OFF_LIMITS.most}`}</output>
             : mode === 'circle' ? <b aria-hidden="true">{wide(size)}</b>
-            : <output>{points.length < 3 ? `${points.length} of 3 corners` : !problem && `${wide(size)} wide`}</output>}
+            : <output>{points.length < 3 ? `${points.length} of 3 corners` : !wrong && `${wide(size)} wide`}</output>}
         </div>
         {marking ? (
             <div className="shape-tools">
               <button type="button" className="button" disabled={!areas.past.length} onClick={() => setAreas(undo)}><Icon name="undo" /> Undo</button>
-              <button type="button" className="button" disabled={!area} onClick={() => setAreas(remove)}><Icon name="trash" /> Remove</button>
-              <button type="button" className="button" disabled={!area || begun} onClick={() => setAreas(finish)}><Icon name="check" /> Done</button>
+              {area && <button type="button" className="button" onClick={() => setAreas(remove)}><Icon name="trash" /> Remove</button>}
+              {area && !begun && <button type="button" className="button" onClick={() => setAreas(finish)}><Icon name="check" /> Done</button>}
             </div>
           ) : mode === 'circle' ? (
             <label className="slider">
@@ -178,7 +179,6 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
             setSeeking(true);
             if (gps !== 'ok') void locator.start();
           }} />
-        {problem && drawn && <p className="problem" role="alert">{problem}</p>}
         <div className="editor-actions">
           <button type="button" className="button" onClick={onCancel}>Cancel</button>
           <button type="button" className="button primary" disabled={!!problem || begun} onClick={() => {

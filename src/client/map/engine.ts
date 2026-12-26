@@ -228,8 +228,8 @@ export class MapEngine {
     // Off limits is under the paper, so that whatever of it is outside the zone fades with the rest, and under the names of lakes.
     const low = map.getLayer('water-name') ? 'water-name' : under;
     map.addImage('hatching', hatching(COURSE[theme]), { pixelRatio: 2 });
-    map.addLayer({ id: 'off', type: 'fill', source: 'off', paint: { 'fill-pattern': 'hatching' } }, low);
-    map.addLayer({ id: 'off-edge', type: 'line', source: 'off', layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 2.5 } }, low);
+    map.addLayer({ id: 'off', type: 'fill', source: 'off', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-pattern': 'hatching' } }, low);
+    map.addLayer({ id: 'off-edge', type: 'line', source: 'off', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 2.5 } }, low);
     // Out of bounds is simply off the map: it fades back to blank paper.
     map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': PAPER[theme], 'fill-opacity': theme === 'day' ? 0.8 : 0.78 } }, under);
     map.addLayer({ id: 'edge-case', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': PAPER[theme], 'line-width': 9 } });
@@ -266,7 +266,14 @@ export class MapEngine {
     if (!this.ready) return;
     const off = this.base?.off ?? [];
     this.offDrawn = JSON.stringify(off);
-    this.source('off').setData({ type: 'FeatureCollection', features: off.filter((a) => a.length > 1).map((a) => polygon([ring(a)])) });
+    // The line is one of its own, because a shape that is only begun, or is twisted, may have no inside to go round.
+    this.source('off').setData({
+      type: 'FeatureCollection',
+      features: off.filter((a) => a.length > 1).flatMap((a) => [
+        ...(a.length > 2 ? [polygon([ring(a)])] : []),
+        { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring(a) } },
+      ]),
+    });
   }
 
   /** Before a game: how small the zone will be at the end. Where it ends up is a secret, so it sits in the middle. */

@@ -233,12 +233,52 @@ async function rounds() {
   await bob.locator('.waiting-line').waitFor();
 
   await ada.press('Draw the zone');
+  await ada.locator('.ghost-tag').waitFor();
+  await ada.waitForTimeout(1200);
+  // Where a spot is on the screen, going by the middle of the zone and the foot of the last circle.
+  const [middle, foot] = [await ada.locator('.handle-centre').boundingBox(), await ada.locator('.ghost-tag').boundingBox()];
+  const [x, y] = [middle.x + middle.width / 2, middle.y + middle.height / 2];
+  const scale = (foot.y - y) / (Number((await ada.locator('.ghost-tag').textContent()).match(/\d+/)[0]) / 2);
+  const tap = (east, north) => ada.touchscreen.tap(x + east * scale, y - north * scale);
+  await ada.press('Off limits');
+  await tap(80, 100);
+  await ada.getByText('1 of 3 corners').waitFor();
+  assert.ok(await ada.getByRole('button', { name: 'Use this zone' }).isDisabled(), 'an area with one corner was let through');
+  for (const [east, north] of [[180, 100], [180, 180], [80, 180]]) await tap(east, north);
+  assert.equal(await ada.getByRole('img', { name: /^Corner \d of the area$/ }).count(), 4);
+  await ada.screenshot({ path: `${SHOTS}/off-limits.png` });
+  await ada.press('Remove');
+  await ada.getByText('0 of 5').waitFor();
+  await ada.press('Undo');
+  await ada.press('Done');
+  await ada.getByText('1 of 5').waitFor();
+  // Back goes up to the zone, and the area stays.
+  await ada.goBack();
+  await ada.getByRole('slider', { name: 'Size' }).waitFor();
   await ada.press('Use this zone');
   await ada.getByText(/^Zone set/).waitFor();
+  await ada.getByText('1 area off limits', { exact: false }).waitFor();
+  await bob.getByText(/^One area is off limits, hatched on the map/).waitFor();
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  // Nobody is told off during a head start, so there is none.
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  const less = ada.getByRole('button', { name: 'Less: Head start for runners' });
+  for (let i = 0; i < 12 && await less.isEnabled(); i++) await less.click();
   await ada.press('Start the game');
   await ada.locator('.reveal').waitFor();
   await bob.locator('.reveal').waitFor({ state: 'detached' });
+
+  // Being in it is the same as being outside, and the way out is the short one.
+  await bob.press('Menu');
+  await bob.press('Voice off');
+  await bob.press('Close');
+  await bob.stand(130, 115);
+  await bob.locator('.alarm').getByText('Off limits').waitFor();
+  await bob.heard(/^Off limits. Go south$/);
+  await bob.getByText('Way out').waitFor();
+  await bob.screenshot({ path: `${SHOTS}/off-limits-alarm.png` });
+  await bob.stand(50, 20);
+  await bob.locator('.alarm').waitFor({ state: 'detached' });
 
   await bob.press('Menu');
   await bob.getByRole('button', { name: 'Hold if you need help' }).hover();
@@ -332,7 +372,7 @@ async function rounds() {
   await ada.getByLabel('Name', { exact: true }).fill('By the lake');
   await ada.screenshot({ path: `${SHOTS}/zone-name.png` });
   await ada.press('Save the name');
-  await ada.getByRole('button', { name: /^By the lake 600 m wide, right here/ }).waitFor();
+  await ada.getByRole('button', { name: /^By the lake 600 m wide, 1 area off limits, right here/ }).waitFor();
   await ada.screenshot({ path: `${SHOTS}/zones.png` });
   // Back closes the list, and only then the drawing.
   await ada.goBack();
@@ -346,6 +386,7 @@ async function rounds() {
   await ada.press(/^By the lake/);
   await ada.press('Use this zone');
   await ada.getByText('Zone set, 600 m wide').waitFor();
+  await ada.getByText('1 area off limits', { exact: false }).waitFor();
 }
 
 /** Two phones: a hunter with only a compass to go by, and a runner who has two objectives to reach. */
