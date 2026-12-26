@@ -380,6 +380,8 @@ export const CLAIM_JUDGE = 60_000;
 export const CLAIM_WAIT = 30_000;
 /** Bluetooth at least this strong is two phones within about an arm's length or two, in dBm. */
 export const TOUCH_DBM = -68;
+/** A pocket or a body in between makes it weaker. When a hunter names someone and GPS has them near too, this will do. */
+export const NEAR_DBM = -75;
 /** Automatic catches: how close by GPS, in metres, how far to have got away, and how long it takes. */
 export const GRAB_RANGE = 10;
 export const GRAB_FREE = 15;

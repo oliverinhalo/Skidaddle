@@ -1066,6 +1066,22 @@ describe('objectives', () => {
     expect(game.d.objectives!.taken).toBe(1);
   });
 
+  it('never opens one under the feet of a runner, who would be found there', () => {
+    /** The same game each time, but for where Cat hides. */
+    const opens = (hides: LatLng) => {
+      game = new Game(Game.create('BCDFG', 'key', false, now), seeded(5e8));
+      [ada, bob, cat] = ['Ada', 'Bob', 'Cat'].map((name, i) => game.join(name, i ? undefined : 'key', now));
+      begin({ objectives: 9, shrinks: 0 });
+      wait(31);
+      const first = open().map((o) => o.id);
+      go(cat, hides);
+      stand(bob, open()[0], 15);
+      return open().find((o) => !first.includes(o.id))!;
+    };
+    const there = opens(offset(CENTER, 5000, 0));
+    expect(distance(opens(there), there)).toBeGreaterThan(50);
+  });
+
   it('stays where the zone will be, in any shape', () => {
     for (const seed of [1, 2, 3, 4]) {
       game = new Game(Game.create('BCDFG', 'key', false, now), seeded(seed * 1e9));

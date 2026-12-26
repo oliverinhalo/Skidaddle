@@ -194,6 +194,30 @@ describe('a hunter says who they caught', () => {
 describe('Bluetooth', () => {
   beforeEach(() => begin());
 
+  it('settles it on a weaker sound too, but only when GPS agrees that they are near', () => {
+    go(bob, at(12), 300);
+    now += 31_000;
+    hears(bob, ada, -72);
+    send(ada, { t: 'claim', id: bob.id });
+    expect(caught()).toEqual([]);
+    expect(game.d.claims).toHaveLength(1);
+    go(ada, at(0));
+    go(bob, at(12));
+    wait(1000);
+    expect(caught()).toEqual([expect.objectContaining({ id: bob.id, proof: 'phones' })]);
+  });
+
+  it('tells phones what to send and listen for from the head start on', () => {
+    send(dan, { t: 'end' });
+    send(dan, { t: 'again' });
+    [dan, ada, bob, cat] = game.d.players;
+    where.clear();
+    begin({ headStart: 120 });
+    expect(game.d.phase).toBe('hiding');
+    expect(view(bob).you).toMatchObject({ beacon: null, listen: [view(ada).you.beacon] });
+    expect(view(ada).you).toMatchObject({ beacon: expect.any(String), listen: [] });
+  });
+
   it('settles it at once when the runner’s own phone heard the hunter beside it', () => {
     hears(bob, ada, -55);
     send(ada, { t: 'claim', id: bob.id });
@@ -298,6 +322,22 @@ describe('automatic catches', () => {
     expect(caught()).toEqual([expect.objectContaining({ id: bob.id, proof: 'phones' })]);
   });
 
+  it('let a runner go who got away in time, however well they were heard a moment ago', () => {
+    begin({ autoCatch: true });
+    now += 1000;
+    hears(bob, ada, -55);
+    wait(1000);
+    expect(bob.grab).not.toBeNull();
+    go(bob, at(60));
+    wait(1000);
+    expect(bob.grab).toBeNull();
+    // Also when GPS does not know, because a phone that has gone quiet is no longer right here.
+    go(bob, at(12), 60);
+    hears(bob, ada, -55);
+    wait(GRAB_HOLD * 3);
+    expect(bob.role).toBe('runner');
+  });
+
   it('are off unless the host turns them on', () => {
     begin();
     now += 1000;
@@ -326,6 +366,45 @@ describe('NFC tags', () => {
     expect(() => send(ada, { t: 'touch', key })).toThrow(/somewhere else/);
     expect(() => send(ada, { t: 'touch', key: 'abcdef12' })).toThrow(/No runner wears/);
     expect(cat.role).toBe('runner');
+  });
+
+  it('do not count from a hunter who does not say where they are', () => {
+    send(cat, { t: 'touch', key });
+    begin();
+    where.delete(ada);
+    wait(32_000);
+    expect(() => send(ada, { t: 'touch', key })).toThrow(/know where you are/);
+    ada.fix = null;
+    expect(() => send(ada, { t: 'touch', key })).toThrow(/know where you are/);
+    expect(cat.role).toBe('runner');
+    go(ada, at(195));
+    send(ada, { t: 'touch', key });
+    expect(caught()).toEqual([expect.objectContaining({ id: cat.id, proof: 'touch' })]);
+  });
+
+  it('do count when it is the runner who went quiet, as far as they can have run since', () => {
+    send(bob, { t: 'touch', key });
+    begin();
+    where.delete(bob);
+    wait(4000);
+    go(ada, at(60));
+    expect(() => send(ada, { t: 'touch', key })).toThrow(/somewhere else/);
+    wait(16_000);
+    send(ada, { t: 'touch', key });
+    expect(caught()).toEqual([expect.objectContaining({ id: bob.id, proof: 'touch' })]);
+  });
+
+  it('are free again when their wearer leaves, and say when they are no use', () => {
+    send(bob, { t: 'touch', key });
+    send(ada, { t: 'touch', key: 'abcdef12' });
+    begin({ infection: true });
+    expect(() => send(ada, { t: 'touch', key: 'abcdef12' })).toThrow(/your own/);
+    send(ada, { t: 'touch', key });
+    expect(bob.role).toBe('hunter');
+    expect(() => send(ada, { t: 'touch', key })).toThrow(/Bob is not a runner/);
+    send(bob, { t: 'leave' });
+    send(cat, { t: 'touch', key });
+    expect(cat.wears).toBe(key);
   });
 
   it('cannot be taken off or changed to get away', () => {

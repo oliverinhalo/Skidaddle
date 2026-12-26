@@ -147,12 +147,15 @@ describe('a touch', () => {
     expect(said).toEqual([]);
   });
 
-  it('by a hunter whose phone cannot find itself still goes', async () => {
+  it('by a hunter whose phone cannot find itself still goes, so that the server can say why it does not count', async () => {
     store.token = snap.code = 'BCDFG';
     gps = { gps: 'asking', me: null };
     playing('active', 'hunter');
     void tags.touched(key);
-    await wait(6000);
+    // The browser may be asking them first.
+    await wait(12_000);
+    expect(sent).toEqual([]);
+    await wait(4000);
     expect(sent).toHaveLength(1);
   });
 

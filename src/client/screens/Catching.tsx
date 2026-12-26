@@ -152,7 +152,7 @@ export function JudgeSheet({ state, claim, now, onClose }: { state: StateMsg; cl
         <li><b>{hunter}</b> says yes</li>
         <li><b>{runner}</b> {claim.said === 'no' ? 'says no' : 'has not answered'}</li>
         <li>{claim.metres === null ? 'Nobody knows how far apart their phones were' : <>Their phones were about <b>{metres(claim.metres)}</b> apart</>}</li>
-        {both && <li>{runner}’s phone was listening, and did not hear {hunter} right beside it</li>}
+        {both && <li>{runner}’s phone was listening, and did not hear {hunter} right beside it. A pocket can block that.</li>}
       </ul>
       <Countdown until={claim.until} of={CLAIM_JUDGE} now={now} label="Time to decide" />
       <div className="claim-answers two">

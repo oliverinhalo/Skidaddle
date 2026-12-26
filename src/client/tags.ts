@@ -47,8 +47,8 @@ export function plan({ id, link, blank }: Seen, agreed: string | null): 'keep' |
 const AGAIN = 4000;
 /** With no signal for this long, it is too late to count. */
 const LATE = 30_000;
-/** The server knows from where the phones are that nobody is only using a link they kept, so a hunter's page finds that out first. */
-const LOCATING = 5000;
+/** A touch only counts from a phone that says where it is, so that nobody can use a link they kept. The browser may have to ask first. */
+const LOCATING = 15_000;
 const STARTING = 1000;
 /** Refusals come back at once. */
 const ANSWER = 2000;

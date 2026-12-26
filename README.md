@@ -44,7 +44,7 @@ To try it alone, choose **Play against bots** and tap the map to walk.
 
 ## NFC tags
 
-A runner can wear a small tag. A hunter who touches it with a phone has caught them, as long as the two phones are not far apart. Nobody needs one, and the other ways to catch still work.
+A runner can wear a small tag. A hunter who touches it with a phone has caught them, as long as the two phones are not far apart. So both have to share their location, and keeping a tag’s link is no use. Nobody needs one, and the other ways to catch still work.
 
 **What to buy.** Blank NFC stickers or wristbands of the kind **NTAG213**. NTAG215 and NTAG216 work too. For anything that touches metal or sits on a phone, get the "on metal" kind. Do not get "MIFARE Classic" ones, because many phones cannot read them.
 

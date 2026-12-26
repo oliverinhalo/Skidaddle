@@ -26,6 +26,7 @@ import {
   MAX_PLAYERS,
   type Mark,
   NAME_LENGTH,
+  NEAR_DBM,
   OBJECTIVES_OPEN,
   OBJECTIVE_HOLD,
   OBJECTIVE_RANGE,
@@ -82,11 +83,16 @@ const WRITE_BURST = 5 * WRITE_EVERY;
 const ASK_EVERY = 10_000;
 /** Phones that stand still repeat themselves every 20 seconds, and one that went quiet is not holding anything. */
 const HOLD_FRESH = 30_000;
+/** Phones that hardly move say where they are less often. Beyond this many ms, they may have run on since, in metres a second. */
+const BEHIND = 5000;
+const RUN = 4;
 /** Runners hear that the same rescue has begun no more often than this. */
 const FREEING_EVERY = 30_000;
 const FREED_KEPT = 200;
 /** Bluetooth comes and goes with every turn of a body, so what was heard stays true for this long. */
 const HEARD_FRESH = 10_000;
+/** Automatic catches: shorter than they take, so that nobody is caught who has already got away. Phones tell every 2 s. */
+const GRAB_HEARD = 4000;
 /** GPS vaguer than this, in metres, never catches anyone by itself. */
 const GRAB_VAGUE = 20;
 /** How far things people walk to keep from the edge of an area that is off limits, in metres. */
@@ -465,6 +471,7 @@ export class Game {
       p.online = false;
       p.offlineAt = now;
       p.left = true;
+      p.wears = null;
       // The old key would let someone who was removed watch the rest of the game.
       p.token = randomId(24);
       if (this.running) {
@@ -1039,7 +1046,7 @@ export class Game {
 
   // ---- objectives --------------------------------------------------------------
 
-  /** Keeps a few on the map, far from each other and from `last`. */
+  /** Keeps a few on the map, far from each other and from `last`, and not under anyone's feet. */
   private openObjectives(now: number, last: LatLng[] = []) {
     const o = this.d.objectives;
     if (!o) return;
@@ -1048,7 +1055,8 @@ export class Game {
       const others = [...o.open, ...last];
       const room = (at: LatLng) => Math.min(Infinity, ...others.map((q) => distance(at, q)));
       const spots = Array.from({ length: others.length ? 12 : 1 }, () => this.randomSpot(now));
-      const at = spots.reduce((best, spot) => (room(spot) > room(best) ? spot : best));
+      const free = spots.filter((spot) => !this.runnersAt(spot, 2 * OBJECTIVE_RANGE, now).length);
+      const at = (free.length ? free : spots).reduce((best, spot) => (room(spot) > room(best) ? spot : best));
       const until = Math.max(now, this.d.hideUntil) + lasts;
       o.open.push({ id: ++o.made, lat: round(at.lat), lng: round(at.lng), until, held: 0 });
       this.dirty = true;
@@ -1290,14 +1298,20 @@ export class Game {
     const b = hunter.fix;
     const known = a && b && now - a.at <= HOLD_FRESH && now - b.at <= HOLD_FRESH;
     const metres = known ? distance(a, b) : null;
-    const slack = known ? Math.min(40, a.acc + b.acc) : 0;
-    const heard = runner.heard[hunter.id];
+    const slack = known ? vague(a, b) : 0;
+    const near = metres !== null && metres <= CLAIM_RANGE + slack;
     // Bluetooth does not reach that far, so then something is wrong with it.
-    if (heard && now - heard.at <= HEARD_FRESH && heard.dbm >= TOUCH_DBM && !(metres !== null && metres > 100 + slack)) {
+    if (this.heardBy(runner, hunter, near ? NEAR_DBM : TOUCH_DBM, HEARD_FRESH, now) && !(metres !== null && metres > 100 + slack)) {
       return { how: 'touching', metres };
     }
     if (metres === null) return { how: 'unknown', metres };
-    return { how: metres <= CLAIM_RANGE + slack ? 'near' : 'far', metres };
+    return { how: near ? 'near' : 'far', metres };
+  }
+
+  /** Whether a runner's phone has just heard a hunter's at least this well. */
+  private heardBy(runner: Player, hunter: Player, dbm: number, within: number, now: number): boolean {
+    const heard = runner.heard[hunter.id];
+    return !!heard && now - heard.at <= within && heard.dbm >= dbm;
   }
 
   private claimOn(runner: Player) {
@@ -1394,11 +1408,13 @@ export class Game {
     }
   }
 
-  /** Vague GPS never catches anyone by itself. */
+  /** Vague GPS never catches anyone by itself, and good GPS lets them go again whatever was heard. */
   private rightBeside(p: Player, h: Player, already: boolean, now: number): boolean {
-    const { how, metres } = this.closeness(p, h, now);
-    if (how === 'touching') return true;
-    return metres !== null && Math.max(p.fix!.acc, h.fix!.acc) <= GRAB_VAGUE && metres <= (already ? GRAB_FREE : GRAB_RANGE);
+    const { metres } = this.closeness(p, h, now);
+    const sure = metres !== null && Math.max(p.fix!.acc, h.fix!.acc) <= GRAB_VAGUE;
+    if (sure && metres <= (already ? GRAB_FREE : GRAB_RANGE)) return true;
+    if (sure && metres > GRAB_FREE + vague(p.fix!, h.fix!)) return false;
+    return this.heardBy(p, h, TOUCH_DBM, GRAB_HEARD, now);
   }
 
   /** What a runner's phone heard over Bluetooth. The strongest of the last few seconds counts, because bodies get in the way. */
@@ -1411,7 +1427,7 @@ export class Game {
       const h = this.having('hunter').find((q) => q.beacon === beacon.toLowerCase());
       if (!h) continue;
       const was = p.heard[h.id];
-      if (!was || dbm >= was.dbm || now - was.at > HEARD_FRESH) p.heard[h.id] = { dbm, at: now };
+      if (!was || dbm >= Math.min(was.dbm, TOUCH_DBM) || now - was.at > HEARD_FRESH) p.heard[h.id] = { dbm, at: now };
     }
     // Nobody should have to wait for the next tick to know.
     this.moveClaims(now);
@@ -1429,15 +1445,26 @@ export class Game {
     const q = d.players.find((r) => r.wears === key);
     if (d.phase === 'active' && p.role === 'hunter') {
       if (d.pause) throw new Refused('The game is paused.');
-      if (q?.role !== 'runner') throw new Refused(q === p ? 'That is your own tag.' : 'No runner wears that tag.');
-      // The link on a tag can be kept, but it only works right where the runner is.
-      if (this.closeness(q, p, now).how === 'far') throw new Refused('The runner who wears that tag is somewhere else.');
+      if (q === p) throw new Refused('That is your own tag.');
+      if (q?.role !== 'runner') throw new Refused(q ? `${q.name} is not a runner.` : 'No runner wears that tag.');
+      this.checkTouch(q, p, now);
       return this.tagged(q, p, 'touch', now);
     }
     if (q === p) return;
     if (q) throw new Refused(`${q.name} is already wearing that tag.`);
     if (this.running && p.role === 'runner' && p.wears) throw new Refused('You can change your tag when the game is over.');
     p.wears = key;
+  }
+
+  /** Anyone can keep the link on a tag, so it only works right where the runner is, and not for a hunter who does not say where they are. */
+  private checkTouch(runner: Player, hunter: Player, now: number) {
+    if (this.closeness(runner, hunter, now).how === 'touching') return;
+    const [a, b] = [runner.fix, hunter.fix];
+    if (!b || now - b.at > HOLD_FRESH) throw new Refused('Your phone has to know where you are for a tag to count. Turn on location, then touch it again.');
+    // Never told, so there is nothing to go by. Going quiet must not be a way out of being caught.
+    if (!a) return;
+    const since = [a, b].reduce((sum, { at }) => sum + Math.max(0, now - at - BEHIND), 0);
+    if (distance(a, b) > CLAIM_RANGE + vague(a, b) + (since / 1000) * RUN) throw new Refused('The runner who wears that tag is somewhere else.');
   }
 
   private nearestHunter(p: Player, within: number): Player | null {
@@ -1822,8 +1849,9 @@ export class Game {
         lead: viewer.role === 'hunter' && d.settings.compassOnly ? viewer.lead : null,
         safeUntil: viewer.safeUntil > (d.pause?.at ?? now) ? viewer.safeUntil : null,
         grab: viewer.grab,
-        beacon: d.phase === 'active' && viewer.role === 'hunter' ? viewer.beacon || null : null,
-        listen: d.phase === 'active' && viewer.role === 'runner' ? this.having('hunter').flatMap((h) => (h.bot || !h.beacon ? [] : h.beacon)) : [],
+        // From the head start on, because a phone that is in a pocket by the time it matters may not hear of it.
+        beacon: this.running && viewer.role === 'hunter' ? viewer.beacon || null : null,
+        listen: this.running && viewer.role === 'runner' ? this.having('hunter').flatMap((h) => (h.bot || !h.beacon ? [] : h.beacon)) : [],
       },
       players: d.players.map((p): PublicPlayer => ({
         id: p.id,
@@ -1883,6 +1911,9 @@ export function cleanName(name: unknown): string {
   const clean = s.replace(/[\p{C}\s\u115F\u1160\u2800\u3164\uFFA0]+/gu, ' ').trim();
   return [...clean].slice(0, NAME_LENGTH).join('').trim() || 'Player';
 }
+
+/** How far off the distance between two phones can be, in metres. */
+const vague = (a: { acc: number }, b: { acc: number }) => Math.min(40, a.acc + b.acc);
 
 export function randomId(n: number): string {
   const bytes = crypto.getRandomValues(new Uint8Array(n));
