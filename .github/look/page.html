@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Look</title>
+    <style>
+      body { margin: 0; padding: 90px 16px 40px; background: #fff; color: #111; font: 18px system-ui, sans-serif; }
+      button { display: block; width: 100%; height: 48px; margin: 0 0 8px; border: 0; background: #111; color: #fff; font: inherit; }
+    </style>
+  </head>
+  <body>
+    <p id="said">ready</p>
+    <script>
+      // Stands in for the game, and says what live.ts would say. Times are in minutes from now.
+      const game = (side, title, detail, { from = -12, to = 23.7, ping = 2.2, paused = 0, urgent = false, clock = 'Time left' } = {}) => () => {
+        const at = (n) => Date.now() + n * 60_000;
+        return { side, title, detail, clock, startedAt: at(from), endsAt: at(to), pingAt: ping && at(ping), pausedAt: paused && at(paused), urgent };
+      };
+      const scenes = {
+        runner: game('runner', 'Hunter 150 m', 'North east of you. 2 of 5 objectives taken'),
+        hunter: game('hunter', 'Ben 120 m', 'North at the last ping. 2 of 5 objectives taken'),
+        paused: game('runner', 'Paused', 'Stay where you are', { paused: -0.7 }),
+        danger: game('runner', 'Get back in the zone', 'Go north east, or hunters will see you live', { to: 4.2, urgent: true }),
+        long: game('hunter', 'Bartholomew 1.2 km', 'South west at the last ping. 12 of 15 objectives taken', { from: -8, to: 112, ping: 11.5 }),
+        caught: game('runner', 'Stay where you are', 'You are caught. A friend can set you free. 3 runners left'),
+        last: game('runner', '1 runner left', 'Stay in the zone until the clock runs out', { to: 3, ping: 0, clock: 'Last minute' }),
+      };
+      const said = document.getElementById('said');
+      const button = (name, method, options) => {
+        const it = document.createElement('button');
+        it.textContent = name;
+        it.onclick = () => Capacitor.nativePromise('Live', method, options()).then(
+          () => (said.textContent = `${name} shown`),
+          (e) => (said.textContent = `${name} failed: ${e.message}`),
+        );
+        document.body.append(it);
+      };
+      for (const [name, scene] of Object.entries(scenes)) button(name, 'show', scene);
+      button('over', 'end', () => ({}));
+    </script>
+  </body>
+</html>

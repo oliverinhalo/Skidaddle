@@ -1,0 +1,17 @@
+name: Look
+targets:
+  Look:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: '18.0'
+    sources: [Look.swift]
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: app.skiddadle.look
+      SWIFT_VERSION: '5.0'
+schemes:
+  Look:
+    build:
+      targets: { Look: [test] }
+    test:
+      targets: [Look]
