@@ -957,7 +957,7 @@ async function signal() {
   await bob.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
 
   /** Waits until the map has drawn something new and then rested. A blank one with a zone on it has up to 750 colours, a real one over 2,900. */
-  const drawn = async (name, since) => {
+  const drawn = async (name, since, from = Date.now()) => {
     await bob.waitForFunction((since) => window.drawnAt > since && performance.now() - window.drawnAt > 1000, since);
     const [colours, picture] = await bob.evaluate(() => {
       const map = document.querySelector('.maplibregl-canvas');
@@ -966,6 +966,8 @@ async function signal() {
       pen.drawImage(map, 0, 0);
       return [new Set(new Uint32Array(pen.getImageData(0, 0, map.width, map.height).data.buffer)).size, copy.toDataURL()];
     });
+    // A slow computer may rest before it has read the tiles.
+    if (colours <= 2000 && Date.now() - from < 15_000) return drawn(name, since, from);
     writeFileSync(`${SHOTS}/signal-${name}.png`, Buffer.from(picture.split(',')[1], 'base64'));
     assert.ok(colours > 2000, `the map is blank without signal: ${name} has ${colours} colours, and these are not kept: ${await missing()}`);
   };
