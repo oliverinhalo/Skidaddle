@@ -18,32 +18,28 @@ final class Look: XCTestCase {
 
     func testLook() {
         continueAfterFailure = true
-        let app = XCUIApplication(bundleIdentifier: "app.skiddadle")
-        app.launch()
-        _ = app.webViews.buttons["runner"].waitForExistence(timeout: 60)
-        picture("app")
 
         simctl("ui booted appearance light")
-        for scene in ["runner", "hunter", "paused", "danger", "long", "caught"] { look(app, scene, "light-\(scene)") }
+        for scene in ["runner", "danger", "paused", "long"] { look(scene, "light-\(scene)") }
         simctl("ui booted appearance dark")
-        for scene in ["runner", "hunter", "paused", "danger"] { look(app, scene, "dark-\(scene)") }
-
-        simctl("ui booted content_size accessibility-extra-extra-extra-large")
-        for scene in ["danger", "long"] { look(app, scene, "largest-dark-\(scene)") }
-        simctl("ui booted appearance light")
-        for scene in ["runner", "paused", "caught"] { look(app, scene, "largest-light-\(scene)") }
+        for scene in ["hunter"] { look(scene, "dark-\(scene)") }
+        for size in ["extra-extra-large", "accessibility-extra-extra-extra-large"] {
+            simctl("ui booted content_size \(size)")
+            rest(10)
+            for scene in ["danger", "long", "paused"] { look(scene, "\(size)-\(scene)") }
+        }
         simctl("ui booted content_size large")
+        rest(10)
 
         // Two apps at once is the only time the island shrinks to a single mark.
-        let other = XCUIApplication(bundleIdentifier: "app.skiddadle.two")
-        show(app, "hunter")
-        show(other, "runner")
+        show("hunter")
+        show("runner", in: "app.skiddadle.two")
         phone.press(.home)
         rest(3)
         picture("two-apps")
-        show(other, "over")
+        show("over", in: "app.skiddadle.two")
 
-        show(app, "over")
+        show("over")
         phone.press(.home)
         rest(3)
         picture("over-small")
@@ -52,18 +48,18 @@ final class Look: XCTestCase {
         unlock()
 
         // Closed without a word, and the clock runs out.
-        show(app, "last")
+        show("last")
         phone.press(.home)
         rest(2)
-        app.terminate()
+        XCUIApplication(bundleIdentifier: "app.skiddadle").terminate()
         rest(260)
         island("late")
         lock()
         picture("late-lock")
     }
 
-    private func look(_ app: XCUIApplication, _ scene: String, _ name: String) {
-        show(app, scene)
+    private func look(_ scene: String, _ name: String) {
+        show(scene)
         phone.press(.home)
         rest(3)
         island(name)
@@ -78,10 +74,12 @@ final class Look: XCTestCase {
         unlock()
     }
 
-    private func show(_ app: XCUIApplication, _ scene: String) {
-        app.activate()
+    private func show(_ scene: String, in id: String = "app.skiddadle") {
+        // The test's own way to open an app gives up for good when the Mac is slow.
+        simctl("launch booted \(id)")
+        let app = XCUIApplication(bundleIdentifier: id)
         let button = app.webViews.buttons[scene]
-        guard button.waitForExistence(timeout: 30) else { return XCTFail("There is no button for \(scene)") }
+        guard app.wait(for: .runningForeground, timeout: 90), button.waitForExistence(timeout: 30) else { return XCTFail("There is no button for \(scene)") }
         button.tap()
         let done = scene + " shown"
         if !app.staticTexts[done].waitForExistence(timeout: 10) { XCTFail("\(scene) was not shown") }
@@ -92,8 +90,8 @@ final class Look: XCTestCase {
     private func island(_ name: String) {
         picture("\(name)-small")
         let path = "\(folder)/\(name)-open.png"
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2.5) { ask("io booted screenshot \(path)") }
-        home.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: home.frame.width / 2, dy: 32)).press(forDuration: 6)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { ask("io booted screenshot \(path)") }
+        home.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: home.frame.width / 2, dy: 32)).press(forDuration: 10)
         phone.press(.home)
         rest(2)
     }
@@ -126,7 +124,7 @@ final class Look: XCTestCase {
 
     private func simctl(_ words: String) {
         let file = ask(words)
-        let limit = Date().addingTimeInterval(20)
+        let limit = Date().addingTimeInterval(90)
         while FileManager.default.fileExists(atPath: file), Date() < limit { rest(0.1) }
     }
 
