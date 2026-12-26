@@ -1257,13 +1257,13 @@ describe('rescue', () => {
   it('turns caught runners into hunters as ever if that is on too', () => {
     catchBob({ infection: true });
     expect(bob).toMatchObject({ role: 'hunter', wait: null });
-    expect(events(cat)).toContainEqual({ kind: 'caught', id: bob.id, by: ada.id, how: 'tag', waiting: false });
+    expect(events(cat)).toContainEqual({ kind: 'caught', id: bob.id, by: ada.id, how: 'tag', waiting: false, proof: 'code' });
   });
 
   it('leaves a caught runner waiting, and a free one can set them free', () => {
     const old = (catchBob(), events(bob), bob.tag);
     expect(old).toBe('');
-    expect(events(cat)).toContainEqual({ kind: 'caught', id: bob.id, by: ada.id, how: 'tag', waiting: true });
+    expect(events(cat)).toContainEqual({ kind: 'caught', id: bob.id, by: ada.id, how: 'tag', waiting: true, proof: 'code' });
     expect(about(bob)).toMatchObject({ role: 'out', waiting: true, caughtBy: ada.id, catches: 0 });
     for (const p of [ada, bob, cat, dan]) expect(view(p).game.waiting).toMatchObject([{ id: bob.id, held: 0 }]);
     expect(distance(view(cat).game.waiting[0], spot)).toBeLessThan(1);
@@ -1304,7 +1304,7 @@ describe('rescue', () => {
         all.push(JSON.stringify([game.dirty, ...[ada, eve, fay, late].map((p) => [view(p), events(p), game.fresh.has(p.id)])]));
       }
       const cats = [held(cat), kinds(cat)];
-      return { cats, all: all.map((t) => [...names].reduce((u, [id, name]) => u.replaceAll(id, name), t)) };
+      return { cats, all: all.map((t) => [...names].reduce((u, [id, name]) => u.replaceAll(id, name), t.replaceAll(game.d.beacons, 'beacon-'))) };
     };
     const there = told(spot);
     const away = told(far);
@@ -1495,7 +1495,7 @@ describe('rescue', () => {
     go(cat, at(700));
     wait(7);
     expect(cat).toMatchObject({ role: 'out', caughtHow: 'zone', wait: null });
-    expect(events(ada)).toContainEqual({ kind: 'caught', id: cat.id, by: null, how: 'zone', waiting: false });
+    expect(events(ada)).toContainEqual({ kind: 'caught', id: cat.id, by: null, how: 'zone', waiting: false, proof: null });
     // The host can also call it a day for someone who is waiting.
     send(ada, { t: 'role', id: bob.id, role: 'out' });
     expect(bob).toMatchObject({ role: 'out', caughtHow: 'host', wait: null });

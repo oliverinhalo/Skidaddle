@@ -220,8 +220,11 @@ export class GameRoom extends DurableObject<Env> {
   async locate(token: string, loc: unknown): Promise<boolean> {
     const p = token && this.game?.d.players.find((q) => q.token === token);
     if (!p) return false;
-    const { lat, lng, acc } = (loc ?? {}) as { lat: number; lng: number; acc: number };
-    this.apply(() => this.game!.handle(p.id, { t: 'loc', lat, lng, acc }, Date.now()));
+    const { lat, lng, acc, heard } = (loc ?? {}) as { lat: number; lng: number; acc: number; heard?: [string, number][] };
+    this.apply(() => {
+      this.game!.handle(p.id, { t: 'loc', lat, lng, acc }, Date.now());
+      if (heard) this.game!.handle(p.id, { t: 'heard', heard }, Date.now());
+    });
     return true;
   }
 
