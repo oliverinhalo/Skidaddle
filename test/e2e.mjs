@@ -155,7 +155,7 @@ async function friends() {
   assert.equal(await ada.locator('.pip-mark, .mark-line').count(), 0, 'the hunter saw a runner\u2019s mark');
 
   // One buzz with a hunter near, two when close, three when right there, and one more to say they are gone.
-  await bob.felt('240');
+  await bob.felt('168');
   for (const page of [ada, bob]) {
     assert.deepEqual(await page.evaluate(() => window.said), [], 'a phone spoke before anyone asked it to');
     await page.press('Menu');
@@ -168,14 +168,14 @@ async function friends() {
   await bob.locator('.pocket').getByText('Hunter', { exact: false }).last().waitFor();
   await bob.forget();
   await bob.stand(35, 35);
-  await bob.felt('150,100,150');
+  await bob.felt('105,100,105');
   await bob.stand(15, 15);
-  await bob.felt('100,60,100,60,180');
+  await bob.felt('70,60,70,60,126');
   await bob.heard(/^Hunter, (\d+ metres, \w+|right next to you)/);
-  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '150,100,150').length), 1, 'the same warning came twice');
+  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '105,100,105').length), 1, 'the same warning came twice');
   await bob.screenshot({ path: `${SHOTS}/pocket.png` });
   await bob.stand(5000, 0);
-  await bob.felt('25');
+  await bob.felt('18');
   await bob.locator('.pocket').getByText('Get back in the zone').waitFor();
   await bob.heard(/^Outside the zone. Go \w+/);
   await bob.hold('Hold to open');
@@ -226,7 +226,7 @@ async function rounds() {
   await ada.press('Make the game');
   await ada.locator('.big-code').waitFor();
   const code = new URL(ada.url()).pathname.slice(1);
-  const bob = await phone('rounds-bob', { at: metres(90, 40), colorScheme: 'dark' });
+  const bob = await phone('rounds-bob', { at: metres(50, 20), colorScheme: 'dark' });
   await bob.goto(`${SITE}/${code}`);
   await bob.getByLabel('Your name').fill('Bob');
   await bob.press('Join game');
@@ -283,6 +283,19 @@ async function rounds() {
   await bob.screenshot({ path: `${SHOTS}/rounds.png` });
   // The second round ran for less time than the best Bob's phone knew of, and the first for more.
   assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
+
+  // They set off together, so whoever is far from there is shown the way back, until they have been.
+  assert.equal(await ada.locator('.way-back').count(), 0, 'somebody who never left was shown the way back');
+  await bob.stand(330, 10);
+  await bob.press(/^Back to the start, 3\d\d m, west$/);
+  await bob.locator('.pip-start b').waitFor();
+  assert.equal(await bob.locator('.pip-hunter').count(), 0, 'the replay was still on the map');
+  await bob.waitForTimeout(1200);
+  await bob.screenshot({ path: `${SHOTS}/way-back.png` });
+  await bob.stand(20, 10);
+  await bob.getByText('You are back at the start').waitFor();
+  await bob.locator('.way-back').waitFor({ state: 'detached' });
+  await bob.locator('.pip-start').waitFor({ state: 'detached' });
 
   // Both rounds count, and seeing the results again does not count one twice.
   await ada.reload();
@@ -534,7 +547,7 @@ async function rescue() {
   await bob.screenshot({ path: `${SHOTS}/being-freed.png` });
   assert.equal(await ada.locator('.pip-waiting').evaluate((e) => Number(e.style.getPropertyValue('--held'))), 0, 'the hunter saw a rescue under way');
   assert.deepEqual(await bob.evaluate(() => window.said), [], 'the phone beside the hunter spoke up');
-  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '60').length), 1, 'one short buzz and no more');
+  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '42').length), 1, 'one short buzz and no more');
 
   await bob.getByRole('heading', { name: 'You are free. Go!' }).waitFor();
   await ada.getByText('Bob was set free').waitFor();

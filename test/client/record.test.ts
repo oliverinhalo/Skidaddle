@@ -134,6 +134,16 @@ describe('your record', () => {
     expect(longest(player('me', 'hunter'), [])).toBe(0);
   });
 
+  it('counts the time free of someone put in later from when they came', () => {
+    const late = (at: number, ...freed: Replay['freed']) => {
+      saved.clear();
+      count(game(1, player('me', 'runner')), { ...replay({}, freed), late: { me: (100 + at) * MIN, r: 109 * MIN } });
+      return readTally().free / MIN;
+    };
+    expect(late(7)).toBe(3);
+    expect(late(2, { id: 'me', by: 'h', at: 104 * MIN, until: 109 * MIN })).toBe(2);
+  });
+
   it('counts a game with a rescue once, as a getaway only if they were free at the end', () => {
     const freed = [{ id: 'me', by: 'h', at: 102 * MIN, until: 104 * MIN }];
     const away = game(1, player('me', 'runner'));

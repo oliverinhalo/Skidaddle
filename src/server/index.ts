@@ -264,7 +264,7 @@ export class GameRoom extends DurableObject<Env> {
     if (m.t === 'replay') {
       const { phase, plan } = this.game.d;
       const p = this.game.player(id);
-      if (phase === 'ended' && plan && p && this.game.tookPart(p)) this.send(ws, { t: 'replay', replay: { tracks: this.tracks(), freed: this.game.freed(), plan } });
+      if (phase === 'ended' && plan && p && this.game.tookPart(p)) this.send(ws, { t: 'replay', replay: { tracks: this.tracks(), freed: this.game.freed(), late: this.game.late(), plan } });
       return;
     }
     if (m.t === 'talk') return this.apply(() => (m.on === true ? this.startTalk(ws, id, m.to) : this.endTalk(id)), ws);

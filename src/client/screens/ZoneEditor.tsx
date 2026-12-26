@@ -11,6 +11,7 @@ import { wide } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Segmented, useClearance } from '../ui/kit';
 import { type Named, type SavedZone, nameFor, notePlace, savedZones, zoneWidth } from '../zones';
+import { ShapeOffer, useTapped } from './ShapeOffer';
 import { YourZones } from './YourZones';
 
 const MIN = Math.log(ZONE_LIMITS.minRadius);
@@ -76,6 +77,10 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
     map.goTo(me, 15.5);
   }, [seeking, me]);
 
+  // Only until there is a shape, which it would replace.
+  const spot = mode === 'circle' ? circle.center : points.length < 3 ? points.at(-1) ?? null : null;
+  const [area, takeArea] = useTapped(map, spot, (shape) => typeof checkZone({ type: 'polygon', points: shape }) !== 'string');
+
   const size = mode === 'polygon' && points.length < 3 ? 0 : zoneWidth(draft);
 
   return (
@@ -103,7 +108,14 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
         <Segmented label="Zone shape" value={mode} onChange={setMode}
           options={[{ value: 'circle', label: 'Circle' }, { value: 'polygon', label: 'Tap out a shape' }]} />
         <div className="editor-tip">
-          <span>{mode === 'circle' ? 'Tap the map to move the circle' : points.length < 3 ? 'Tap the map to add corners' : 'Drag corners to adjust, or tap to add more'}</span>
+          {area ? (
+            <ShapeOffer name={area.name} onClick={() => takeArea((shape) => {
+              setMode('polygon');
+              setPoints(shape);
+              map.setZone({ type: 'polygon', points: shape });
+              map.fitZone();
+            })} />
+          ) : <span>{mode === 'circle' ? 'Tap the map to move the circle' : !points.length ? 'Tap a park, or add corners' : points.length < 3 ? 'Tap the map to add corners' : 'Drag corners, or tap to add'}</span>}
           {mode === 'circle' ? <b aria-hidden="true">{wide(size)}</b>
             : <output>{points.length < 3 ? `${points.length} of 3 corners` : !problem && `${wide(size)} wide`}</output>}
         </div>
