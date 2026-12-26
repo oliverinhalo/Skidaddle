@@ -109,7 +109,8 @@ export function keepMap(zone: Zone, askAgain: () => void): () => void {
   const start = () => on && void fill(zone, () => on, askAgain).catch(() => {
     // No signal, or no room on the phone. The next time the signal comes back is soon enough to go on.
   });
-  const timer = setTimeout(() => (window.requestIdleCallback ?? setTimeout)(start), SETTLED);
+  // iPhones cannot say when they are idle.
+  const timer = setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(start, { timeout: SETTLED }) : start()), SETTLED);
   return () => {
     on = false;
     clearTimeout(timer);
