@@ -19,17 +19,12 @@ final class Look: XCTestCase {
     func testLook() {
         continueAfterFailure = true
 
+        // Set before the app is ever opened, as it would be on somebody's phone.
+        simctl("ui booted content_size accessibility-extra-extra-extra-large")
+        simctl("ui booted appearance dark")
         // The Mac has a lot to do just after it has started a phone.
         rest(60)
-        simctl("ui booted appearance dark")
-        for scene in ["runner", "danger", "caught", "hunter", "long"] { look(scene, "dark-\(scene)") }
-        simctl("ui booted appearance light")
-        for scene in ["danger"] { look(scene, "light-\(scene)") }
-        for size in ["extra-extra-large", "accessibility-extra-extra-extra-large"] {
-            simctl("ui booted content_size \(size)")
-            rest(10)
-            look("caught", "\(size)-caught")
-        }
+        for scene in ["danger", "long", "caught", "paused"] { look(scene, "largest-\(scene)") }
     }
 
     private func look(_ scene: String, _ name: String) {

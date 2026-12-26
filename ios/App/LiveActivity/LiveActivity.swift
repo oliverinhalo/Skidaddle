@@ -216,9 +216,8 @@ struct Progress: View {
         .progressViewStyle(.linear)
         .tint(game.urgent ? Color.course : game.side == "hunter" ? Color.hunter : Color.ink)
         // Only the system's own bar moves by itself, and it has round ends. They are cut off here.
-        .padding(.horizontal, -2)
+        .padding(.horizontal, -5)
         .clipped()
-        .dynamicTypeSize(.large)
         .accessibilityHidden(true)
     }
 }
