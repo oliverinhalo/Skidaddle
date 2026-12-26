@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { type GameEvent, type PowerUp, SAYINGS, type StateMsg } from '../../shared/protocol';
+import { type GameEvent, type Proof, type PowerUp, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
 import { notify, nudge, play } from '../fx';
@@ -111,6 +111,14 @@ export async function roughly(): Promise<{ lat: number; lng: number } | null> {
 const PRIZE: Record<PowerUp, string> = { ghost: 'a ghost', decoy: 'a decoy', scan: 'a scan' };
 const CALLS: Record<string, string> = { ...SAYINGS.runner, ...SAYINGS.hunter };
 
+/** The hunter has the sheet open that says the same. */
+const catching = () => !!document.querySelector('.tag-sheet[open]');
+
+/** To the runner, when it was not their own word that did it. */
+const WHY: Record<Proof, string> = {
+  code: '', yes: '', touch: '', judge: '', phones: '. Your phones were side by side.', near: '. They were right next to you.',
+};
+
 function announce(e: GameEvent, s: StateMsg) {
   const mine = (id: string | null) => id === s.you.id;
   const name = (id: string | null) => s.players.find((p) => p.id === id)?.name ?? 'Someone';
@@ -218,12 +226,38 @@ function announce(e: GameEvent, s: StateMsg) {
       }
       play(s.you.role === 'runner' ? 'power' : 'drop');
       return say(e.by ? `${mine(e.by) ? 'You' : name(e.by)} set ${name(e.id)} free` : `${name(e.id)} was set free`, s.you.role === 'hunter' ? 'warn' : 'runner');
+    case 'claimed': {
+      play('alert');
+      // The question comes up by itself. This is for a phone in a pocket.
+      const text = `${name(e.by)} says they caught you`;
+      notify(`${text}. Open the game to answer.`);
+      return speak(text);
+    }
+    case 'unsure':
+      if (mine(e.judge)) {
+        play('alert');
+        notify(`Was ${name(e.id)} caught? You decide.`);
+        return speak(`Was ${name(e.id)} caught? You decide.`);
+      }
+      play('said');
+      if (mine(e.by) && catching()) return;
+      return say(mine(e.id) ? `${name(e.judge)} decides if you were caught` : `${name(e.id)} does not agree. ${name(e.judge)} decides.`, 'warn');
+    case 'cleared':
+      play('back');
+      if (mine(e.by) && catching()) return;
+      return say(mine(e.id) ? 'That catch does not count. You are still in.' : `That one does not count. ${name(e.id)} is still in.`, 'plain');
+    case 'grabbed': {
+      play('alert');
+      const text = `${name(e.by)} is right next to you. Get away!`;
+      notify(text);
+      return speak(text);
+    }
     case 'caught': {
       play(mine(e.by) ? 'gotcha' : 'caught');
       const who = mine(e.id) ? 'You were' : `${name(e.id)} was`;
       if (e.how === 'left') return;
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
-      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' ? '. You can set them free.' : ''}`, 'hunter');
+      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}`, 'hunter');
     }
     case 'ended': {
       const me = s.players.find((p) => p.id === s.you.id);

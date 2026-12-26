@@ -10,7 +10,9 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Hunters** get a frozen snapshot of every runner at each ping, and nothing in between.
 - **The zone** is a circle, any shape you tap out, or a park: tap one and take its outline from the map. It keeps shrinking. The host sees how small it will get, drawn to size on the map. Stay outside too long and hunters see you live.
 - **Off limits**: tap a pond or a building inside the zone, or mark out a road, and nobody may go there. It is hatched on the map, as on an orienteering map, and being in it counts as being outside.
-- **Catching** is confirmed with a four-digit code on the runner's screen, so there are no arguments.
+- **Catching**: the hunter taps the name of who they caught, or types the four digits on the runner's screen. Nobody can make a catch up, and nobody can deny one:
+  - Too far apart, and the server refuses it. The hunter then has to wait 30 seconds, so naming people is no way to find them.
+  - Somewhere near each other, and the runner is asked. If they say no, or nothing, the host decides, and is shown how far apart the two phones were. The host never decides about themselves.
 - **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
 - **Buzzes and sounds** let you play without looking: one buzz when somebody is near (150 m), two when they are close (70 m), three when they are right there (30 m), and others for pings, the zone edge and catches. iPhones cannot buzz from a web page.
@@ -28,11 +30,12 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 
 The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
 
-Three options change the game:
+Four options change the game:
 
 - **Objectives.** Spots appear in the zone. A runner takes one by standing on it for 15 seconds. The runners win as soon as they have them all, and lose if the clock runs out first.
 - **Compass only.** Hunters never see a runner on the map. Each ping gives them just the direction and rough distance to the nearest one.
 - **Rescue.** Caught runners wait where they were caught. A friend sets one free by standing next to them for 10 seconds, and then nobody can catch them for 20. The hunters win once everyone is caught at the same time.
+- **Catch by staying close.** A hunter who stays right next to a runner for 5 seconds catches them, with nobody pressing anything. The runner is warned and can still get away. It is for open places, because it only goes by GPS when that is good.
 
 To try it alone, choose **Play against bots** and tap the map to walk.
 
@@ -113,6 +116,7 @@ npm run build && npm run e2e   # whole games in real browsers
 
 - Locations are sent only while a game is running.
 - The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed, or has asked for help. It is not hidden in the app: it is not there.
+- If a runner says they were not caught, whoever decides is told about how far apart the two phones were, and nobody else is.
 - What you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button. Messages are kept with the game, so that somebody who reconnects can read them.
 - Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
