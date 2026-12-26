@@ -18,6 +18,7 @@ import { roughly } from './Game';
 import { NameForm } from './Home';
 import { COMPASS_ONLY, Modes, mustReach } from './objectives';
 import { SaveMap } from './SaveMap';
+import { TagLine } from './Tags';
 import { TalkLine } from './Talk';
 import { ZoneEditor } from './ZoneEditor';
 
@@ -174,6 +175,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
 
         <TalkLine state={state} />
         <Players state={state} />
+        <TagLine state={state} />
         {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={players.length} /> : <RulesSummary s={game.settings} zone={game.zone} playerCount={players.length} />}
 
         {you.host && (

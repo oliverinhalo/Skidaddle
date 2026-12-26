@@ -213,3 +213,43 @@ describe('leaving', () => {
     expect(store).toMatchObject({ left: {} });
   });
 });
+
+describe('the game this phone is in', () => {
+  const games: Record<string, { phase: string; practice?: boolean }> = {};
+  const inThem = async (...codes: string[]) => {
+    store.games = Object.fromEntries(codes.map((code, i) => [code, { token: 'secret', at: Date.now() - i * 60_000 }]));
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (signal !== 'good') throw new TypeError('Failed to fetch');
+      const game = games[url.split('/').at(-1)!];
+      return { ok: !!game, status: game ? 200 : 404, json: async () => ({ practice: false, ...game }) };
+    });
+    return (await import('../../src/client/net')).net;
+  };
+  beforeEach(() => {
+    Object.assign(games, { BCDFG: { phase: 'ended' }, GHJKL: { phase: 'active' }, MNPQR: { phase: 'active', practice: true } });
+  });
+
+  it('is one that is still on, or else one that has just ended', async () => {
+    expect(await (await inThem('BCDFG', 'GHJKL')).current()).toBe('GHJKL');
+    vi.resetModules();
+    expect(await (await inThem('MNPQR', 'BCDFG', 'STVWX')).current()).toBe('BCDFG');
+    expect(store.games).not.toHaveProperty('STVWX');
+    vi.resetModules();
+    const net = await inThem('MNPQR');
+    expect(await net.current()).toBeNull();
+    expect(await net.unfinished()).toBeNull();
+  });
+
+  it('is the newest one when there is no signal to ask with', async () => {
+    const net = await inThem('BCDFG', 'GHJKL');
+    signal = 'refused';
+    expect(await net.current()).toBe('BCDFG');
+    expect(await net.unfinished()).toBeNull();
+  });
+
+  it('is only offered on the first screen while it is still on', async () => {
+    expect(await (await inThem('BCDFG')).unfinished()).toBeNull();
+    vi.resetModules();
+    expect(await (await inThem('BCDFG', 'GHJKL')).unfinished()).toBe('GHJKL');
+  });
+});

@@ -24,6 +24,8 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(ShellPlugin.class);
         registerPlugin(LivePlugin.class);
+        registerPlugin(NfcPlugin.class);
+        NfcPlugin.forget(this, savedInstanceState);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         if (reopen != null) getBridge().getWebView().loadUrl(reopen);

@@ -25,6 +25,7 @@ import { canSpeak, setVoice, speak, voiceOn } from '../voice';
 import { Compass, LeadReadout } from './Compass';
 import { ObjectiveLine, useHeld } from './objectives';
 import { CaughtScreen, FreeScreen, RescueLine, useRescues } from './Rescue';
+import { TagLine } from './Tags';
 import { PocketTalk, RadioTools, TalkRow, TalkSheet, mayAll, useTalking } from './Talk';
 
 const PITCH = 30;
@@ -833,6 +834,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
         </button>
       </div>
       {!game.practice && <RadioTools />}
+      <TagLine state={state} />
       {/* Up to 50 people, so they wait until someone wants them. */}
       <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
         Players <span className="count">{players.length}</span> <Icon name="chevron" turn={listed ? 180 : 0} />
