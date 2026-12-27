@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import { Packer, unpack } from '../shared/adpcm';
 import { type Channel, VOICE } from '../shared/protocol';
-import { Packer, unpack } from './adpcm';
 import { play, speaker } from './fx';
 import { Jitter, type Slot } from './jitter';
 import micUrl from './mic.worklet.js?url&no-inline';
@@ -455,6 +455,11 @@ class Radio {
 
   private get asleep() {
     return this.live.size > 0 && speaker()?.state !== 'running';
+  }
+
+  /** Voices do not come out of this phone, whatever the reason. */
+  get silent() {
+    return !this.snap.on || speaker()?.state !== 'running';
   }
 
   private show() {
