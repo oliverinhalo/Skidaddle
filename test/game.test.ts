@@ -61,6 +61,16 @@ describe('lobby', () => {
     expect(game.join('\u0000  ', undefined, now).name).toBe('Player');
   });
 
+  it('tells the others who left, by name, and lets them have it back', () => {
+    send(bob, { t: 'leave' });
+    expect(events(ada)).toContainEqual({ kind: 'left', id: bob.id, name: 'Bob' });
+    expect(game.join('Bob', undefined, now).name).toBe('Bob');
+    begin();
+    send(cat, { t: 'leave' });
+    expect(game.join('Cat', undefined, now).name).toBe('Cat');
+    expect(game.join('Cat', undefined, now).name).toBe('Cat 2');
+  });
+
   it('lets only the host change things', () => {
     expect(() => send(bob, { t: 'start' })).toThrow(Refused);
     expect(() => send(bob, { t: 'settings', patch: { duration: 5 } })).toThrow(Refused);

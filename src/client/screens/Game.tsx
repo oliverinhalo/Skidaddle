@@ -174,7 +174,7 @@ function announce(e: GameEvent, s: StateMsg) {
       return toast(`${name(e.id)} joined`);
     case 'left':
       play('leave');
-      return toast(`${name(e.id)} left`);
+      return toast(`${e.name} left`);
     case 'late':
       return toast(`${name(e.id)} joined late. Give them a side in the menu.`);
     case 'host':

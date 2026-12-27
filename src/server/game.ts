@@ -510,7 +510,8 @@ export class Game {
   }
 
   private freeName(name: string) {
-    const taken = new Set(this.d.players.map((p) => p.name.toLowerCase()));
+    // Whoever left during a game is still listed. Most likely this is them again.
+    const taken = new Set(this.d.players.filter((p) => !p.left).map((p) => p.name.toLowerCase()));
     if (!taken.has(name.toLowerCase())) return name;
     for (let i = 2; ; i++) {
       const next = `${[...name].slice(0, NAME_LENGTH - 3).join('')} ${i}`;
@@ -534,7 +535,7 @@ export class Game {
     const { d } = this;
     const p = this.player(id);
     if (!p || p.left) return;
-    this.tell({ kind: 'left', id }, (q) => q.id !== id);
+    this.tell({ kind: 'left', id, name: p.name }, (q) => q.id !== id);
     if (d.pause) d.pause.help = d.pause.help.filter((h) => h !== id);
     this.offFloor(id);
     if (d.phase === 'lobby') {
