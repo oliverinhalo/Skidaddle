@@ -13,11 +13,12 @@ const { posterOn } = await import('../../src/client/screens/poster');
 /** Writes down what is written, and forgets the rest. */
 let said: string[] = [];
 let shapes: string[] = [];
+let discs: number[] = [];
 const g = new Proxy({} as Record<string, unknown>, {
   get: (kept, what: string) => {
     if (what === 'fillText') return (text: string) => said.push(text);
     if (what === 'measureText') return (text: string) => ({ width: text.length * 10 });
-    if (what === 'arc' || what === 'rect') return () => shapes.push(what);
+    if (what === 'arc' || what === 'rect') return (x: number) => (what === 'arc' && discs.push(x), shapes.push(what));
     return kept[what] ?? (() => {});
   },
   set: (kept, what: string, value) => ((kept[what] = value), true),
@@ -72,4 +73,27 @@ it('turns a caught runner into a hunter, or takes them off', async () => {
   };
   expect(await pips(true)).toEqual([2, 1]);
   expect(await pips(false)).toEqual([1, 1]);
+});
+
+it('closes in when the zone has, without a leap, and ends with the whole of it', async () => {
+  // Two runners who stay put, 40 metres apart, in a zone that shrinks to a quarter after five of the ten minutes.
+  const stay = (lng: number) => [[0, 51.5, lng], [10 * MIN, 51.5, lng]] as Replay['tracks'][string];
+  const two = { ...state(false), players: [player('Bob', 'runner'), player('Cat', 'runner')] };
+  const plan = planZone(zone, 0, 10 * MIN, { stages: 1, finalPct: 25, wander: false }, () => 0.5);
+  const { moment, poster } = await posterOn(g, two, { ...replay, plan, tracks: { Bob: stay(-0.16), Cat: stay(-0.16 + 40 / 69_300) }, log: [] });
+  const gap = (draw: () => void) => {
+    discs = [];
+    draw();
+    return Math.abs(discs[0] - discs.at(-1)!);
+  };
+  // A video of twelve seconds, with thirty pictures a second.
+  const pace = (10 * MIN) / 12_000;
+  const gaps = Array.from({ length: 361 }, (_, i) => gap(() => moment((i / 360) * 10 * MIN, pace)));
+  expect(gaps[0]).toBeCloseTo(gap(poster), 5);
+  expect(gaps[150]).toBeCloseTo(gaps[0], 5);
+  expect(gaps[360] / gaps[0]).toBeCloseTo(4, 1);
+  for (let i = 1; i < gaps.length; i++) {
+    expect(gaps[i] / gaps[i - 1]).toBeGreaterThan(0.999);
+    expect(gaps[i] / gaps[i - 1]).toBeLessThan(1.09);
+  }
 });
