@@ -699,7 +699,8 @@ dialog .toasts { top: var(--top); }
 }
 @media (hover: hover) {
   .slab:hover:not(:disabled) { font-stretch: 94%; padding-left: calc(var(--gap) + var(--s2)); }
-  .button:hover:not(:disabled):not(.primary):not(.danger), .place-results button:hover, .stepper button:hover:not(:disabled), .targets button:hover:not(.exposed) { background: var(--well); }
+  /* A veil in the button's own ink, so that it stays readable on any colour. */
+  .button:hover:not(:disabled), .slab:hover:not(:disabled), .place-results button:hover, .stepper button:hover:not(:disabled), .targets button:hover:not(.exposed) { background-image: linear-gradient(color-mix(in srgb, currentColor 7%, transparent) 0 0); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01s !important; scroll-behavior: auto !important; }

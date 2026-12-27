@@ -60,6 +60,8 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const hud = useRef<HTMLDivElement>(null);
   /** Off, keeping me in the middle, or also turning the map to face the way I am going. */
   const [follow, setFollow] = useState<false | 'centre' | 'ahead'>(false);
+  /** What `follow` was when somebody needed help. Nothing once the map has been moved by hand. */
+  const before = useRef<typeof follow | null>(null);
   const [open, setOpen] = useState<'menu' | 'catch' | 'caught' | 'team' | 'all' | null>(null);
   /** What the next tap on the map puts there. */
   const [placing, setPlacing] = useState<'decoy' | 'mark' | null>(null);
@@ -238,7 +240,10 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     if (follow === 'ahead' && (sensor === 'none' || sensor === 'blocked')) toast('No compass here, so the map turns as you walk');
   }, [sensor]);
   useEffect(() => {
-    map.onPan = () => setFollow(false);
+    map.onPan = () => {
+      setFollow(false);
+      before.current = null;
+    };
     return () => {
       map.onPan = null;
     };
@@ -325,9 +330,18 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     return () => clearTimeout(id);
   }, [freeOn]);
 
-  // Someone needs help: drop everything and show where they are.
+  // Someone needs help: drop everything and show where they are. Afterwards the map goes back to how it was.
   useEffect(() => {
-    if (!pause) return;
+    if (!pause) {
+      if (before.current === null) return;
+      // Not before the panel is small again, or the zone would be fitted above it as it was.
+      const id = setTimeout(() => {
+        if (before.current) setFollow(before.current);
+        else if (!follow) showZone();
+        before.current = null;
+      }, 100);
+      return () => clearTimeout(id);
+    }
     setOpen(null);
     setPlacing(null);
     setPocket(false);
@@ -337,6 +351,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   useEffect(() => {
     if (!found) return;
     const [lat, lng] = net.live[inNeed];
+    before.current ??= follow;
     setFollow(false);
     map.goTo({ lat, lng }, 16.5);
   }, [found, inNeed]);
