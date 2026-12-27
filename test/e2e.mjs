@@ -514,6 +514,12 @@ async function rounds() {
   await bob.stand(50, 20);
   await bob.locator('.alarm').waitFor({ state: 'detached' });
 
+  // How far apart these two are on Ada's map says how close it is.
+  const close = async () => {
+    const [me, end] = await ada.still('.pip-me', '.ghost-tag');
+    return Math.hypot(end.x - me.x, end.y - me.y);
+  };
+  const usual = await close();
   // Pressed while the menu is still sliding up, as somebody in a hurry does. It is stopped on its way for as long as that takes.
   const halfway = await bob.addStyleTag({ content: '.sheet[open] { animation-play-state: paused; animation-delay: -0.12s; }' });
   await bob.press('Menu');
@@ -524,6 +530,7 @@ async function rounds() {
   await bob.mouse.up();
   await ada.getByRole('button', { name: /^Bob needs help .* away$/ }).waitFor();
   await ada.locator('.pip-runner.exposed b').waitFor();
+  assert.ok(await close() > usual * 1.5, 'the map did not go to whoever needs help');
   const stopped = await ada.locator('.clock b').textContent();
   await ada.waitForTimeout(2200);
   assert.equal(await ada.locator('.clock b').textContent(), stopped, 'the clock ran during a pause');
@@ -536,6 +543,8 @@ async function rounds() {
   await bob.locator('.paused').waitFor({ state: 'detached' });
   await bob.getByText('The game is back on').first().waitFor();
   await ada.locator('.pip-runner').first().waitFor({ state: 'detached' });
+  await ada.waitForTimeout(1300);
+  assert.ok(Math.abs(await close() - usual) < 3, `the map stayed where the help was: ${await close()} and not ${usual}`);
 
   // A record from an older version, with a part of it broken. It is put in now because a best is told only once.
   const remembered = (free) => bob.evaluate((free) => localStorage.setItem('skiddadle.record', JSON.stringify({ games: 3, far: 'broken', free })), free);
@@ -1740,7 +1749,7 @@ async function talk() {
 /** The smallest phone we support, and a laptop: nothing may spill sideways. */
 async function layouts() {
   for (const viewport of [{ width: 320, height: 568 }, { width: 1280, height: 800 }]) {
-    const page = await phone(`layout-${viewport.width}`, { viewport, isMobile: false });
+    const page = await phone(`layout-${viewport.width}`, { viewport, isMobile: false, hasTouch: viewport.width < 900 });
     const fits = async (where) => {
       const spill = await page.evaluate(() => {
         const wide = [...document.querySelectorAll('button, input, h1, h2, p, output')].filter((e) => {
@@ -1768,13 +1777,31 @@ async function layouts() {
     await fits('zone editor');
     await page.screenshot({ path: `${SHOTS}/editor-${viewport.width}.png` });
     await page.press('Cancel');
+    // Left to chance, now and then this would be the hunter.
+    await page.getByRole('button', { name: / plays as Random/ }).first().click();
+    await page.getByRole('button', { name: / plays as Hunter/ }).first().click();
+    await page.getByRole('button', { name: / plays as Runner/ }).first().waitFor();
     await page.press('Start the game');
-    await page.locator('.side-chip').waitFor();
+    await page.locator('.side-chip.side-runner').waitFor();
     await page.locator('.reveal').waitFor({ state: 'detached' });
     await fits('game');
     await page.press('Menu');
     await fits('menu');
     await page.press('Close');
+    if (viewport.width > 900) {
+      // The mouse on a button makes it stand out, and never takes away its words.
+      await page.getByRole('button', { name: 'Caught?' }).click({ timeout: 25_000 });
+      const button = page.getByRole('button', { name: 'Or hold to say you are caught' });
+      const looks = () => button.evaluate((it) => {
+        const { backgroundColor, backgroundImage, color } = getComputedStyle(it);
+        return { on: matchMedia('(hover: hover)').matches, veil: backgroundImage !== 'none', ink: `${color} on ${backgroundColor}` };
+      });
+      await page.mouse.move(5, 5);
+      const at = await looks();
+      await button.hover();
+      assert.deepEqual(await looks(), { on: true, veil: true, ink: at.ink }, 'a button under the mouse');
+      await page.press('Close');
+    }
     await page.screenshot({ path: `${SHOTS}/game-${viewport.width}.png` });
   }
 }
