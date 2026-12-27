@@ -477,7 +477,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
         {pause ? <>{talk}
           <PausePanel state={state} me={me} bearingOf={map.map.getBearing()} onPick={(at) => { setFollow(false); map.goTo(at, 16.5); }} />
         </> : <>
-        {game.practice && !walked && !placing && you.role !== 'out' && <p className="armed">Tap the map to walk there.</p>}
+        {game.practice && !walked && !placing && !covered && you.role !== 'out' && <p className="armed">Tap the map to walk there.</p>}
         {!placing && you.role !== 'out' && (game.drop || spot) && <div className="lines">
         {game.drop && (
           <button type="button" className="drop-line" onClick={() => { setFollow(false); setDial(false); map.goTo(game.drop!, 16.5); }}>

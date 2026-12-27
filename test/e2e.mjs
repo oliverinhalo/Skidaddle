@@ -1279,6 +1279,12 @@ async function practice() {
   await sheet('Menu').waitFor();
   await solo.goBack();
   await sheet('Menu').waitFor({ state: 'detached' });
+  const hint = solo.getByText('Tap the map to walk there.');
+  await hint.waitFor();
+  await solo.press('Compass');
+  await hint.waitFor({ state: 'detached' });
+  await solo.press('Back to the map');
+  await hint.waitFor();
   await solo.locator('.targets li').first().waitFor({ timeout: 50_000 });
   await solo.press('Menu');
   await solo.press('End game');
