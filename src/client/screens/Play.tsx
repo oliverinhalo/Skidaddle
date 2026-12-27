@@ -8,7 +8,7 @@ import { Facing, leadCall, nearCall, outsideCall, pingCall, timeCall } from '../
 import { compass, useCompass } from '../compass';
 import { type Sound, buzzOn, canBuzz, notify, play, setBuzz, setSound, soundOn } from '../fx';
 import { MapTop } from '../heading';
-import { canFloat, floatOn, setFloat, useMini } from '../live';
+import { canFloat, floatOn, nextPingOf, setFloat, useMini } from '../live';
 import { locator, useMe } from '../location';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { Nearness } from '../near';
@@ -26,7 +26,7 @@ import { statusBarOn, toggleTheme, useTheme } from '../ui/theme';
 import { canSpeak, setVoice, speak, voiceOn } from '../voice';
 import { BackgroundLine } from './Background';
 import { CatchSheet, ClaimSheets, GrabAlarm } from './Catching';
-import { Compass, LeadReadout } from './Compass';
+import { Compass, LeadReadout, NO_PING } from './Compass';
 import { ObjectiveLine, useHeld } from './objectives';
 import { CaughtScreen, FreeScreen, RescueLine, useRescues } from './Rescue';
 import { PocketTalk, RadioTools, TalkRow, TalkSheet, mayAll, useTalking } from './Talk';
@@ -357,7 +357,8 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   };
   const goalLine = <ObjectiveLine key="goal" state={state} me={me} now={now} up={up} held={held} onPick={show} />;
   const rescueLine = <RescueLine key="friend" friends={friends} me={me} now={now} up={up} safeUntil={you.safeUntil} rescues={rescues} onPick={(f) => show([f.at!])} />;
-  const next = zone.stages > 0 && zone.start > now ? Math.min(zone.start, game.nextPing) : game.nextPing;
+  const nextPing = nextPingOf(game);
+  const next = Math.min(zone.stages > 0 && zone.start > now ? zone.start : Infinity, nextPing ?? Infinity);
   const nameOf = (id: string) => byId.get(id)?.name ?? 'Someone';
   const showZone = () => {
     setFollow(false);
@@ -425,13 +426,13 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
               <small>{pause ? 'Paused' : hiding ? 'Head start' : settling ? 'Settling a catch' : `${left} runner${left === 1 ? '' : 's'} left`}</small>
             </div>
             {/* Only whichever comes first. The map shows the zone closing. */}
-            <div className={`next ${next - now < 10_000 ? 'soon' : ''}`}>
-              <small>{next === game.nextPing ? 'Ping in' : 'Shrinks in'}</small>
-              <b><Digits label={next === game.nextPing ? 'Next ping in' : 'The zone shrinks in'}>{clock(next - now)}</Digits></b>
-            </div>
+            {next < Infinity && <div className={`next ${next - now < 10_000 ? 'soon' : ''}`}>
+              <small>{next === nextPing ? 'Ping in' : 'Shrinks in'}</small>
+              <b><Digits label={next === nextPing ? 'Next ping in' : 'The zone shrinks in'}>{clock(next - now)}</Digits></b>
+            </div>}
             <IconButton icon="menu" label="Menu" onClick={() => setOpen('menu')} />
           </div>
-          <i className="bar" style={{ transform: `scaleX(${Math.max(0, Math.min(1, (game.nextPing - now) / (game.settings.pingEvery * 1000)))})` }} />
+          {nextPing && <i className="bar" style={{ transform: `scaleX(${Math.max(0, Math.min(1, (nextPing - now) / (game.settings.pingEvery * 1000)))})` }} />}
         </div>
         {you.grab ? <GrabAlarm state={state} now={now} /> : you.outsideSince !== null && (
           <div className="alarm">
@@ -616,8 +617,8 @@ function HunterPanel({ state, me, now, targets, hiding, talk, bearingOf, onPick,
   return (
     <>
       {hiding ? <p className="empty"><b>Stay put.</b> The runners are getting away. You can go when the clock reaches zero.</p>
-        : game.settings.compassOnly ? <LeadReadout lead={you.lead} me={me} now={now} up={bearingOf} nextPing={game.nextPing} />
-        : !targets.length ? <p className="empty"><b>{game.waiting.length ? 'No free runner' : 'Nobody'} on the map yet.</b> Head for the middle and wait for the first ping.</p>
+        : game.settings.compassOnly ? <LeadReadout lead={you.lead} me={me} now={now} up={bearingOf} nextPing={nextPingOf(game)} />
+        : !targets.length ? <p className="empty"><b>{game.waiting.length ? 'No free runner' : 'Nobody'} on the map yet.</b> {nextPingOf(game) ? 'Head for the middle and wait for the first ping.' : NO_PING}</p>
         : <>
           {last > 0 && <p className="caption">Last ping, {clock(now - last)} ago</p>}
           <ul className="targets">
