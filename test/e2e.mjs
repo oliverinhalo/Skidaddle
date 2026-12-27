@@ -135,7 +135,7 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
       };
       look();
     }), what),
-    press: (label, options) => page.getByRole('button', { name: label, ...options }).click(),
+    press: (label, { trial, ...options } = {}) => page.getByRole('button', { name: label, ...options }).click({ trial }),
   });
 }
 
