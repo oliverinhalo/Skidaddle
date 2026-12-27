@@ -43,24 +43,29 @@ export interface PublicPlayer {
   points: number;
   /** Their phone listens for hunters over Bluetooth, or lets itself be heard. See `You.listen`. */
   witness: boolean;
-  /** They wear an NFC tag, which a hunter can touch with a phone. */
-  wears: boolean;
   /** Which of `GameView.teams` they are in, if there are any. */
   team: number | null;
+  /** How much is left in their phone, once that is little. During a game only their own side is told. */
+  battery: number | null;
+  /** Their phone may not run this in the background, so the game stops for them once it is put away. Said before and after a game. */
+  stops: boolean;
 }
 
+/** Percent. A phone with more than this gets through a game. */
+export const LOW_BATTERY = 20;
+
 /** What a round is worth. An objective or a rescue counts for every runner who was there for it. */
-export const POINTS = { away: 3, catch: 1, objective: 1, rescue: 1 };
+export const POINTS = { away: 3, catch: 1, objective: 1, rescue: 1, vip: 2 };
 /** For the team that was caught last, when nobody got away and there was more than one to catch. */
 export const LAST_TEAM = 2;
 
 export type CatchHow = 'tag' | 'zone' | 'left' | 'host';
 
 /**
- * What settled a catch: the runner's code or word, two phones side by side over Bluetooth, the runner's
- * NFC tag, staying close in a game with automatic catches, or whoever was asked to decide.
+ * What settled a catch: the runner's code or word, two phones side by side over Bluetooth, staying
+ * close in a game with automatic catches, or whoever was asked to decide.
  */
-export type Proof = 'code' | 'yes' | 'phones' | 'touch' | 'near' | 'judge';
+export type Proof = 'code' | 'yes' | 'phones' | 'near' | 'judge';
 
 /** A hunter says they caught someone, and nothing has settled it yet. Only the people in it are told. */
 export interface Claim {
@@ -204,6 +209,8 @@ export interface GameView {
   waiting: Waiting[];
   floor: Floor;
   winner: Side | null;
+  /** For the runners, and for everyone afterwards. Null for the rest, and in a game without one. */
+  vip: string | null;
   pause: Pause | null;
   claims: Claim[];
   /** Rounds finished with this code. */
@@ -250,8 +257,10 @@ export type GameEvent =
   | { kind: 'asks'; id: string }
   /** To the person who asked, or who had it taken back. */
   | { kind: 'floor'; ok: boolean }
-  /** `waiting` is whether they can still be set free. */
-  | { kind: 'caught'; id: string; by: string | null; how: CatchHow; waiting: boolean; proof: Proof | null }
+  /** `waiting` is whether they can still be set free, and `vip` whether that was the VIP, in a game with one. */
+  | { kind: 'caught'; id: string; by: string | null; how: CatchHow; waiting: boolean; proof: Proof | null; vip?: boolean }
+  /** To the runners: the VIP has gone, so this is the new one. */
+  | { kind: 'vip'; id: string }
   /** To the runner: this hunter says they caught you. */
   | { kind: 'claimed'; id: string; by: string }
   /** To the hunter, the runner and the judge: the runner did not agree, so somebody else decides. */
@@ -291,6 +300,10 @@ export type Happening =
   /** The host gave someone a side in the middle of the round, or took them out. */
   | { kind: 'side'; id: string; role: Role }
   | { kind: 'left' | 'scan' | 'ghost' | 'decoy'; id: string }
+  /** Who the VIP was, from the start or after the one before had gone. */
+  | { kind: 'vip'; id: string }
+  /** Nothing was heard from their phone for a while, and then it was back. */
+  | { kind: 'quiet' | 'heard'; id: string }
   | { kind: 'exposed'; id: string; off?: true }
   | { kind: 'looted'; id: string; what: PowerUp }
   | { kind: 'paused'; id: string; help: boolean }
@@ -331,6 +344,9 @@ export type ClientMsg =
   | { t: 'leave' }
   | { t: 'name'; name: string }
   | { t: 'gps'; gps: Gps }
+  /** Percent, or null while there is enough left. */
+  | { t: 'battery'; low: number | null }
+  | { t: 'stops'; on: boolean }
   | { t: 'loc'; lat: number; lng: number; acc: number }
   /** Where this phone was while it had no signal, by server time. Only the replay and the distance use it. */
   | { t: 'trail'; steps: Track }
@@ -365,8 +381,6 @@ export type ClientMsg =
   | { t: 'witness'; on: boolean }
   /** Runners only: the hunters' beacons just heard, and how strongly, in dBm. */
   | { t: 'heard'; heard: [beacon: string, dbm: number][] }
-  /** An NFC tag was touched. For a hunter in a game that is a catch. For anyone else it makes the tag theirs. Null takes theirs off. */
-  | { t: 'touch'; key: string | null }
   | { t: 'ghost' }
   | { t: 'decoy'; at: LatLng }
   | { t: 'scan' }
@@ -428,9 +442,6 @@ export const NEAR_DBM = -75;
 export const GRAB_RANGE = 10;
 export const GRAB_FREE = 15;
 export const GRAB_HOLD = 5_000;
-
-/** What a tag's link ends with: skiddadle…/t/KEY. */
-export const isKey = (s: unknown): s is string => typeof s === 'string' && /^[a-z0-9]{6,24}$/.test(s);
 
 export const LINE_LENGTH = 140;
 /** How many lines the server keeps for people who come back. */

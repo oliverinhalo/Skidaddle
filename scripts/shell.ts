@@ -9,7 +9,7 @@ export function shellId(): string {
   let files: string[];
   try {
     files = execFileSync('git', ['ls-files', '-z', 'android', 'app-shell', 'capacitor.config.ts', 'scripts/sync.mjs'], { encoding: 'utf8' })
-      .split('\0').filter((f) => f && !/\/(test|androidTest)\//.test(f)).sort();
+      .split('\0').filter((f) => f && !/\/(test|androidTest|debug)\//.test(f)).sort();
   } catch {
     return ''; // Not a git checkout. Nothing will offer an update.
   }

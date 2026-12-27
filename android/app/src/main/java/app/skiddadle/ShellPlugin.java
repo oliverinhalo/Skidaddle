@@ -5,6 +5,7 @@ import android.app.ActivityManager;
 import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -21,9 +22,11 @@ import android.os.Vibrator;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.util.Base64;
 import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -47,7 +50,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * What the website cannot do for itself: put a newer version of this app in place, buzz in a pattern, talk, sound an
- * alarm, keep the phone awake, and ask to keep running in the background.
+ * alarm, keep the phone awake, ask to keep running in the background, and share a file.
  *
  * The website decides when to update. Android decides whether to allow it: an update is refused unless
  * it is this same app, signed with the same key, and newer. An app sold on Google Play may not update
@@ -246,6 +249,7 @@ public class ShellPlugin extends Plugin {
         JSObject state = new JSObject();
         state.put("restricted", restricted());
         state.put("allowed", power != null && power.isIgnoringBatteryOptimizations(getContext().getPackageName()));
+        state.put("kept", kept());
         return state;
     }
 
@@ -253,6 +257,18 @@ public class ShellPlugin extends Plugin {
     private boolean restricted() {
         ActivityManager apps = ContextCompat.getSystemService(getContext(), ActivityManager.class);
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && apps != null && apps.isBackgroundRestricted();
+    }
+
+    /** Whether the location service is what keeps the app going out of sight. Android takes that away once an app is restricted. */
+    @SuppressWarnings("deprecation")
+    private boolean kept() {
+        ActivityManager apps = ContextCompat.getSystemService(getContext(), ActivityManager.class);
+        if (apps == null) return true;
+        // Only ever lists what this app runs itself.
+        for (ActivityManager.RunningServiceInfo service : apps.getRunningServices(Integer.MAX_VALUE)) {
+            if (service.foreground) return true;
+        }
+        return false;
     }
 
     /**
@@ -351,6 +367,37 @@ public class ShellPlugin extends Plugin {
             vibrator.vibrate(halves ? VibrationEffect.createWaveform(timings, pushes, -1) : VibrationEffect.createWaveform(timings, -1), use);
         }
         call.resolve();
+    }
+
+    /** Lets the person pick an app to send a picture or a video with. A web page inside an app has no way to do that. */
+    @PluginMethod
+    public void share(PluginCall call) {
+        String name = call.getString("name", "");
+        String type = call.getString("type", "");
+        String data = call.getString("data", "");
+        if (!name.matches("[a-z]+\\.(png|mp4|webm)") || !type.matches("(image|video)/[a-z0-9]+")) {
+            call.reject("That is not something to share.");
+            return;
+        }
+        work.execute(() -> {
+            try {
+                File folder = new File(getContext().getCacheDir(), "shared");
+                if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("There is no room for it.");
+                File file = new File(folder, name);
+                try (OutputStream out = new FileOutputStream(file)) {
+                    out.write(Base64.decode(data, Base64.DEFAULT));
+                }
+                Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
+                Intent send = new Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri);
+                // Lets the app they pick read it, and Android show it above the list.
+                send.setClipData(ClipData.newRawUri("", uri));
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getActivity().startActivity(Intent.createChooser(send, null));
+                call.resolve();
+            } catch (IOException | IllegalArgumentException | ActivityNotFoundException e) {
+                call.reject("Could not share it.", e);
+            }
+        });
     }
 
     /** Reads a line out loud. `now` cuts off the one before, and no text means stop. */

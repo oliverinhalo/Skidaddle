@@ -1,4 +1,4 @@
-import type { Happening, LogEntry, PowerUp, Proof, PublicPlayer, Role } from '../shared/protocol';
+import type { LogEntry, PowerUp, Proof, PublicPlayer, Role } from '../shared/protocol';
 import type { Team } from '../shared/teams';
 import { clock } from './ui/format';
 
@@ -7,10 +7,10 @@ export type LoggedPlayer = Pick<PublicPlayer, 'id' | 'name' | 'startRole' | 'cat
 
 /** How a catch was settled, unless the runner simply agreed or showed their code. */
 const SETTLED: Partial<Record<Proof, string>> = {
-  phones: ', phones side by side', touch: ', by their tag', near: ', who stayed close', judge: ', after a ruling',
+  phones: ', phones side by side', near: ', who stayed close', judge: ', after a ruling',
 };
 const PROVEN: Partial<Record<Proof, string>> = {
-  phones: ', phones side by side', touch: ' by touching their tag', near: ' by staying close', judge: ', after a ruling',
+  phones: ', phones side by side', near: ' by staying close', judge: ', after a ruling',
 };
 export const PRIZE: Record<PowerUp, string> = { ghost: 'a ghost', decoy: 'a decoy', scan: 'a scan' };
 const SIDES: Record<Role, string> = { hunter: 'was made a hunter by the host', runner: 'was made a runner by the host', out: 'was taken out by the host' };
@@ -42,17 +42,24 @@ export function logLines(round: {
   startedAt: number; endedAt: number; winner: string | null; practice: boolean;
 }): LogLine[] {
   const name = (id: string | null) => round.players.find((p) => p.id === id)?.name ?? 'Someone';
-  const words = (e: Happening): Omit<LogLine, 'at'> => {
+  const vip = round.log.findLast((e) => e.kind === 'vip');
+  const words = (e: LogEntry): Omit<LogLine, 'at'> => {
     switch (e.kind) {
       case 'released': return { text: 'The hunters set off' };
       case 'closing': return { text: 'The zone began to close' };
-      case 'caught':
-        return e.by ? { text: `${name(e.by)} caught ${name(e.id)}${(!round.practice && e.proof && PROVEN[e.proof]) || ''}`, side: 'hunter', big: true }
-          : { text: e.how === 'zone' ? `The zone got ${name(e.id)}` : `${name(e.id)} was caught`, side: 'hunter', big: true };
+      case 'caught': {
+        const prize = vip?.id === e.id && vip.at <= e.at;
+        const who = name(e.id) + (prize ? ', the VIP' : '');
+        return e.by ? { text: `${name(e.by)} caught ${who}${(!round.practice && !prize && e.proof && PROVEN[e.proof]) || ''}`, side: 'hunter', big: true }
+          : { text: e.how === 'zone' ? `The zone got ${who}` : `${name(e.id)} was caught`, side: 'hunter', big: true };
+      }
       case 'freed': return { text: `${name(e.by)} set ${name(e.id)} free`, side: 'runner', big: true };
       case 'taken': return { text: `${name(e.id)} took an objective, ${e.left ? `${e.left} to go` : 'the last one'}`, side: 'runner' };
       case 'side': return { text: `${name(e.id)} ${SIDES[e.role]}` };
       case 'left': return { text: `${name(e.id)} left` };
+      case 'vip': return { text: `The VIP was ${name(e.id)}`, side: 'runner' };
+      case 'quiet': return { text: `${name(e.id)} lost signal` };
+      case 'heard': return { text: `${name(e.id)} had signal again` };
       case 'scan': return { text: `${name(e.id)} used a scan`, side: 'hunter' };
       case 'ghost': return { text: `${name(e.id)} slipped a ping`, side: 'runner' };
       case 'decoy': return { text: `${name(e.id)} sent the hunters to a decoy`, side: 'runner' };

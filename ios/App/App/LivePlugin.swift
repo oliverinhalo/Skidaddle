@@ -10,7 +10,8 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "show", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "end", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "floating", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "floating", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "battery", returnType: CAPPluginReturnPromise)
     ]
 
     /// `LiveView` as the website sends it, with times in milliseconds.
@@ -40,6 +41,19 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
         // Anything still there is from before the app was closed.
         clear()
         NotificationCenter.default.addObserver(self, selector: #selector(closing), name: UIApplication.willTerminateNotification, object: nil)
+    }
+
+    /// How full the battery is, which a web page on an iPhone cannot find out. See battery.ts.
+    @objc func battery(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let phone = UIDevice.current
+            phone.isBatteryMonitoringEnabled = true
+            guard phone.batteryLevel >= 0 else { return call.reject("The phone does not say.") }
+            call.resolve([
+                "percent": Int((phone.batteryLevel * 100).rounded()),
+                "charging": phone.batteryState == .charging || phone.batteryState == .full
+            ])
+        }
     }
 
     @objc func show(_ call: CAPPluginCall) {

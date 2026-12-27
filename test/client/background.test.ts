@@ -11,12 +11,14 @@ const Shell = {
   allowBackground: vi.fn(async () => (says = answer)),
 };
 let back: () => void = () => {};
+const renew = vi.fn();
 
 vi.mock('../../src/client/platform', () => ({
   Shell,
   shellCan: () => can,
   store: { get: (key: string, or: unknown) => kept[key] ?? or, set: (key: string, value: unknown) => void (kept[key] = value) },
 }));
+vi.mock('../../src/client/location', () => ({ locator: { renew } }));
 vi.mock('react', () => ({ useSyncExternalStore: (_: unknown, get: () => unknown) => get() }));
 
 const saving = { allowed: false, restricted: false };
@@ -108,6 +110,31 @@ it('sees what was changed in the settings meanwhile', async () => {
   back();
   await settle();
   expect(now()).toEqual({ use: free, ask: false });
+});
+
+it('has the location service started again once it is allowed again, which Android does not do by itself', async () => {
+  await open(saving);
+  says = off;
+  back();
+  await settle();
+  expect(renew).not.toHaveBeenCalled();
+  says = saving;
+  back();
+  await settle();
+  back();
+  await settle();
+  expect(renew).toHaveBeenCalledTimes(1);
+});
+
+it('has it started again when it is gone, also when nobody saw that background use was off', async () => {
+  await open({ ...free, kept: true });
+  back();
+  await settle();
+  expect(renew).not.toHaveBeenCalled();
+  says = { ...free, kept: false };
+  back();
+  await settle();
+  expect(renew).toHaveBeenCalledTimes(1);
 });
 
 it('stays quiet on the website, on iPhones and in older apps', async () => {

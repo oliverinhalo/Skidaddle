@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { followAlarm } from '../alarm';
 import { keepAwake } from '../awake';
-import { type GameEvent, type Proof, SAYINGS, type StateMsg } from '../../shared/protocol';
+import { useLowBattery } from '../battery';
+import { type GameEvent, LOW_BATTERY, type Proof, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
-import { followBackground } from '../background';
+import { followBackground, useBackground } from '../background';
 import { notify, nudge, play } from '../fx';
 import { followGame } from '../live';
 import { locator, useMe } from '../location';
@@ -64,6 +65,28 @@ export function Game({ state }: { state: StateMsg }) {
     const mine = state.players.find((p) => p.id === you.id);
     if (mine && mine.gps !== status) net.send({ t: 'gps', gps: status });
   }, [gps, link, game.practice]);
+  const battery = useLowBattery();
+  useEffect(() => {
+    if (game.practice || link !== 'open') return;
+    if (state.players.some((p) => p.id === you.id && p.battery !== battery)) net.send({ t: 'battery', low: battery });
+  }, [battery, link, game.practice]);
+  const stops = !!useBackground().use?.restricted;
+  useEffect(() => {
+    if (game.practice || link !== 'open' || game.phase !== 'lobby') return;
+    if (state.players.some((p) => p.id === you.id && p.stops !== stops)) net.send({ t: 'stops', on: stops });
+  }, [stops, link, game.practice, game.phase]);
+  // Once when it gets low or the game starts, while the tip can still help, and once more when there is hardly any left.
+  const warned = useRef(Infinity);
+  useEffect(() => {
+    if (!running || !playing || game.practice) return void (warned.current = Infinity);
+    if (battery === null || battery > (warned.current === Infinity ? LOW_BATTERY : LOW_BATTERY / 2) || warned.current <= LOW_BATTERY / 2) return;
+    // Not while the screen is telling them who they are.
+    const id = setTimeout(() => {
+      warned.current = battery;
+      toast(`Your battery is at ${battery}%. The pocket screen uses the least.`, 'warn');
+    }, 6000);
+    return () => clearTimeout(id);
+  }, [battery, running, playing]);
   useEffect(() => {
     if (running && game.practice && game.zone && !locator.walking) {
       const mid = zoneCenter(game.zone);
@@ -130,7 +153,7 @@ const catching = () => !!document.querySelector('.tag-sheet[open]');
 
 /** To the runner, when it was not their own word that did it. */
 const WHY: Record<Proof, string> = {
-  code: '', yes: '', touch: '', judge: '', phones: '. Your phones were side by side.', near: '. They were right next to you.',
+  code: '', yes: '', judge: '', phones: '. Your phones were side by side.', near: '. They were right next to you.',
 };
 
 function announce(e: GameEvent, s: StateMsg) {
@@ -268,11 +291,18 @@ function announce(e: GameEvent, s: StateMsg) {
     }
     case 'caught': {
       play(mine(e.by) ? 'gotcha' : 'caught');
-      const who = mine(e.id) ? 'You were' : `${name(e.id)} was`;
+      const who = mine(e.id) ? 'You were' : `${name(e.id)}${e.vip ? ', the VIP,' : ''} was`;
       const caught = s.players.find((p) => p.id === e.id);
       if (e.how === 'left') return;
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
-      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}`, 'hunter');
+      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}${e.vip === false && s.you.role === 'hunter' ? '. Not the VIP.' : ''}`, 'hunter');
+    }
+    case 'vip': {
+      // Not out loud, where a hunter could hear it.
+      play('alert');
+      const text = mine(e.id) ? 'You are the VIP now. Do not get caught.' : `${name(e.id)} is the VIP now`;
+      notify(text);
+      return toast(text, 'warn');
     }
     case 'wiped': {
       const team = s.game.teams?.list[e.team];
@@ -286,6 +316,8 @@ function announce(e: GameEvent, s: StateMsg) {
       play(side === e.winner ? 'win' : 'lose');
       const line = s.game.teams ? ` ${standingLine(standings(s))}.` : '';
       if (line.length > 2) return notify(`${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}`);
+      const vip = s.players.find((p) => p.id === s.game.vip);
+      if (vip?.caughtAt) return notify('The VIP is caught. Hunters win!');
       if (s.game.settings.objectives) return notify(e.winner === 'runners' ? 'Runners win!' : 'Hunters win!');
       return notify(e.winner === 'runners' ? 'Time is up. Runners win!' : 'Everyone is caught. Hunters win!');
     }

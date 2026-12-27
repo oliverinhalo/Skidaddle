@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Game, type Player, Refused } from '../src/server/game';
+import { Game, type Player } from '../src/server/game';
 import { type LatLng, offset } from '../src/shared/geo';
 import { CLAIM_ASK, CLAIM_JUDGE, CLAIM_WAIT, type ClientMsg, GRAB_HOLD, type GameEvent, type StateMsg } from '../src/shared/protocol';
 import type { Settings } from '../src/shared/settings';
@@ -345,83 +345,5 @@ describe('automatic catches', () => {
     hears(bob, ada, -40);
     wait(60_000);
     expect(bob.role).toBe('runner');
-  });
-});
-
-describe('NFC tags', () => {
-  const key = 'k7m2qxw4';
-
-  it('belong to whoever touches them first, and catch their wearer when a hunter does', () => {
-    send(bob, { t: 'touch', key });
-    expect(view(ada).players.find((p) => p.id === bob.id)!.wears).toBe(true);
-    expect(() => send(ada, { t: 'touch', key })).toThrow(/Bob is already wearing/);
-    begin();
-    send(ada, { t: 'touch', key });
-    expect(caught()).toEqual([expect.objectContaining({ id: bob.id, by: ada.id, proof: 'touch' })]);
-  });
-
-  it('only work where the runner is, so that keeping the link is no use', () => {
-    send(cat, { t: 'touch', key });
-    begin();
-    expect(() => send(ada, { t: 'touch', key })).toThrow(/somewhere else/);
-    expect(() => send(ada, { t: 'touch', key: 'abcdef12' })).toThrow(/No runner wears/);
-    expect(cat.role).toBe('runner');
-  });
-
-  it('do not count from a hunter who does not say where they are', () => {
-    send(cat, { t: 'touch', key });
-    begin();
-    where.delete(ada);
-    wait(32_000);
-    expect(() => send(ada, { t: 'touch', key })).toThrow(/know where you are/);
-    ada.fix = null;
-    expect(() => send(ada, { t: 'touch', key })).toThrow(/know where you are/);
-    expect(cat.role).toBe('runner');
-    go(ada, at(195));
-    send(ada, { t: 'touch', key });
-    expect(caught()).toEqual([expect.objectContaining({ id: cat.id, proof: 'touch' })]);
-  });
-
-  it('do count when it is the runner who went quiet, as far as they can have run since', () => {
-    send(bob, { t: 'touch', key });
-    begin();
-    where.delete(bob);
-    wait(4000);
-    go(ada, at(60));
-    expect(() => send(ada, { t: 'touch', key })).toThrow(/somewhere else/);
-    wait(16_000);
-    send(ada, { t: 'touch', key });
-    expect(caught()).toEqual([expect.objectContaining({ id: bob.id, proof: 'touch' })]);
-  });
-
-  it('are free again when their wearer leaves, and say when they are no use', () => {
-    send(bob, { t: 'touch', key });
-    send(ada, { t: 'touch', key: 'abcdef12' });
-    begin({ infection: true });
-    expect(() => send(ada, { t: 'touch', key: 'abcdef12' })).toThrow(/your own/);
-    send(ada, { t: 'touch', key });
-    expect(bob.role).toBe('hunter');
-    expect(() => send(ada, { t: 'touch', key })).toThrow(/Bob is not a runner/);
-    send(bob, { t: 'leave' });
-    send(cat, { t: 'touch', key });
-    expect(cat.wears).toBe(key);
-  });
-
-  it('cannot be taken off or changed to get away', () => {
-    send(bob, { t: 'touch', key });
-    begin();
-    expect(() => send(bob, { t: 'touch', key: null })).toThrow(Refused);
-    expect(() => send(bob, { t: 'touch', key: 'abcdef12' })).toThrow(Refused);
-    send(dan, { t: 'end' });
-    send(dan, { t: 'again' });
-    const again = game.player(bob.id)!;
-    expect(again.wears).toBe(key);
-    game.handle(bob.id, { t: 'touch', key: null }, now);
-    expect(game.player(bob.id)!.wears).toBeNull();
-  });
-
-  it('take no nonsense', () => {
-    for (const k of ['', 'short', 'UPPERCASE', 'a'.repeat(25), 5, {}]) send(bob, { t: 'touch', key: k } as unknown as ClientMsg);
-    expect(bob.wears).toBeNull();
   });
 });

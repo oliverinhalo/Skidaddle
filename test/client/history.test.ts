@@ -135,6 +135,7 @@ describe('the log in words', () => {
       { kind: 'scan', id: 'Ada' }, { kind: 'ghost', id: 'Bob' }, { kind: 'decoy', id: 'Bob' },
       { kind: 'exposed', id: 'Bob' }, { kind: 'exposed', id: 'Bob', off: true }, { kind: 'looted', id: 'Bob', what: 'ghost' },
       { kind: 'paused', id: 'Ada', help: false }, { kind: 'paused', id: 'Bob', help: true }, { kind: 'resumed' }, { kind: 'wiped', team: 1 },
+      { kind: 'quiet', id: 'Bob' }, { kind: 'heard', id: 'Bob' },
     ])).toEqual([
       'The hunters set off', 'The zone began to close',
       'Ada caught Bob, phones side by side', 'Ada caught Bob',
@@ -144,9 +145,20 @@ describe('the log in words', () => {
       'Ada used a scan', 'Bob slipped a ping', 'Bob sent the hunters to a decoy',
       'Bob was outside the zone, for hunters to see', 'Bob was somewhere off limits, for hunters to see', 'Bob took the supply drop: a ghost',
       'Ada paused the game', 'Bob asked for help', 'The game went on', 'Everyone in The Badgers was caught',
+      'Bob lost signal', 'Bob had signal again',
     ]);
     // In practice every catch is settled the same way.
     expect(texts([{ kind: 'caught', id: 'Bob', by: 'Ada', how: 'tag', proof: 'near' }], { practice: true })).toEqual(['Ada caught Bob']);
+    // Phones keep games from when there were more ways to settle one.
+    expect(texts([{ kind: 'caught', id: 'Bob', by: 'Ada', how: 'tag', proof: 'touch' }])).toEqual(['Ada caught Bob']);
+  });
+
+  it('says who the VIP was, and which catch was the one that counted', () => {
+    const catches = (id: string, more: object = {}) => ({ kind: 'caught', id, by: 'Ada', how: 'tag', proof: 'near', ...more });
+    expect(texts([{ kind: 'vip', id: 'Bob' }, catches('Cat'), catches('Bob')])).toEqual(['The VIP was Bob', 'Ada caught Cat by staying close', 'Ada caught Bob, the VIP']);
+    // Cat was caught and set free before it was their turn.
+    expect(texts([{ kind: 'vip', id: 'Bob' }, catches('Cat'), { kind: 'left', id: 'Bob' }, { kind: 'vip', id: 'Cat' }, catches('Cat', { how: 'zone', by: null })]))
+      .toEqual(['The VIP was Bob', 'Ada caught Cat by staying close', 'Bob left', 'The VIP was Cat', 'The zone got Cat, the VIP']);
   });
 
   it('says how it went for each player', () => {

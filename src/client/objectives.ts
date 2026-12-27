@@ -42,9 +42,14 @@ export const controlPips = (open: Objective[], me: LatLng | null, held: (o: Obje
     acc: me && distance(me, o) < APPROACH ? OBJECTIVE_RANGE : undefined,
   }));
 
-/** Why this side won, when the objectives decided it. */
-export function objectiveVerdict(game: Pick<GameView, 'objectives' | 'winner' | 'startedAt' | 'endedAt'>, players: Pick<PublicPlayer, 'startRole' | 'caughtAt'>[]): string | null {
+/** Why this side won, when the VIP or the objectives decided it. */
+export function verdictOf(
+  game: Pick<GameView, 'objectives' | 'vip' | 'winner' | 'startedAt' | 'endedAt'>, players: Pick<PublicPlayer, 'id' | 'name' | 'startRole' | 'caughtAt'>[],
+): string | null {
   const o = game.objectives;
+  const vip = players.find((p) => p.id === game.vip);
+  if (vip && vip.caughtAt !== null) return `${vip.name}, the VIP, was caught in ${clock(vip.caughtAt - game.startedAt)}`;
+  if (vip && game.winner === 'runners' && !o?.total) return `${vip.name}, the VIP, got away`;
   if (!o?.total) return null;
   const left = o.total - o.taken;
   const took = clock(game.endedAt - game.startedAt);

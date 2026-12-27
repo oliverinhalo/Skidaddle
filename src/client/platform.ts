@@ -17,6 +17,8 @@ export const APK_URL = !native && /Android/.test(navigator.userAgent) ? LATEST_A
 export interface BackgroundUse {
   allowed: boolean;
   restricted: boolean;
+  /** Whether the location service is running, which keeps the game going out of sight. */
+  kept?: boolean;
 }
 
 /** The Android app's own abilities, in ShellPlugin.java. */
@@ -37,16 +39,19 @@ export interface ShellPlugin {
   background(): Promise<BackgroundUse>;
   /** Asks them, or opens the settings where it was turned off. */
   allowBackground(): Promise<BackgroundUse>;
+  /** Hands a file to another app, for the person to pick. `data` is in base64. */
+  share(o: { name: string; type: string; data: string }): Promise<void>;
   addListener(event: 'progress', fn: (e: { percent: number }) => void): Promise<PluginListenerHandle>;
 }
 export const Shell = registerPlugin<ShellPlugin>('Shell');
 /** Apps installed before it existed do not have it. */
 export const hasShell = native && Capacitor.isPluginAvailable('Shell');
 /** Whether the installed app is new enough to have a given ability. */
-export const shellCan = (what: keyof ShellPlugin): boolean => {
+const can = (plugin: string, what: string): boolean => {
   const { PluginHeaders } = Capacitor as { PluginHeaders?: { name: string; methods: { name: string }[] }[] };
-  return hasShell && !!PluginHeaders?.find((p) => p.name === 'Shell')?.methods.some((m) => m.name === what);
+  return native && !!PluginHeaders?.find((p) => p.name === plugin)?.methods.some((m) => m.name === what);
 };
+export const shellCan = (what: keyof ShellPlugin): boolean => can('Shell', what);
 
 /** What someone sees of the game while the app is not in front. */
 export interface LiveView {
@@ -71,17 +76,26 @@ export interface LiveView {
  * The game outside the app. On Android, LivePlugin.java: a live notification, and a small floating map when
  * the app is left. On iPhones, LivePlugin.swift: a Live Activity on the lock screen and Dynamic Island.
  */
+export interface Charge {
+  percent: number;
+  charging: boolean;
+}
+
 export interface LivePlugin {
   /** Starts it, or changes what it says. Times are this phone's own clock, in milliseconds. */
   show(view: LiveView): Promise<void>;
   end(): Promise<void>;
   /** Whether leaving the app should shrink it to a small floating map. Android only. Java will not have a method called float. */
   floating(o: { on: boolean }): Promise<void>;
+  /** iPhone only: an Android page can ask by itself. */
+  battery(): Promise<Charge>;
   /** The app has become a small floating window, or stopped being one. */
   addListener(event: 'mini', fn: (e: { on: boolean }) => void): Promise<PluginListenerHandle>;
 }
 export const Live = registerPlugin<LivePlugin>('Live');
 export const hasLive = native && Capacitor.isPluginAvailable('Live');
+/** Whether the iPhone app can say how full the battery is. Nowhere else on an iPhone can. */
+export const liveKnowsBattery = can('Live', 'battery');
 /** Apps from before the live view never asked for the microphone, so nothing in the phone's settings can allow it. */
 export const tooOldToTalk = native && !hasLive;
 
@@ -139,6 +153,23 @@ export async function shareGame(code: string): Promise<'shared' | 'copied' | 'fa
   } catch {
     return 'failed';
   }
+}
+
+/** Whether this phone can pass a file on to another app, keep it as a download, or neither. */
+export function waysOut(file: File): 'share' | 'save' | null {
+  if (shellCan('share') || navigator.canShare?.({ files: [file] })) return 'share';
+  return native ? null : 'save';
+}
+
+export async function shareFile(file: File): Promise<void> {
+  if (!shellCan('share')) return navigator.share({ files: [file] });
+  const data = await new Promise<string>((done, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => done((reader.result as string).split(',')[1]);
+    reader.onerror = () => fail(reader.error);
+    reader.readAsDataURL(file);
+  });
+  return Shell.share({ name: file.name, type: file.type, data });
 }
 
 export const store = {

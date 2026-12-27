@@ -30,6 +30,7 @@ import {
   type Mark,
   NAME_LENGTH,
   NEAR_DBM,
+  LOW_BATTERY,
   OBJECTIVES_OPEN,
   OBJECTIVE_HOLD,
   OBJECTIVE_RANGE,
@@ -52,9 +53,8 @@ import {
   TOUCH_DBM,
   TRAIL_PART,
   type Waiting,
-  isKey,
 } from '../shared/protocol';
-import { DEFAULTS, type Settings, huntersFor, infectionOn, mergeSettings, objectivesFor, rescueOn } from '../shared/settings';
+import { DEFAULTS, type Settings, huntersFor, infectionOn, mergeSettings, objectivesFor, rescueOn, vipOn } from '../shared/settings';
 import { TEAM_NAMES, type Team, newTeams } from '../shared/teams';
 import {
   type Zone,
@@ -88,9 +88,6 @@ const WRITE_BURST = 5 * WRITE_EVERY;
 const ASK_EVERY = 10_000;
 /** Phones that stand still repeat themselves every 20 seconds, and one that went quiet is not holding anything. */
 const HOLD_FRESH = 30_000;
-/** Phones that hardly move say where they are less often. Beyond this many ms, they may have run on since, in metres a second. */
-const BEHIND = 5000;
-const RUN = 4;
 /** Runners hear that the same rescue has begun no more often than this. */
 const FREEING_EVERY = 30_000;
 const FREED_KEPT = 200;
@@ -127,6 +124,8 @@ export interface Player {
   online: boolean;
   offlineAt: number;
   gps: Gps;
+  battery?: number | null;
+  stops?: boolean;
   bot: boolean;
   fix: Fix | null;
   /** Last point counted towards distance, so GPS jitter does not add up. */
@@ -175,8 +174,6 @@ export interface Player {
   beacon: string;
   /** Runners: the strongest each hunter was heard lately, by their id. */
   heard: Record<string, { dbm: number; at: number }>;
-  /** The key of the NFC tag they wear. */
-  wears: string | null;
   /** When a hunter may next say who they caught. */
   claimAfter: number;
   /** Automatic catches: the hunter who is right next to this runner, and when that is a catch. */
@@ -226,6 +223,8 @@ export interface GameData {
   rounds: number;
   away: Away[];
   objectives: { total: number; taken: number; made: number; open: Spot[] } | null;
+  /** The runner to protect. Kept until the next round, which picks someone else. */
+  vip: string | null;
   floor: Floor;
   lines: Kept[];
   lineId: number;
@@ -294,6 +293,7 @@ export class Game {
     }
     d.settings = { ...DEFAULTS, ...d.settings };
     d.objectives ??= null;
+    d.vip ??= null;
     d.floor ??= { speakers: [], asking: [] };
     d.lines ??= [];
     d.lineId ??= 0;
@@ -315,7 +315,6 @@ export class Game {
       p.witness ??= false;
       p.beacon ??= '';
       p.heard ??= {};
-      p.wears ??= null;
       p.grab ??= null;
       p.team ??= -1;
     }
@@ -351,6 +350,7 @@ export class Game {
       rounds: 0,
       away: [],
       objectives: null,
+      vip: null,
       floor: { speakers: [], asking: [] },
       lines: [],
       lineId: 0,
@@ -400,6 +400,25 @@ export class Game {
     const { d } = this;
     // A pause is no time at all.
     if (d.log.length < LOG_KEPT) d.log.push({ ...what, at: (d.pause?.at ?? now) - d.startedAt });
+  }
+  /** Signal can come and go all game long, and must not crowd out what people look for. */
+  private noteSignal(p: Player, lost: boolean, now: number) {
+    const { log } = this.d;
+    if (!p.fix || p.bot || p.role === 'out' || log.length >= LOG_KEPT / 2) return;
+    if (!lost) {
+      const last = log.findLast((e) => (e.kind === 'quiet' || e.kind === 'heard') && e.id === p.id);
+      if (last?.kind === 'quiet') this.note({ kind: 'heard', id: p.id }, now);
+      return;
+    }
+    // It takes a while to be sure, and other things may have happened since they were last heard.
+    const at = Math.max(0, this.played(p.fix.at));
+    log.splice(log.findLastIndex((e) => e.at <= at) + 1, 0, { kind: 'quiet', id: p.id, at });
+  }
+  /** How far into the round a moment was. A pause is no time at all, so all of it is the moment it began. */
+  private played(when: number): number {
+    const { startedAt, stops } = this.d;
+    const at = stops.find(([at, by]) => when >= at && when < at + by)?.[0] ?? when;
+    return at - startedAt + stops.reduce((sum, [from, by]) => (from >= at ? sum + by : sum), 0);
   }
 
   // ---- joining and leaving -------------------------------------------------
@@ -480,7 +499,6 @@ export class Game {
       witness: false,
       beacon: '',
       heard: {},
-      wears: null,
       claimAfter: 0,
       grab: null,
       team: -1,
@@ -521,7 +539,6 @@ export class Game {
       p.online = false;
       p.offlineAt = now;
       p.left = true;
-      p.wears = null;
       // The old key would let someone who was removed watch the rest of the game.
       p.token = randomId(24);
       if (this.running) {
@@ -577,6 +594,16 @@ export class Game {
         if (m.gps !== 'ok' && m.gps !== 'denied' && m.gps !== 'none') return;
         if (p.gps === m.gps) return;
         p.gps = m.gps;
+        break;
+      case 'battery': {
+        const low = Number.isInteger(m.low) && m.low! >= 0 && m.low! <= LOW_BATTERY ? m.low : null;
+        if (low === (p.battery ?? null)) return;
+        p.battery = low;
+        break;
+      }
+      case 'stops':
+        if (!!p.stops === (m.on === true)) return;
+        p.stops = m.on === true;
         break;
       case 'name': {
         lobby();
@@ -729,9 +756,6 @@ export class Game {
         break;
       case 'heard':
         return this.hear(p, m.heard, now);
-      case 'touch':
-        this.touch(p, m.key, now);
-        break;
       case 'ghost':
         playing();
         this.spend(p, 'ghost');
@@ -1010,8 +1034,17 @@ export class Game {
       p.tag = p.role === 'runner' ? this.freeTag() : '';
       p.fix = p.bot ? { ...this.randomSpot(now), acc: 5, at: now } : null;
     }
+    d.vip = vipOn(s) ? this.pickVip() : null;
+    if (d.vip) this.note({ kind: 'vip', id: d.vip }, now);
     this.tell({ kind: 'started' });
     this.changed(now);
+  }
+
+  /** Never the same one twice in a row, and nobody whose page is closed, unless there is no one else. */
+  private pickVip(): string | null {
+    let from = this.having('runner');
+    for (const fits of [(p: Player) => p.online, (p: Player) => p.id !== this.d.vip]) if (from.some(fits)) from = from.filter(fits);
+    return from[Math.floor(this.random() * from.length)]?.id ?? null;
   }
 
   private huntingTeam(): Set<string> {
@@ -1086,7 +1119,8 @@ export class Game {
         wroteAt: p.wroteAt,
         askedAt: p.askedAt,
         witness: p.witness,
-        wears: p.wears,
+        battery: p.battery,
+        stops: p.stops,
         team: p.team,
       }));
     this.clearTracks = true;
@@ -1135,6 +1169,7 @@ export class Game {
       if (lost === !!p.lost) continue;
       p.lost = lost;
       this.dirty = true;
+      this.noteSignal(p, lost, now);
     }
 
     if (now >= d.nextPing) {
@@ -1640,40 +1675,6 @@ export class Game {
     this.moveClaims(now);
   }
 
-  private touch(p: Player, key: unknown, now: number) {
-    const { d } = this;
-    if (key === null) {
-      // Halfway through, that would be a way out of being caught.
-      if (this.running && p.role === 'runner') throw new Refused('You can take your tag off when the game is over.');
-      p.wears = null;
-      return;
-    }
-    if (!isKey(key)) return;
-    const q = d.players.find((r) => r.wears === key);
-    if (d.phase === 'active' && p.role === 'hunter') {
-      if (d.pause) throw new Refused('The game is paused.');
-      if (q === p) throw new Refused('That is your own tag.');
-      if (q?.role !== 'runner') throw new Refused(q ? `${q.name} is not a runner.` : 'No runner wears that tag.');
-      this.checkTouch(q, p, now);
-      return this.tagged(q, p, 'touch', now);
-    }
-    if (q === p) return;
-    if (q) throw new Refused(`${q.name} is already wearing that tag.`);
-    if (this.running && p.role === 'runner' && p.wears) throw new Refused('You can change your tag when the game is over.');
-    p.wears = key;
-  }
-
-  /** Anyone can keep the link on a tag, so it only works right where the runner is, and not for a hunter who does not say where they are. */
-  private checkTouch(runner: Player, hunter: Player, now: number) {
-    if (this.closeness(runner, hunter, now).how === 'touching') return;
-    const [a, b] = [runner.fix, hunter.fix];
-    if (!b || now - b.at > HOLD_FRESH) throw new Refused('Your phone has to know where you are for a tag to count. Turn on location, then touch it again.');
-    // Never told, so there is nothing to go by. Going quiet must not be a way out of being caught.
-    if (!a) return;
-    const since = [a, b].reduce((sum, { at }) => sum + Math.max(0, now - at - BEHIND), 0);
-    if (distance(a, b) > CLAIM_RANGE + vague(a, b) + (since / 1000) * RUN) throw new Refused('The runner who wears that tag is somewhere else.');
-  }
-
   private nearestHunter(p: Player, within: number): Player | null {
     let best: Player | null = null;
     let bestD = within;
@@ -1699,11 +1700,15 @@ export class Game {
     this.toSidelines(p, to);
     // Only a catch can be undone. Leaving, the zone and the host are for good.
     const wiped = !!this.d.settings.teams && !this.having('runner').some((q) => this.mates(p, q));
-    if (how === 'tag' && rescueOn(this.d.settings) && !wiped) {
+    // Leaving is no catch, so then it is someone else's turn.
+    const vip = p.id === this.d.vip;
+    const lost = vip && (how === 'tag' || how === 'zone');
+    if (how === 'tag' && rescueOn(this.d.settings) && !wiped && !lost) {
       p.wait = { spot: this.whereCaught(p, by, now), held: 0, toldAt: 0 };
       p.powerups = powerups;
     }
-    this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how, waiting: !!p.wait, proof });
+    const which = this.d.vip && (how === 'tag' || how === 'zone') ? { vip } : {};
+    this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how, waiting: !!p.wait, proof, ...which });
     // Leaving and changing sides are written down where they happen, because hunters do that too.
     if (how === 'tag' || how === 'zone') this.note({ kind: 'caught', id: p.id, by: p.caughtBy, how, proof }, now);
     if (wiped) {
@@ -1714,7 +1719,15 @@ export class Game {
         this.note({ kind: 'wiped', team: p.team }, now);
       }
     }
-    this.checkWin(now);
+    if (vip && !lost) {
+      const next = (this.d.vip = this.pickVip());
+      if (next) {
+        this.note({ kind: 'vip', id: next }, now);
+        this.tell({ kind: 'vip', id: next }, (q) => this.side(q) === 'runner');
+      }
+    }
+    if (lost) this.end('hunters', now);
+    else this.checkWin(now);
     this.changed(now);
   }
 
@@ -1796,7 +1809,8 @@ export class Game {
       p.heard = {};
       // Hiding until the end is not getting away if they left the objectives.
       const away = winner === 'runners' && p.startRole === 'runner' && p.caughtAt === null;
-      earned.set(p, p.catches * POINTS.catch + p.took * POINTS.objective + p.rescues * POINTS.rescue + (away ? POINTS.away : 0));
+      const prize = winner === 'hunters' && !!d.vip && this.player(d.vip)?.caughtBy === p.id;
+      earned.set(p, p.catches * POINTS.catch + p.took * POINTS.objective + p.rescues * POINTS.rescue + (away ? POINTS.away : 0) + (prize ? POINTS.vip : 0));
       p.points += earned.get(p)!;
     }
     this.scoreTeams(earned);
@@ -1870,7 +1884,7 @@ export class Game {
       const [when, lat, lng] = step as [number, number, number];
       if (!(Math.abs(lat) <= 85 && Math.abs(lng) <= 180)) continue;
       if (d.stops.some(([at, by]) => when >= at && when < at + by)) continue;
-      const at = when - d.startedAt + d.stops.reduce((sum, [from, by]) => (from >= when ? sum + by : sum), 0);
+      const at = this.played(when);
       if (at < 0 || at > last) continue;
       this.tracks.push([id, at, round(lat), round(lng)]);
       used++;
@@ -2102,6 +2116,7 @@ export class Game {
         waiting: this.waitingFor(viewer),
         floor: this.floorFor(viewer),
         winner: d.winner,
+        vip: d.phase === 'ended' || (this.running && this.side(viewer) === 'runner') ? d.vip : null,
         pause: d.pause,
         claims: this.claimsFor(viewer),
         rounds: d.rounds,
@@ -2143,8 +2158,9 @@ export class Game {
         caughtProof: p.caughtProof,
         points: p.points,
         witness: p.witness,
-        wears: !!p.wears,
         team: d.settings.teams ? p.team : null,
+        stops: !this.running && !!p.stops,
+        battery: !this.running || p.id === viewer.id || this.together(p, viewer) ? p.battery ?? null : null,
       })),
       pings,
       marks,

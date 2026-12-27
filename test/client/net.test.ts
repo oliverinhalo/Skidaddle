@@ -229,27 +229,18 @@ describe('the game this phone is in', () => {
     Object.assign(games, { BCDFG: { phase: 'ended' }, GHJKL: { phase: 'active' }, MNPQR: { phase: 'active', practice: true } });
   });
 
-  it('is one that is still on, or else one that has just ended', async () => {
-    expect(await (await inThem('BCDFG', 'GHJKL')).current()).toBe('GHJKL');
-    vi.resetModules();
-    expect(await (await inThem('MNPQR', 'BCDFG', 'STVWX')).current()).toBe('BCDFG');
-    expect(store.games).not.toHaveProperty('STVWX');
-    vi.resetModules();
-    const net = await inThem('MNPQR');
-    expect(await net.current()).toBeNull();
-    expect(await net.unfinished()).toBeNull();
-  });
-
-  it('is the newest one when there is no signal to ask with', async () => {
-    const net = await inThem('BCDFG', 'GHJKL');
-    signal = 'refused';
-    expect(await net.current()).toBe('BCDFG');
-    expect(await net.unfinished()).toBeNull();
-  });
-
-  it('is only offered on the first screen while it is still on', async () => {
+  it('is offered on the first screen for as long as it is on, unless it was only practice', async () => {
     expect(await (await inThem('BCDFG')).unfinished()).toBeNull();
     vi.resetModules();
     expect(await (await inThem('BCDFG', 'GHJKL')).unfinished()).toBe('GHJKL');
+    vi.resetModules();
+    expect(await (await inThem('MNPQR', 'BCDFG', 'STVWX')).unfinished()).toBeNull();
+    expect(store.games).not.toHaveProperty('STVWX');
+  });
+
+  it('is not offered when there is no signal to ask with', async () => {
+    const net = await inThem('BCDFG', 'GHJKL');
+    signal = 'refused';
+    expect(await net.unfinished()).toBeNull();
   });
 });

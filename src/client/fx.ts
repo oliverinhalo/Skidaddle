@@ -139,12 +139,14 @@ let noteId = 1;
 const unseen = () => native && (document.hidden || document.documentElement.hasAttribute('data-mini'));
 /** An iPhone neither rings nor buzzes for a message without one. It has no sound of this name, so it plays its own. */
 const RING = isIOS ? { sound: 'default' } : {};
+/** Without this, Android first opens its settings to ask about exact alarms, and holds the message back until they return. */
+const NOW = { isExactNotification: false };
 
 /** In the apps, news still arrives with the phone in a pocket, or while the game is too small to read it. */
 export function notify(body: string, { ring = false }: { ring?: boolean } = {}) {
   if (!unseen()) return;
   void import('@capacitor/local-notifications').then(({ LocalNotifications }) =>
-    LocalNotifications.schedule({ notifications: [{ id: noteId++, title: 'Skiddadle', body, ...(ring && RING) }] }),
+    LocalNotifications.schedule({ notifications: [{ id: noteId++, title: 'Skiddadle', body, ...NOW, ...(ring && RING) }] }),
   ).catch(() => {});
 }
 
@@ -164,7 +166,7 @@ export function ring(title: string, body: string) {
   void import('@capacitor/local-notifications').then(async ({ LocalNotifications }) => {
     if (!isIOS) await LocalNotifications.createChannel({ id: 'alarm', name: 'Out of the zone', importance: 5, visibility: 1, vibration: true });
     // The same one each time, so that it comes up again and does not pile up.
-    await LocalNotifications.schedule({ notifications: [{ id: ALARM, title, body, channelId: 'alarm', interruptionLevel: 'timeSensitive', ...RING }] });
+    await LocalNotifications.schedule({ notifications: [{ id: ALARM, title, body, channelId: 'alarm', interruptionLevel: 'timeSensitive', ...NOW, ...RING }] });
   }).catch(() => {});
 }
 

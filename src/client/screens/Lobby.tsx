@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
-import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, objectivesFor, rescueOn } from '../../shared/settings';
+import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import { type Zone, finalRadius, lastCircle } from '../../shared/zone';
 import { useBack } from '../back';
 import { locator, useMe } from '../location';
@@ -17,9 +17,8 @@ import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { roughly } from './Game';
 import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
-import { COMPASS_ONLY, Modes, mustReach } from './objectives';
+import { COMPASS_ONLY, Modes, VIP, mustReach } from './objectives';
 import { SaveMap } from './SaveMap';
-import { TagLine } from './Tags';
 import { TalkLine } from './Talk';
 import { PickTeam, TeamGroups } from './Teams';
 import { WitnessLine } from './Witness';
@@ -110,6 +109,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   }
 
   const waiting = players.filter((p) => !p.bot && p.gps !== 'ok');
+  const stopping = players.filter((p) => p.stops);
+  const empty = players.filter((p) => p.battery !== null);
   const { teams } = game;
   const hunting = teams && players.filter((p) => p.team === teams.hunting).length;
   const blocker =
@@ -185,7 +186,6 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
 
         <TalkLine state={state} />
         <Players state={state} />
-        <TagLine state={state} />
         <BackgroundLine state={state} />
         {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={players.length} hunting={hunting} />
           : <RulesSummary s={game.settings} zone={game.zone} hunters={hunting ?? huntersFor(game.settings, players.length)} />}
@@ -195,6 +195,10 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
             <p>{!game.zone ? 'First, mark where everyone can play.' : blocker ?? (!game.practice && waiting.length
               ? waiting.length > 1 ? `${waiting.length} players need to turn on location.`
                 : waiting[0].id === you.id ? 'You need to turn on location.' : `${waiting[0].name} needs to turn on location.`
+              : stopping.length > 1 ? `${stopping.length} phones have background use turned off.`
+              : stopping.length ? `${stopping[0].id === you.id ? 'Your' : `${stopping[0].name}’s`} phone has background use turned off.`
+              : empty.length > 1 ? `${empty.length} phones have little battery left.`
+              : empty.length ? `${empty[0].id === you.id ? 'Your' : `${empty[0].name}’s`} battery is at ${empty[0].battery}%.`
               : 'Everyone is ready.')}</p>
             {game.zone || game.practice ? (
               <button type="button" className="slab go" disabled={!!blocker} onClick={() => {
@@ -279,6 +283,8 @@ function Players({ state }: { state: StateMsg }) {
           const notes = [
             p.id === game.hostId && !game.practice && 'Host',
             p.bot ? 'Bot' : !p.online ? 'Offline' : !game.practice && p.gps !== 'ok' && (p.gps === 'denied' ? 'Location blocked' : 'Location off'),
+            p.stops && 'Background use off',
+            p.battery !== null && `Battery ${p.battery}%`,
             game.rounds > 0 && !game.practice && `${p.points} point${p.points === 1 ? '' : 's'}`,
           ].filter(Boolean);
           const about = notes.length > 0 && <small>{notes.join(' · ')}</small>;
@@ -363,7 +369,7 @@ function Rules({ settings, zone, playerCount, hunting }: { settings: Settings; z
       <Modes s={s} set={set} />
       <p className="aside now">
         {hunters}, ping every {seconds(s.pingEvery)}{active ? '' : `, ${minutes(s.duration)}`}.
-        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{rescueOn(s) && ` ${RESCUE}`}
+        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{rescueOn(s) && ` ${RESCUE}`}{vipOn(s) && ` ${VIP}`}
       </p>
       <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
         {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
@@ -389,7 +395,7 @@ function Rules({ settings, zone, playerCount, hunting }: { settings: Settings; z
           <Toggle label="Runners see hunters live" hint="When off, they get pings of the hunters instead" value={s.huntersLive} onChange={(huntersLive) => set({ huntersLive })} />
           <Toggle label={s.teams ? 'Runners see their own team' : 'Runners see each other'} value={s.runnersTogether} onChange={(runnersTogether) => set({ runnersTogether })} />
           <h3>Twists</h3>
-          {!s.teams && <Toggle label="Caught runners become hunters" hint={rescueOn(s) ? 'Turns Rescue off' : 'When off, they sit out'} value={s.infection} onChange={(infection) => set(infection ? { infection, rescue: false } : { infection })} />}
+          {!s.teams && <Toggle label="Caught runners become hunters" hint={rescueOn(s) || vipOn(s) ? `Turns ${[rescueOn(s) && 'Rescue', vipOn(s) && 'VIP'].filter(Boolean).join(' and ')} off` : 'When off, they sit out'} value={s.infection} onChange={(infection) => set(infection ? { infection, rescue: false, vip: false } : { infection })} />}
           <Toggle label="Catch by staying close" hint="Right next to a runner for 5 seconds catches them. For open places, where GPS is good" value={s.autoCatch} onChange={(autoCatch) => set({ autoCatch })} />
           <Stepper label="Power-ups each" value={s.powerups} shown={s.powerups ? String(s.powerups) : 'Off'} steps={upTo(0, 5)} onChange={(powerups) => set({ powerups })} />
           <Toggle label="Supply drops" hint="Power-ups land in the zone. First one there gets it" value={s.drops} onChange={(drops) => set({ drops })} />
@@ -418,6 +424,7 @@ function RulesSummary({ s, zone, hunters }: { s: Settings; zone: Zone | null; hu
         <li>{s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.'}</li>
         {s.objectives > 0 && <li>{mustReach(objectivesFor(s))}</li>}
         {s.compassOnly && <li>Compass only. {COMPASS_ONLY}</li>}
+        {vipOn(s) && <li>{VIP}</li>}
         <li>{infectionOn(s) ? 'Caught runners become hunters.' : rescueOn(s) ? RESCUE : 'Caught runners sit out.'}</li>
         {s.autoCatch && <li>A hunter who stays right next to a runner for 5 seconds catches them.</li>}
         {s.drops && <li>Supply drops land in the zone. The first player there gets a power-up.</li>}

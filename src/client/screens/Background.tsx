@@ -37,7 +37,7 @@ export function BackgroundLine({ state }: { state: StateMsg }) {
   if (!use || (use.allowed && !use.restricted) || state.game.practice) return null;
   if (ask && state.game.phase === 'lobby') return null;
   return (
-    <button type="button" className="tag-line" onClick={() => void allowBackground().catch(failed)}>
+    <button type="button" className="setting-line" onClick={() => void allowBackground().catch(failed)}>
       <span>Background use <span className="count">{use.restricted ? 'Off' : 'Limited'}</span></span> <Icon name="chevron" turn={-90} />
     </button>
   );

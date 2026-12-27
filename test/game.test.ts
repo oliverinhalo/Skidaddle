@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
 import { type ClientMsg, type GameEvent, LINES_KEPT, OBJECTIVES_OPEN } from '../src/shared/protocol';
-import { DEFAULTS, type Settings, huntersFor, objectivesFor, rescueOn } from '../src/shared/settings';
+import { DEFAULTS, type Settings, huntersFor, objectivesFor, rescueOn, vipOn } from '../src/shared/settings';
 import { insideBase } from '../src/shared/zone';
 
 const CENTER = { lat: 51.5073, lng: -0.1657 };
@@ -228,6 +228,38 @@ describe('who can see whom', () => {
     send(ada, { t: 'again' });
     send(ada, { t: 'start' });
     expect(game.late()).toEqual({});
+  });
+
+  it('says before a game whose phone would stop it in a pocket', () => {
+    const seen = () => view(ada).players.map((p) => p.stops);
+    expect(seen()).toEqual([false, false, false]);
+    send(bob, { t: 'stops', on: true });
+    expect(seen()).toEqual([false, true, false]);
+    begin();
+    expect(seen()).toEqual([false, false, false]);
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    expect(seen()).toEqual([false, true, false]);
+    send(bob, { t: 'stops', on: false });
+    expect(seen()).toEqual([false, false, false]);
+  });
+
+  it('shows a low battery to everyone in the lobby, and to nobody on the other side once it matters', () => {
+    const seen = () => [ada, bob, cat].map((p) => view(p).players.find((q) => q.id === bob.id)!.battery);
+    send(bob, { t: 'battery', low: 14 });
+    expect(seen()).toEqual([14, 14, 14]);
+    for (const low of [21, -1, 7.5, '9', null]) {
+      send(bob, { t: 'battery', low: low as number });
+      expect(seen()).toEqual([null, null, null]);
+    }
+    send(bob, { t: 'battery', low: 14 });
+    begin();
+    wait(31);
+    expect(seen()).toEqual([null, 14, 14]);
+    send(ada, { t: 'end' });
+    expect(seen()).toEqual([14, 14, 14]);
+    send(ada, { t: 'again' });
+    expect(seen()).toEqual([14, 14, 14]);
   });
 
   it('says when a signal goes and when it is back', () => {
@@ -1699,18 +1731,145 @@ it('carries on a game saved before rescues', () => {
   expect(Object.fromEntries(view(ada).players.map((p) => [p.name, p.points]))).toEqual({ Ada: 1, Bob: 0, Cat: 3 });
 });
 
+describe('the VIP', () => {
+  const who = () => game.player(game.d.vip!)!;
+  const other = () => (who() === bob ? cat : bob);
+  const caught = (p: Player) => {
+    go(ada, p.fix!);
+    send(ada, { t: 'catch', tag: p.tag });
+  };
+  const guard = (patch: Partial<Settings> = {}) => {
+    begin({ vip: true, ...patch });
+    wait(31);
+  };
+
+  it('is a runner, and only the runners are told who', () => {
+    guard();
+    expect([bob, cat]).toContain(who());
+    for (const p of [bob, cat]) expect(view(p).game.vip).toBe(who().id);
+    expect(view(ada).game.vip).toBeNull();
+    const late = game.join('Dan', undefined, now);
+    expect(view(late).game.vip).toBeNull();
+    expect(JSON.stringify(events(ada))).not.toContain('vip');
+  });
+
+  it('is nobody in a game without one, with teams, or where caught runners change sides', () => {
+    expect(vipOn({ ...DEFAULTS, vip: true })).toBe(false);
+    expect(vipOn({ ...DEFAULTS, vip: true, infection: false })).toBe(true);
+    expect(vipOn({ ...DEFAULTS, vip: true, infection: false, teams: 2 })).toBe(false);
+    guard({ infection: true });
+    expect(game.d.vip).toBeNull();
+    caught(bob);
+    expect(events(ada).find((e) => e.kind === 'caught')).not.toHaveProperty('vip');
+  });
+
+  it('loses the game for the runners when caught, whoever else is still free', () => {
+    guard();
+    const vip = who();
+    game.outbox = [];
+    caught(vip);
+    expect(game.d.phase).toBe('ended');
+    expect(game.d.winner).toBe('hunters');
+    expect(other().caughtAt).toBeNull();
+    expect(events(ada).find((e) => e.kind === 'caught')).toMatchObject({ id: vip.id, vip: true, waiting: false });
+    expect(view(ada).game.vip).toBe(vip.id);
+    // A catch, and two more for the one that counts. Nobody got away.
+    expect([ada, bob, cat].map((p) => p.points)).toEqual([3, 0, 0]);
+    expect(game.d.log.map((e) => e.kind)).toEqual(['vip', 'released', 'caught']);
+  });
+
+  it('plays on when someone else is caught, and says that it was not them', () => {
+    guard();
+    const vip = who();
+    game.outbox = [];
+    caught(other());
+    expect(game.d.phase).toBe('active');
+    expect(events(ada).find((e) => e.kind === 'caught')).toMatchObject({ vip: false });
+    expect(view(other()).game.vip).toBeNull();
+    expect(view(ada).game.vip).toBeNull();
+    wait(601);
+    expect(game.d.winner).toBe('runners');
+    expect(vip.points).toBe(3);
+  });
+
+  it('cannot be set free, but the others can', () => {
+    guard({ rescue: true });
+    caught(other());
+    expect(other().wait).not.toBeNull();
+    expect(view(other()).game.vip).toBe(who().id);
+    caught(who());
+    expect(game.d.winner).toBe('hunters');
+  });
+
+  it('is lost to the zone too', () => {
+    guard({ penalty: 'out', grace: 5 });
+    const vip = who();
+    for (let i = 0; i < 8; i++) {
+      go(vip, at(900));
+      go(other(), at(100));
+      wait(1);
+    }
+    expect(vip.caughtHow).toBe('zone');
+    expect(game.d.winner).toBe('hunters');
+    expect(ada.points).toBe(0);
+  });
+
+  it('is somebody else once they leave, or the host moves them, and only the runners hear of it', () => {
+    guard();
+    const [vip, next] = [who(), other()];
+    game.outbox = [];
+    send(vip, { t: 'leave' });
+    expect(game.d.phase).toBe('active');
+    expect(who()).toBe(next);
+    expect(events(next)).toContainEqual({ kind: 'vip', id: next.id });
+    expect(kinds(ada)).not.toContain('vip');
+    send(ada, { t: 'role', id: next.id, role: 'out' });
+    expect(game.d.phase).toBe('ended');
+    expect(game.d.winner).toBe('hunters');
+    expect(game.d.vip).toBeNull();
+  });
+
+  it('is not the same one twice in a row, nor somebody whose page is closed', () => {
+    send(ada, { t: 'settings', patch: { vip: true, infection: false, duration: 10 } });
+    send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+    send(ada, { t: 'pin', id: ada.id, pin: 'hunter' });
+    let last: string | null = null;
+    for (let round = 0; round < 6; round++) {
+      send(ada, { t: 'start' });
+      expect(game.d.vip).not.toBe(last);
+      last = game.d.vip;
+      send(ada, { t: 'end' });
+      send(ada, { t: 'again' });
+      expect(view(bob).game.vip).toBeNull();
+    }
+    game.setOnline(last === bob.id ? cat.id : bob.id, false, now);
+    send(ada, { t: 'start' });
+    expect(game.d.vip).toBe(last);
+  });
+});
+
 describe('the log', () => {
   /** Without the times, and with names for ids. */
   const told = () => game.log().map(({ at: _, ...e }) => Object.fromEntries(
     Object.entries(e).map(([k, v]) => [k, game.d.players.find((p) => p.id === v)?.name ?? v])));
+
+  /** Time goes by, and every phone keeps saying where it is. */
+  const stay = (seconds: number) => {
+    for (let i = 0; i < seconds; i += 10) {
+      wait(Math.min(10, seconds - i));
+      for (const p of [ada, bob, cat]) go(p, game.d.players.find((q) => q.id === p.id)!.fix!);
+    }
+  };
 
   it('writes down what happened, in order', () => {
     begin({ grace: 5, penalty: 'reveal', powerups: 1, drops: false, rescue: true });
     wait(31);
     send(bob, { t: 'ghost' });
     send(cat, { t: 'decoy', at: at(300) });
-    wait(60);
-    for (const [p, m] of [[ada, 0], [bob, 100], [cat, 900]] as const) go(p, at(m));
+    for (let i = 1; i <= 6; i++) {
+      wait(10);
+      for (const [p, m] of [[ada, 0], [bob, 100], [cat, i < 6 ? 200 : 900]] as const) go(p, at(m));
+    }
     send(ada, { t: 'scan' });
     wait(6);
     send(ada, { t: 'catch', tag: bob.tag });
@@ -1752,7 +1911,7 @@ describe('the log', () => {
     const began = now - 1000;
     send(cat, { t: 'pause', help: true });
     const stopped = now;
-    wait(100);
+    stay(100);
     send(ada, { t: 'carryOn' });
     wait(5);
     send(ada, { t: 'catch', tag: bob.tag });
@@ -1763,6 +1922,51 @@ describe('the log', () => {
     send(ada, { t: 'again' });
     send(ada, { t: 'start' });
     expect(game.log()).toEqual([]);
+  });
+
+  it('says when somebody lost their signal, from the moment they were last heard', () => {
+    begin();
+    const last = now;
+    wait(31);
+    for (const p of [ada, cat]) go(p, at(0));
+    send(ada, { t: 'catch', tag: cat.tag });
+    wait(40);
+    go(ada, at(0));
+    expect(game.log().map((e) => [e.kind, e.at])).toEqual([['quiet', last], ['released', last + 30_000], ['caught', last + 31_000]]);
+    go(bob, at(100));
+    wait(1);
+    expect(told().at(-1)).toEqual({ kind: 'heard', id: 'Bob' });
+  });
+
+  it('knows when a signal was lost before, during and after a pause', () => {
+    begin();
+    wait(40);
+    for (const p of [ada, bob, cat]) go(p, at(0));
+    const before = now;
+    wait(10);
+    for (const p of [ada, cat]) go(p, at(0));
+    send(ada, { t: 'pause' });
+    const stopped = now;
+    wait(20);
+    for (const p of [ada, cat]) go(p, at(0));
+    wait(80);
+    go(ada, at(0));
+    send(ada, { t: 'carryOn' });
+    wait(1);
+    expect(game.log().filter((e) => e.kind === 'quiet' || e.kind === 'paused').map((e) => [e.kind, 'id' in e && e.id, e.at - 100_000])).toEqual([
+      ['quiet', bob.id, before], ['paused', ada.id, stopped], ['quiet', cat.id, stopped],
+    ]);
+  });
+
+  it('has nothing to say about a phone that never had its location on', () => {
+    begin();
+    const dan = game.join('Dan', undefined, now);
+    wait(31);
+    send(ada, { t: 'role', id: dan.id, role: 'runner' });
+    wait(2);
+    go(dan, at(50));
+    wait(1);
+    expect(told().filter((e) => e.id === 'Dan').map((e) => e.kind)).toEqual(['side']);
   });
 
   it('is told to nobody while the game is on', () => {

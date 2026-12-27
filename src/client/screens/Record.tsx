@@ -3,7 +3,7 @@ import { type PastGame, forgetGame, forgetGames, pastCount, pastGames } from '..
 import { clearTally, inFull, inShort, readTally } from '../record';
 import { Icon } from '../ui/icons';
 import { Sheet, toast } from '../ui/kit';
-import { PastList, PastSheet } from './PastGames';
+import { PastList, PastSheet, Rivals } from './PastGames';
 import './record.css';
 
 /** Enough to see at a glance. The rest waits behind a button. */
@@ -54,6 +54,7 @@ export function PastGames() {
         </dl>}
         {games.length > 0 && <PastList games={all ? games : games.slice(0, FIRST)} onPick={setPicked} />}
         {!all && games.length > FIRST && <button type="button" className="button past-more" onClick={() => setAll(true)}>Show all {games.length}</button>}
+        <Rivals games={games} />
         <p className="aside" role="status">{sure ? 'Clear every game and your totals for good? You cannot get them back.' : 'Kept only on this phone.'}</p>
         <div className="menu-tools record-end">
           {sure && <button type="button" className="button" onClick={() => setSure(false)}>Keep them</button>}

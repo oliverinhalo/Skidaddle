@@ -16,6 +16,7 @@ import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
 
+    private static final String PAGE = "page";
     /** Where to pick up after the page was stopped, and when that last happened. */
     private static String reopen;
     private static long stoppedAt = Long.MIN_VALUE / 2;
@@ -25,8 +26,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ShellPlugin.class);
         registerPlugin(LivePlugin.class);
         registerPlugin(WitnessPlugin.class);
-        registerPlugin(NfcPlugin.class);
-        NfcPlugin.forget(this, savedInstanceState);
+        // Android may also start all of this afresh by itself, for larger text, or to make room behind another app. The
+        // page that was open then counts for more than the link that first opened the app.
+        if (reopen == null && savedInstanceState != null) reopen = savedInstanceState.getString(PAGE);
+        if (reopen != null) setIntent(new Intent(Intent.ACTION_MAIN));
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         if (reopen != null) getBridge().getWebView().loadUrl(reopen);
@@ -57,6 +60,14 @@ public class MainActivity extends BridgeActivity {
                 return false;
             }
         });
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle state) {
+        super.onSaveInstanceState(state);
+        String page = getBridge().getWebView().getUrl();
+        // Not the page that says there is no connection.
+        if (page != null && page.startsWith(getBridge().getAppUrl())) state.putString(PAGE, page);
     }
 
     /** Everything this app opens comes through here: sharing, settings, the installer, links. */
