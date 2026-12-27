@@ -237,7 +237,9 @@ export type LivePositions = Record<string, [number, number, number]>;
 
 export type GameEvent =
   | { kind: 'joined' | 'left' | 'late' | 'host' | 'ghosted'; id: string }
-  | { kind: 'started' | 'released' | 'pinged' | 'closing' | 'back' }
+  | { kind: 'started' | 'released' | 'closing' | 'back' }
+  /** `decoy` only to the runner who sent one, and nothing to a runner whose spot did not go out. */
+  | { kind: 'pinged'; decoy?: true }
   /** `off` is whether they are somewhere that is off limits, and not outside the zone itself. */
   | { kind: 'outside'; off?: true }
   | { kind: 'exposed'; id: string; off?: true }

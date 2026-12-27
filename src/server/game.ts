@@ -1457,28 +1457,34 @@ export class Game {
 
   private ping(now: number) {
     const { d } = this;
-    const slipped = new Set<string>();
+    const unseen = new Set<string>();
+    const decoys = new Set<string>();
     for (const p of d.players) {
       if (p.role === 'out') continue;
       const armed = p.role === 'runner' ? p.armed : null;
       p.armed = null;
       if (armed === 'ghost') {
-        slipped.add(p.id);
+        unseen.add(p.id);
         this.tell({ kind: 'ghosted', id: p.id }, (q) => q.role !== 'runner' || q.id === p.id);
         this.note({ kind: 'ghost', id: p.id }, now);
         continue;
       }
       const at = armed === 'decoy' ? p.decoyAt : p.fix;
-      if (!at) continue;
+      if (!at) {
+        if (p.role === 'runner') unseen.add(p.id);
+        continue;
+      }
       // A decoy is rounded and aged like the real thing, or it would give itself away.
       const age = p.fix ? Math.round((now - p.fix.at) / 1000) : 0;
       p.pings = [{ lat: round(at.lat), lng: round(at.lng), at: now, age }, ...p.pings].slice(0, PING_HISTORY);
       if (armed !== 'decoy') continue;
       p.decoyAt = null;
+      decoys.add(p.id);
       this.note({ kind: 'decoy', id: p.id }, now);
     }
     if (d.settings.compassOnly) for (const p of this.having('hunter')) p.lead = this.leadFor(p, now);
-    this.tell({ kind: 'pinged' }, (q) => !slipped.has(q.id));
+    this.tell({ kind: 'pinged' }, (q) => !unseen.has(q.id) && !decoys.has(q.id));
+    this.tell({ kind: 'pinged', decoy: true }, (q) => decoys.has(q.id));
     this.dirty = true;
   }
 

@@ -424,6 +424,18 @@ describe('power-ups', () => {
     const { pings } = view(ada);
     expect(pings[bob.id][0].lng).toBeCloseTo(at(400, 270).lng, 6);
     expect(Object.keys(pings[bob.id][0]).sort()).toEqual(Object.keys(pings[cat.id][0]).sort());
+    // Only they hear that it worked.
+    const told = (p: Player) => events(p).find((e) => e.kind === 'pinged');
+    expect(told(bob)).toEqual({ kind: 'pinged', decoy: true });
+    expect([told(ada), told(cat)]).toEqual([{ kind: 'pinged' }, { kind: 'pinged' }]);
+  });
+
+  it('a ping says nothing to a runner whose phone has not said where it is', () => {
+    begin();
+    bob.fix = null;
+    wait(90);
+    expect(kinds(bob)).not.toContain('pinged');
+    expect(kinds(cat)).toContain('pinged');
   });
 
   it('decoy is as old and as exact as the real position would have been', () => {
