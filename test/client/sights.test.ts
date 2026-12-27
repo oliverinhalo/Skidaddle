@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Holding, controlPips, nearestOf, verdictOf } from '../../src/client/objectives';
+import { Holding, controlPips, endCall, nearestOf, verdictOf } from '../../src/client/objectives';
 import { type Spotted, reach, sightsFrom } from '../../src/client/sights';
 import { type LatLng, offset } from '../../src/shared/geo';
 import type { Objective, StateMsg } from '../../src/shared/protocol';
@@ -108,9 +108,9 @@ describe('objectives', () => {
   });
 
   it('say why the game was won', () => {
-    const game = { startedAt: 0, endedAt: 600_000, vip: null };
-    const free = [{ id: 'bob', name: 'Bob', startRole: 'runner' as const, caughtAt: null }];
-    const caught = [{ ...free[0], caughtAt: 305_000 }];
+    const game = { startedAt: 0, endsAt: 600_000, endedAt: 600_000, vip: null };
+    const free = [{ id: 'bob', name: 'Bob', startRole: 'runner' as const, caughtAt: null, caughtHow: null }];
+    const caught = [{ ...free[0], caughtAt: 305_000, caughtHow: 'tag' as const }];
     const some = { total: 5, taken: 3, open: [] };
     expect(verdictOf({ ...game, winner: 'hunters', objectives: some }, free)).toBe('Time ran out with 2 of 5 objectives left');
     expect(verdictOf({ ...game, winner: 'runners', objectives: { ...some, taken: 5 } }, free)).toBe('All 5 objectives taken in 10:00');
@@ -121,5 +121,25 @@ describe('objectives', () => {
     expect(verdictOf({ ...guarded, winner: 'hunters', objectives: some }, caught)).toBe('Bob, the VIP, was caught in 5:05');
     expect(verdictOf({ ...guarded, winner: 'runners', objectives: null }, free)).toBe('Bob, the VIP, got away');
     expect(verdictOf({ ...guarded, winner: 'hunters', objectives: some }, free)).toBe('Time ran out with 2 of 5 objectives left');
+  });
+
+  it('do not say that somebody was caught who left, or that time was up when it was not', () => {
+    const game = { startedAt: 0, endsAt: 600_000, endedAt: 600_000, vip: null, objectives: null };
+    const some = { total: 5, taken: 3, open: [] };
+    const bob = { id: 'bob', name: 'Bob', startRole: 'runner' as const, caughtAt: 100_000, caughtHow: 'tag' as const };
+    const cat = { ...bob, id: 'cat', caughtAt: 200_000, caughtHow: 'left' as const };
+    const early = { ...game, endedAt: 200_000 };
+    expect(verdictOf({ ...early, winner: 'hunters' }, [bob, cat])).toBe('The last runner left after 3:20');
+    expect(verdictOf({ ...early, winner: 'hunters', objectives: some }, [cat, bob])).toBe('The last runner left after 3:20');
+    expect(endCall({ ...early, winner: 'hunters' }, [bob, cat])).toBe('The last runner left. Hunters win!');
+    // Whoever left before that changes nothing.
+    expect(verdictOf({ ...early, winner: 'hunters' }, [{ ...bob, caughtAt: 200_000 }, { ...cat, caughtAt: 100_000 }])).toBeNull();
+    expect(endCall({ ...early, winner: 'hunters' }, [{ ...bob, caughtAt: 200_000 }, { ...cat, caughtAt: 100_000 }])).toBe('Everyone is caught. Hunters win!');
+    const free = [{ ...bob, caughtAt: null, caughtHow: null }];
+    expect(endCall({ ...game, winner: 'runners' }, free)).toBe('Time is up. Runners win!');
+    expect(endCall({ ...early, winner: 'runners' }, free)).toBe('Runners win!');
+    expect(endCall({ ...game, winner: 'runners', objectives: some }, free)).toBe('Runners win!');
+    expect(endCall({ ...game, winner: 'hunters', objectives: some }, free)).toBe('Time is up. Hunters win!');
+    expect(endCall({ ...early, winner: 'hunters', vip: 'bob' }, [bob, { ...cat, caughtAt: null, caughtHow: null }])).toBe('The VIP is caught. Hunters win!');
   });
 });

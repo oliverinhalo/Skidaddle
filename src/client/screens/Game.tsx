@@ -13,6 +13,7 @@ import { PRIZE } from '../log';
 import { MapEngine } from '../map/engine';
 import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
+import { endCall } from '../objectives';
 import { SERVER, native } from '../platform';
 import { amWaiting, mySide } from '../rescue';
 import { standingLine, standings, withMe } from '../teams';
@@ -316,11 +317,7 @@ function announce(e: GameEvent, s: StateMsg) {
       const side = me?.startRole === 'hunter' ? 'hunters' : 'runners';
       play(side === e.winner ? 'win' : 'lose');
       const line = s.game.teams ? ` ${standingLine(standings(s))}.` : '';
-      if (line.length > 2) return notify(`${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}`);
-      const vip = s.players.find((p) => p.id === s.game.vip);
-      if (vip?.caughtAt) return notify('The VIP is caught. Hunters win!');
-      if (s.game.settings.objectives) return notify(e.winner === 'runners' ? 'Runners win!' : 'Hunters win!');
-      return notify(e.winner === 'runners' ? 'Time is up. Runners win!' : 'Everyone is caught. Hunters win!');
+      return notify(line.length > 2 ? `${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}` : endCall(s.game, s.players));
     }
   }
 }
