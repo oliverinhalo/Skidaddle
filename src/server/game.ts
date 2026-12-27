@@ -563,6 +563,8 @@ export class Game {
       p.token = randomId(24);
       if (this.running) {
         if (p.role !== 'out' || p.wait) this.note({ kind: 'left', id }, now);
+        // Nobody has to answer someone who has gone, also not while the clock stands still.
+        for (const c of d.claims.filter((q) => q.by === id)) this.settle(c, null, now);
         if (p.role === 'runner') this.takeOut(p, null, 'left', now, null, 'out');
         else p.role = 'out';
         p.wait = null;
@@ -1881,6 +1883,8 @@ export class Game {
     }
     this.scoreTeams(earned);
     this.tell({ kind: 'ended', winner });
+    // The host left when only latecomers were still here, and from now on one of those will do.
+    if (this.player(d.hostId)?.left) this.passHost(d.hostId);
     this.changed(now);
   }
 

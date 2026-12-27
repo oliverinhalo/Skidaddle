@@ -17,6 +17,7 @@ import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } 
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
 import { initialOf } from '../ui/format';
+import { aim } from './aim';
 import { Keeper, type View } from './keep';
 import { drew, fromKept, missed, viaKept } from './kept';
 import keptUrl from './kept.worker.js?url';
@@ -404,14 +405,14 @@ export class MapEngine {
     if (this.sleeping) return void (this.missed.view = () => this.fitZone({ pitch, instant: true }));
     const points = this.zoneNow(this.base);
     this.fit(points, { pitch, instant });
-    const view = this.viewOf(points);
+    const view = this.viewOf(points, pitch);
     this.whole = view && { view, pitch };
   }
 
   /** Moves the map if it shows the whole zone and has to, now that the zone, the players or the room for them are different. */
   keepZone() {
     if (!this.whole || !this.base || this.sleeping) return;
-    const view = this.viewOf(this.zoneNow(this.base));
+    const view = this.viewOf(this.zoneNow(this.base), this.whole.pitch);
     if (view && this.keeper.moves(this.whole.view, view, performance.now())) this.fitZone({ pitch: this.whole.pitch });
   }
 
@@ -423,11 +424,10 @@ export class MapEngine {
     return [...zoneRing(base, circleAt(this.live, this.clock())), ...others];
   }
 
-  private viewOf(points: LatLng[]): View | null {
-    const to = this.map.cameraForBounds(around(points), { padding: this.room(EDGE), bearing: 0, maxZoom: CLOSEST });
-    if (!to?.center || to.zoom === undefined) return null;
-    const { x, y } = MercatorCoordinate.fromLngLat(to.center);
-    return { zoom: to.zoom, x: x * 512, y: y * 512 };
+  private viewOf(points: LatLng[], pitch: number, edge = EDGE): View | null {
+    const { clientWidth: w, clientHeight: h } = this.map.getContainer();
+    const places = points.map((p) => MercatorCoordinate.fromLngLat(p)).map(({ x, y }): [number, number] => [x, y]);
+    return aim(places, w, h, this.room(edge), pitch, CLOSEST);
   }
 
   /** Whether the closest tiles there are get drawn while the whole of a zone is on the screen. */
@@ -441,7 +441,10 @@ export class MapEngine {
     if (this.sleeping) return void (this.missed.view = () => this.fit(points, { pitch, instant: true, edge }));
     this.letGo();
     this.zooming.until = 0;
-    this.map.fitBounds(around(points), { padding: this.room(edge), pitch, bearing: 0, maxZoom: CLOSEST, duration: instant ? 0 : 900 });
+    const view = this.viewOf(points, pitch, edge);
+    if (!view) return;
+    const center = new MercatorCoordinate(view.x / 512, view.y / 512).toLngLat();
+    this.map.flyTo({ center, zoom: view.zoom, pitch, bearing: 0, duration: instant ? 0 : 900 });
   }
 
   goTo(p: LatLng, zoom?: number, { instant = false, bearing }: { instant?: boolean; bearing?: number } = {}) {
