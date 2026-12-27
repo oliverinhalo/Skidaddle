@@ -165,7 +165,10 @@ class Net {
       body: JSON.stringify({ practice }),
     });
     if (res.status === 429) throw new Error('Too many new games at once. Wait a minute.');
-    if (!res.ok) throw new Error('Could not make a game. Try again.');
+    if (!res.ok) {
+      const body = await res.json().catch(() => null) as { error?: string } | null;
+      throw new Error(body?.error || 'Could not make a game. Try again.');
+    }
     const { code, hostKey } = (await res.json()) as { code: string; hostKey: string };
     this.update({ bye: null });
     this.visit(code);

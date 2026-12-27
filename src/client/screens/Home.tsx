@@ -22,7 +22,9 @@ export function Home() {
   const update = useAppUpdate();
   const themeRef = useRef(theme);
   themeRef.current = theme;
-  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'more' | null>(null);
+  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'more' | null>(
+    () => new URLSearchParams(location.search).get('payment') === 'complete' ? 'account' : null,
+  );
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -46,6 +48,9 @@ export function Home() {
       await net.create(name, practice);
     } catch (e) {
       setProblem(explain(e));
+      if (e instanceof Error && (e.message.startsWith('Sign in to host') || e.message.startsWith('Buy a single-game'))) {
+        setOpen('account');
+      }
     }
     setBusy(false);
   };

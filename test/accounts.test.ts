@@ -24,7 +24,7 @@ function storeFor(adminEmail = 'admin@example.com') {
       sql: {
         exec: (query: string, ...values: (string | number)[]) => {
           const statement = db.prepare(query);
-          if (/^\s*SELECT/i.test(query)) {
+          if (/^\s*SELECT/i.test(query) || /^\s*UPDATE[\s\S]*RETURNING/i.test(query)) {
             const rows = statement.all(...values);
             return { toArray: () => rows };
           }
@@ -50,6 +50,12 @@ describe('account storage', () => {
     expect(await store.accountForSession('session-hash')).toMatchObject({ id: 'user-1' });
     expect(await store.adminForSession('session-hash')).toBe(true);
     expect(await store.adminForSession('bad-session')).toBe(false);
+    expect(store.availableHostPasses('user-1')).toBe(1);
+    expect(store.consumeHostPass('user-1', 'admin@example.com', 'GAME1')).toBe(true);
+    expect(store.availableHostPasses('user-1')).toBe(0);
+    store.createChallenge('challenge-2', 'user-1', 'next-hash', Date.now() + 60_000);
+    await store.verifyChallenge('challenge-2', 'next-hash', 'session-2', Date.now() + 60_000);
+    expect(store.availableHostPasses('user-1')).toBe(0);
   });
 
   it('compresses consented replay data and lets the owner delete their own leaderboard entry', async () => {
@@ -96,5 +102,29 @@ describe('account storage', () => {
 
     expect(store.searchAccounts('lovelace')).toEqual([{ name: 'Ada Lovelace', email: 'ada@example.com', lifetime: 1 }]);
     expect(store.searchAccounts('GRACE@')).toEqual([{ name: 'Grace Hopper', email: 'grace@example.com', lifetime: 0 }]);
+  });
+
+  it('grants a paid game pass once, consumes it once, and makes a lifetime pass unlimited', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    store.createAccount('player@example.com', 'Player', 'salt', 'hash', 'player');
+    store.createChallenge('player-challenge', 'player', 'player-code', Date.now() + 60_000);
+    await store.verifyChallenge('player-challenge', 'player-code', 'player-session', Date.now() + 60_000);
+    store.createPayment('payment-game', 'player', 'player@example.com', 'game', 50);
+    store.setPaymentReference('payment-game', 'sumup-game');
+
+    expect(store.completePayment('sumup-game', 50, 'GBP')).toBe(true);
+    expect(store.completePayment('sumup-game', 50, 'GBP')).toBe(true);
+    expect(store.availableHostPasses('player')).toBe(2);
+    expect(store.consumeHostPass('player', 'player@example.com', 'GAME2')).toBe(true);
+    expect(store.availableHostPasses('player')).toBe(1);
+    expect(store.completePayment('sumup-game', 500, 'GBP')).toBe(false);
+
+    store.createPayment('payment-life', 'player', 'player@example.com', 'lifetime', 500);
+    store.setPaymentReference('payment-life', 'sumup-life');
+    expect(store.completePayment('sumup-life', 500, 'GBP')).toBe(true);
+    expect(store.canHost('player', 'player@example.com')).toBe(true);
+    expect(store.consumeHostPass('player', 'player@example.com', 'GAME3')).toBe(true);
+    expect(store.hasLifetimePass('player', 'player@example.com')).toBe(true);
   });
 });

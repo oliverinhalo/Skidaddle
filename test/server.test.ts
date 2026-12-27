@@ -22,7 +22,7 @@ async function up() {
   mkdirSync('dist', { recursive: true });
   server = spawn(
     process.execPath,
-    ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--port', String(PORT), '--inspector-port', '0', '--persist-to', state, '--show-interactive-dev-session=false'],
+    ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--var', 'DEV_UNPAID_HOSTING:true', '--port', String(PORT), '--inspector-port', '0', '--persist-to', state, '--show-interactive-dev-session=false'],
     { stdio: 'ignore', detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } },
   );
   for (let i = 0; i < 150; i++) {
@@ -104,6 +104,12 @@ it('keeps account APIs private and requires email delivery before signup', async
   })).status).toBe(503);
   expect((await fetch(`${URL}/api/admin/stats`)).status).toBe(403);
   expect((await fetch(`${URL}/api/admin/accounts?q=player`)).status).toBe(403);
+  expect((await fetch(`${URL}/api/payments/checkout`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ pass: 'game' }),
+  })).status).toBe(401);
+  expect((await fetch(`${URL}/api/payments/status?reference=00000000000000000000000000000000`)).status).toBe(401);
   expect((await fetch(`${URL}/api/leaderboard`)).status).toBe(200);
 });
 
