@@ -1895,22 +1895,40 @@ async function layouts() {
     await page.press('Compass');
     assert.equal(await onTop('.compass'), 'it', 'the last seconds hide the compass');
     await page.press('Back to the map');
-    if (viewport.width > 900) {
-      // The mouse on a button makes it stand out, and never takes away its words.
-      await page.getByRole('button', { name: 'Caught?' }).click({ timeout: 25_000 });
-      const button = page.getByRole('button', { name: 'Or hold to say you are caught' });
-      const looks = () => button.evaluate((it) => {
-        const { backgroundColor, backgroundImage, color } = getComputedStyle(it);
-        return { on: matchMedia('(hover: hover)').matches, veil: backgroundImage !== 'none', ink: `${color} on ${backgroundColor}` };
-      });
-      await page.mouse.move(5, 5);
-      const at = await looks();
-      await button.hover();
-      assert.deepEqual(await looks(), { on: true, veil: true, ink: at.ink }, 'a button under the mouse');
-      await page.press('Close');
-    }
     await page.screenshot({ path: `${SHOTS}/game-${viewport.width}.png` });
   }
+
+  // The mouse on a button makes it stand out, and never takes away its words. Not against a bot, which can be there first.
+  const ada = await phone('layout-mouse', { viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
+  const bob = await phone('layout-hunter', { at: metres(200, 0) });
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  await bob.goto(ada.url());
+  await bob.getByLabel('Your name').fill('Bob');
+  await bob.press('Join game');
+  await bob.locator('.waiting-line').waitFor();
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByRole('button', { name: /^Bob plays as Random/ }).click();
+  await ada.getByRole('button', { name: /^Bob plays as Hunter/ }).waitFor();
+  await ada.getByRole('button', { name: /^Blitz/ }).click();
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
+  await ada.press('Start the game');
+  await ada.locator('.side-chip.side-runner').waitFor();
+  await ada.getByRole('button', { name: 'Caught?' }).click({ timeout: 45_000 });
+  const button = ada.getByRole('button', { name: 'Or hold to say you are caught' });
+  const looks = () => button.evaluate((it) => {
+    const { backgroundColor, backgroundImage, color } = getComputedStyle(it);
+    return { on: matchMedia('(hover: hover)').matches, veil: backgroundImage !== 'none', ink: `${color} on ${backgroundColor}` };
+  });
+  await ada.mouse.move(5, 5);
+  const at = await looks();
+  await button.hover();
+  assert.deepEqual(await looks(), { on: true, veil: true, ink: at.ink }, 'a button under the mouse');
 }
 
 /** An open page moves to a new version by itself, but never in the middle of a game. */
