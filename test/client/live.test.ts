@@ -53,7 +53,7 @@ function game(role: 'hunter' | 'runner' | 'out', change: { game?: Partial<StateM
       code: 'BCDFG', phase: 'active', practice: false, settings: DEFAULTS, zone: { type: 'circle', center: home, radius: 500 },
       live: { base: { type: 'circle', center: home, radius: 500 }, from: circle, to: circle, start: 0, end: 0, stage: 0, stages: 0 },
       hostId: 'Ana', startedAt: T - 12 * MIN, hideUntil: T - 10 * MIN, endsAt: T + 20 * MIN, endedAt: 0, nextPing: T + MIN,
-      drop: null, objectives: null, waiting: [], floor: { speakers: [], asking: [] }, winner: null, pause: null, claims: [], rounds: 0, teams: null, ...change.game,
+      drop: null, objectives: null, vip: null, waiting: [], floor: { speakers: [], asking: [] }, winner: null, pause: null, claims: [], rounds: 0, teams: null, ...change.game,
     },
     you: { id: 'Me', role, host: false, tag: '', powerups: { ghost: 0, decoy: 0, scan: 0 }, armed: null, lastPing: null, outsideSince: null, lead: null, safeUntil: null, grab: null, beacon: null, listen: [], ...change.you },
     players: change.players ?? [player('Me', role), player('Ana', role === 'hunter' ? 'runner' : 'hunter'), player('Ben', 'runner')],

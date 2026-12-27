@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { type Lead, type Ping, type PublicPlayer, type Role, type StateMsg } from '../../shared/protocol';
-import { objectivesFor } from '../../shared/settings';
+import { objectivesFor, vipOn } from '../../shared/settings';
 import { edgeAt, lastCircle, offDistance, wayBack, zoneEdge } from '../../shared/zone';
 import { useBack } from '../back';
 import { Facing, leadCall, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
@@ -178,7 +178,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       const side = t.p.role === 'hunter' ? 'hunter' : 'runner';
       pips.push(
         t.live
-          ? { id: t.p.id, kind: side, side, label: t.p.name, note: talking.has(t.p.id) ? 'talking' : undefined, why: pause?.help.includes(t.p.id) ? 'needs help' : t.p.exposed ? (edgeAt(zone, t.at, now).off ? 'off limits' : 'outside the zone') : undefined, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], pulse: t.p.role === 'hunter' && threat < CLOSE && away(t.at) < CLOSE ? Math.floor(now / 6000) : 0, ...t.at }
+          ? { id: t.p.id, kind: side, side, label: t.p.name, note: talking.has(t.p.id) ? 'talking' : t.p.id === game.vip ? 'VIP' : undefined, why: pause?.help.includes(t.p.id) ? 'needs help' : t.p.exposed ? (edgeAt(zone, t.at, now).off ? 'off limits' : 'outside the zone') : undefined, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], pulse: t.p.role === 'hunter' && threat < CLOSE && away(t.at) < CLOSE ? Math.floor(now / 6000) : 0, ...t.at }
           : { id: t.p.id, kind: 'ping', side, label: t.p.name, note: old(t.when) ? clock(now - t.when) : undefined, fresh: fade(t.when), pulse: t.when, ...t.at },
       );
     }
@@ -419,7 +419,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
               <b><Digits label={hiding ? 'Head start' : 'Time left'}>{clock(deadline - now)}</Digits></b>
             </div>
             <div className="side">
-              <h1 className={`side-chip side-${you.role}`}>{you.role === 'hunter' ? 'Hunter' : runner ? 'Runner' : waiting ? 'Caught' : 'Watching'}</h1>
+              <h1 className={`side-chip side-${you.role}`}>{you.role === 'hunter' ? 'Hunter' : runner ? (game.vip === you.id ? 'VIP' : 'Runner') : waiting ? 'Caught' : 'Watching'}</h1>
               <small>{pause ? 'Paused' : hiding ? 'Head start' : `${left} runner${left === 1 ? '' : 's'} left`}</small>
             </div>
             {/* Only whichever comes first. The map shows the zone closing. */}
@@ -515,6 +515,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
 
       {!pause && deadline - now < 11_500 && <LastSeconds at={deadline} />}
       <RoleReveal role={mySide(state)} startedAt={game.startedAt} now={now} objectives={objectivesFor(game.settings)}
+        vip={vipOn(game.settings) ? (game.vip === you.id ? 'you' : byId.get(game.vip!)?.name ?? 'someone') : undefined}
         team={myTeam(state)?.name} against={game.teams?.list[game.teams.hunting].name} />
       {(open === 'team' || open === 'all') && <TalkSheet state={state} start={open} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
       {pocket && you.role !== 'out' && (
@@ -712,8 +713,8 @@ function LastSeconds({ at }: { at: number }) {
 
 const REVEAL = 4200;
 
-function RoleReveal({ role, startedAt, now, objectives, team, against }: {
-  role: Role; startedAt: number; now: number; objectives: number; team?: string; against?: string;
+function RoleReveal({ role, startedAt, now, objectives, vip, team, against }: {
+  role: Role; startedAt: number; now: number; objectives: number; vip?: string; team?: string; against?: string;
 }) {
   const [shown, setShown] = useState<{ role: Role; turned: boolean } | null>(null);
   const last = useRef<Role | null>(null);
@@ -727,13 +728,16 @@ function RoleReveal({ role, startedAt, now, objectives, team, against }: {
     return () => clearTimeout(id);
   }, [role]);
   const hunter = shown?.role === 'hunter';
-  const lead = shown?.turned ? 'Now you are a' : 'You are a';
-  const what = hunter ? 'Hunter' : 'Runner';
+  const precious = vip === 'you' && !hunter;
+  const lead = `${shown?.turned ? 'Now you are' : 'You are'} ${precious ? 'the' : 'a'}`;
+  const what = hunter ? 'Hunter' : precious ? 'VIP' : 'Runner';
   const sides = team && (hunter ? `You are with ${team}. ` : `You are with ${team}, up against ${against}. `);
   const how = (sides ?? '') + (objectives
     ? hunter ? `Catch them all, or keep them from their ${objectives === 1 ? 'objective' : `${objectives} objectives`} until time is up.`
       : `Reach ${objectives === 1 ? 'the objective' : `all ${objectives} objectives`} before time is up, and do not get caught.`
-    : !hunter ? 'Get away, stay in the zone, outlast the clock.' : shown?.turned ? 'Go and get the rest of them.' : 'Wait for the signal, then catch them all.');
+    : !hunter ? 'Get away, stay in the zone, outlast the clock.' : shown?.turned ? 'Go and get the rest of them.' : 'Wait for the signal, then catch them all.')
+    + (!vip ? '' : hunter ? ' One of them is the VIP. Catch that one and you win at once.'
+      : precious ? ' If they catch you the hunters win, but they do not know it is you.' : ` ${vip} is the VIP. If they are caught, the hunters win.`);
   return <>
     <p className="unseen" role="status">{shown && `${lead} ${what}. ${how}`}</p>
     {shown && (
@@ -817,7 +821,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
             const row = <>
               <i className={`mark ${p.role}`} />
               <span className="who"><b>{p.name}{p.id === you.id && ' (you)'}</b>{about && <small>{about}</small>}</span>
-              <span className={`pin side-${p.role}`}>{p.waiting ? 'Caught' : p.role === 'out' ? 'Out' : p.role === 'hunter' ? 'Hunter' : 'Runner'}</span>
+              <span className={`pin side-${p.role}`}>{p.waiting ? 'Caught' : p.role === 'out' ? 'Out' : p.role === 'hunter' ? 'Hunter' : p.id === game.vip ? 'VIP' : 'Runner'}</span>
             </>;
             return (
               <li key={p.id}>

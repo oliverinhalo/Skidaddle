@@ -286,12 +286,15 @@ function announce(e: GameEvent, s: StateMsg) {
     }
     case 'caught': {
       play(mine(e.by) ? 'gotcha' : 'caught');
-      const who = mine(e.id) ? 'You were' : `${name(e.id)} was`;
+      const who = mine(e.id) ? 'You were' : `${name(e.id)}${e.vip ? ', the VIP,' : ''} was`;
       const caught = s.players.find((p) => p.id === e.id);
       if (e.how === 'left') return;
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
-      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}`, 'hunter');
+      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}${e.vip === false && s.you.role === 'hunter' ? '. Not the VIP.' : ''}`, 'hunter');
     }
+    case 'vip':
+      play('alert');
+      return say(mine(e.id) ? 'You are the VIP now. Do not get caught.' : `${name(e.id)} is the VIP now`, 'warn');
     case 'wiped': {
       const team = s.game.teams?.list[e.team];
       const left = new Set(s.players.filter((p) => p.role === 'runner' && p.team !== e.team).map((p) => p.team)).size;
@@ -304,6 +307,8 @@ function announce(e: GameEvent, s: StateMsg) {
       play(side === e.winner ? 'win' : 'lose');
       const line = s.game.teams ? ` ${standingLine(standings(s))}.` : '';
       if (line.length > 2) return notify(`${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}`);
+      const vip = s.players.find((p) => p.id === s.game.vip);
+      if (vip?.caughtAt) return notify('The VIP is caught. Hunters win!');
       if (s.game.settings.objectives) return notify(e.winner === 'runners' ? 'Runners win!' : 'Hunters win!');
       return notify(e.winner === 'runners' ? 'Time is up. Runners win!' : 'Everyone is caught. Hunters win!');
     }

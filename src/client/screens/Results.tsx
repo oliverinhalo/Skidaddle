@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { LAST_TEAM, POINTS, type PublicPlayer, type StateMsg } from '../../shared/protocol';
-import { infectionOn, rescueOn } from '../../shared/settings';
+import { infectionOn, rescueOn, vipOn } from '../../shared/settings';
 import { zoneStateAt } from '../../shared/zone';
 import { useBack } from '../back';
 import { useKept } from '../history';
@@ -8,7 +8,7 @@ import { fateOf, logLines } from '../log';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { type Moment, momentsOf, placeAt, waitingAt } from '../moments';
 import { net, useNet } from '../net';
-import { objectiveVerdict } from '../objectives';
+import { verdictOf } from '../objectives';
 import { useBest } from '../record';
 import { standingLine, standings } from '../teams';
 import { clock, metres } from '../ui/format';
@@ -179,7 +179,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         <i className={`mark ${p.startRole}`} />
         <span className="who">
           <b>{p.name}{p.id === you.id && ' (you)'}</b>
-          <small>{fate}{freed > 0 && `, set free ${freed === 1 ? 'once' : `${freed} times`}`}{p.startRole === 'runner' && p.catches ? `, then caught ${p.catches}` : ''}</small>
+          <small>{p.id === game.vip && 'VIP. '}{fate}{freed > 0 && `, set free ${freed === 1 ? 'once' : `${freed} times`}`}{p.startRole === 'runner' && p.catches ? `, then caught ${p.catches}` : ''}</small>
           {badges[p.id] && <span className="badges">{badges[p.id].map((b) => <i key={b}>{b}</i>)}</span>}
         </span>
         <span className="far">{metres(p.distance)}</span>
@@ -187,13 +187,13 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     );
   };
 
-  const points = `${POINTS.away} points for getting away${game.settings.objectives > 0 ? ' with every objective taken' : ''}, ${POINTS.catch} for each catch${game.settings.objectives > 0 ? `, ${POINTS.objective} for each objective` : ''}${rescueOn(game.settings) ? `, ${POINTS.rescue} for each friend set free` : ''}`;
+  const points = `${POINTS.away} points for getting away${game.settings.objectives > 0 ? ' with every objective taken' : ''}, ${POINTS.catch} for each catch${game.settings.objectives > 0 ? `, ${POINTS.objective} for each objective` : ''}${rescueOn(game.settings) ? `, ${POINTS.rescue} for each friend set free` : ''}${vipOn(game.settings) ? `, ${POINTS.vip} more for catching the VIP` : ''}`;
 
   return (
     <div ref={panel} className="panel results">
       <header className={`verdict side-${game.winner === 'hunters' ? 'hunter' : 'runner'}`}>
         <h1>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
-        <p>{objectiveVerdict(game, players) ?? (game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`)}</p>
+        <p>{verdictOf(game, players) ?? (game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`)}</p>
         {game.teams && <p>{standingLine(standings(state))}</p>}
         {best && <p className="best">{best}</p>}
       </header>

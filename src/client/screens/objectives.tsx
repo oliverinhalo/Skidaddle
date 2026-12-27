@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { OBJECTIVE_HOLD, type Objective, type StateMsg } from '../../shared/protocol';
-import { DEFAULTS, RANGES, type Settings, objectivesFor, rescueOn } from '../../shared/settings';
+import { DEFAULTS, RANGES, type Settings, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import type { Me } from '../location';
 import { Holding, nearestOf, onIt } from '../objectives';
 import { clock, metres } from '../ui/format';
@@ -51,13 +51,21 @@ export const mustReach = (n: number) =>
   `Runners must reach ${n === 1 ? 'the objective' : `all ${n} objectives`} before time is up, or the hunters win.`;
 export const COMPASS_ONLY = 'Hunters get a direction and a distance at each ping, not a spot on the map.';
 
-/** In the lobby: the three ways to make it a different game, in sight of anyone setting one up. */
+export const VIP = 'One runner is the VIP, and only the runners know who. If the hunters catch that one, they win.';
+
+/** In the lobby: the ways to make it a different game, in sight of anyone setting one up. */
 export function Modes({ s, set }: { s: Settings; set: (patch: Partial<Settings>) => void }) {
   const goals = objectivesFor(s);
   const most = Math.min(RANGES.objectives[1], s.duration);
   const rescue = rescueOn(s);
-  // Nobody can be set free where caught runners change sides, so one turns the other off, and back on after.
+  const vip = vipOn(s);
+  // Neither works where caught runners change sides, so each turns that off, and the last one turns it back on.
   const joined = useRef(DEFAULTS.infection);
+  const twist = (next: { rescue?: boolean; vip?: boolean }) => {
+    if (!rescue && !vip) joined.current = s.infection;
+    const on = { rescue, vip, ...next };
+    set({ ...next, infection: on.rescue || on.vip ? false : joined.current });
+  };
   return <>
     <div className="modes">
       <button type="button" aria-pressed={goals > 0} onClick={() => set({ objectives: goals ? 0 : Math.min(5, most) })}>
@@ -66,13 +74,14 @@ export function Modes({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
       <button type="button" aria-pressed={s.compassOnly} onClick={() => set({ compassOnly: !s.compassOnly })}>
         <b>Compass only</b><small>Hunters only get directions</small>
       </button>
-      <button type="button" aria-pressed={rescue} onClick={() => {
-        if (rescue) return set({ rescue: false, infection: joined.current });
-        joined.current = s.infection;
-        set({ rescue: true, infection: false });
-      }}>
+      <button type="button" aria-pressed={rescue} onClick={() => twist({ rescue: !rescue })}>
         <b>Rescue</b><small>{s.teams ? 'Teams can free their own' : 'Friends can free caught runners'}</small>
       </button>
+      {!s.teams && (
+        <button type="button" aria-pressed={vip} onClick={() => twist({ vip: !vip })}>
+          <b>VIP</b><small>One runner to protect</small>
+        </button>
+      )}
     </div>
     {goals > 0 && (
       <Stepper label="How many objectives" value={goals} shown={String(goals)} steps={Array.from({ length: most }, (_, i) => i + 1)} onChange={(objectives) => set({ objectives })} />

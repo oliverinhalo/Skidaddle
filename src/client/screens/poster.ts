@@ -4,7 +4,7 @@ import { infectionOn } from '../../shared/settings';
 import { baseRing, circleAt, zoneCenter, zoneRing, zoneStateAt } from '../../shared/zone';
 import { logLines } from '../log';
 import { placeAt, waitingAt } from '../moments';
-import { objectiveVerdict } from '../objectives';
+import { verdictOf } from '../objectives';
 import { standings } from '../teams';
 import { clock, metres } from '../ui/format';
 
@@ -192,7 +192,7 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
     const free = runners.filter((p) => p.caughtAt === null).length;
     banner(
       hunters ? 'Hunters win' : 'Runners win',
-      objectiveVerdict(game, players) ?? (hunters ? `All ${runners.length} caught in ${clock(game.endedAt - game.startedAt)}` : `${free} of ${runners.length} got away`),
+      verdictOf(game, players) ?? (hunters ? `All ${runners.length} caught in ${clock(game.endedAt - game.startedAt)}` : `${free} of ${runners.length} got away`),
       ...(hunters ? [C.hunter, C.ink] as const : [C.ink, C.paper] as const),
     );
     course(() => {

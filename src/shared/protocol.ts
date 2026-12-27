@@ -55,7 +55,7 @@ export interface PublicPlayer {
 export const LOW_BATTERY = 20;
 
 /** What a round is worth. An objective or a rescue counts for every runner who was there for it. */
-export const POINTS = { away: 3, catch: 1, objective: 1, rescue: 1 };
+export const POINTS = { away: 3, catch: 1, objective: 1, rescue: 1, vip: 2 };
 /** For the team that was caught last, when nobody got away and there was more than one to catch. */
 export const LAST_TEAM = 2;
 
@@ -209,6 +209,8 @@ export interface GameView {
   waiting: Waiting[];
   floor: Floor;
   winner: Side | null;
+  /** For the runners, and for everyone afterwards. Null for the rest, and in a game without one. */
+  vip: string | null;
   pause: Pause | null;
   claims: Claim[];
   /** Rounds finished with this code. */
@@ -255,8 +257,10 @@ export type GameEvent =
   | { kind: 'asks'; id: string }
   /** To the person who asked, or who had it taken back. */
   | { kind: 'floor'; ok: boolean }
-  /** `waiting` is whether they can still be set free. */
-  | { kind: 'caught'; id: string; by: string | null; how: CatchHow; waiting: boolean; proof: Proof | null }
+  /** `waiting` is whether they can still be set free, and `vip` whether that was the VIP, in a game with one. */
+  | { kind: 'caught'; id: string; by: string | null; how: CatchHow; waiting: boolean; proof: Proof | null; vip?: boolean }
+  /** To the runners: the VIP has gone, so this is the new one. */
+  | { kind: 'vip'; id: string }
   /** To the runner: this hunter says they caught you. */
   | { kind: 'claimed'; id: string; by: string }
   /** To the hunter, the runner and the judge: the runner did not agree, so somebody else decides. */
@@ -296,6 +300,8 @@ export type Happening =
   /** The host gave someone a side in the middle of the round, or took them out. */
   | { kind: 'side'; id: string; role: Role }
   | { kind: 'left' | 'scan' | 'ghost' | 'decoy'; id: string }
+  /** Who the VIP was, from the start or after the one before had gone. */
+  | { kind: 'vip'; id: string }
   /** Nothing was heard from their phone for a while, and then it was back. */
   | { kind: 'quiet' | 'heard'; id: string }
   | { kind: 'exposed'; id: string; off?: true }

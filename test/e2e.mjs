@@ -587,6 +587,88 @@ async function compass() {
 }
 
 /** Three phones: a runner is caught, and a friend sets them free with the hunter standing right there. */
+async function vip() {
+  const ada = await phone('vip-ada');
+  const bob = await phone('vip-bob', { at: metres(150, 0) });
+  const cat = await phone('vip-cat', { at: metres(-150, 0), colorScheme: 'dark' });
+  // Everything the hunter's phone is told, whether or not it shows it.
+  const told = [];
+  ada.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => typeof payload === 'string' && payload !== 'pong' && told.push(JSON.parse(payload))));
+
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const code = new URL(ada.url()).pathname.slice(1);
+  for (const [page, name] of [[bob, 'Bob'], [cat, 'Cat']]) {
+    await page.goto(`${SITE}/${code}`);
+    await page.getByLabel('Your name').fill(name);
+    await page.press('Join game');
+    await page.locator('.waiting-line').waitFor();
+  }
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  await ada.getByRole('button', { name: /^Blitz/ }).click();
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
+  // Like Rescue, it needs caught runners to stay out of the hunt. The two can be on together, and the last one off puts that back.
+  const mode = (name) => ada.getByRole('button', { name }), join = ada.getByRole('switch', { name: /^Caught runners become hunters/ });
+  const on = async () => [await mode(/^VIP/).getAttribute('aria-pressed') === 'true', await mode(/^Rescue/).getAttribute('aria-pressed') === 'true', await join.isChecked()];
+  assert.deepEqual(await on(), [false, false, true]);
+  await mode(/^VIP/).click();
+  assert.deepEqual(await on(), [true, false, false]);
+  await mode(/^Rescue/).click();
+  assert.deepEqual(await on(), [true, true, false]);
+  await mode(/^VIP/).click();
+  assert.deepEqual(await on(), [false, true, false]);
+  await mode(/^Rescue/).click();
+  assert.deepEqual(await on(), [false, false, true]);
+  await mode(/^VIP/).click();
+  await bob.getByText(/^One runner is the VIP/).waitFor();
+  await mode(/^VIP/).scrollIntoViewIfNeeded();
+  await ada.screenshot({ path: `${SHOTS}/vip-lobby.png` });
+  await ada.press('Start the game');
+
+  await Promise.all([ada, bob, cat].map((page) => page.locator('.reveal').waitFor()));
+  const isBob = (await bob.locator('.reveal b').textContent()) === 'VIP';
+  const [star, friend, name, other] = isBob ? [bob, cat, 'Bob', 'Cat'] : [cat, bob, 'Cat', 'Bob'];
+  await star.locator('.reveal').getByText('If they catch you the hunters win').waitFor();
+  await friend.locator('.reveal').getByText(`${name} is the VIP. If they are caught, the hunters win.`).waitFor();
+  await ada.locator('.reveal').getByText('One of them is the VIP. Catch that one and you win at once.').waitFor();
+  await star.waitForTimeout(500);
+  await Promise.all([[ada, 'hunter'], [star, 'star'], [friend, 'friend']].map(([page, who]) => page.screenshot({ path: `${SHOTS}/vip-reveal-${who}.png` })));
+  await Promise.all([ada, bob, cat].map((page) => page.locator('.reveal').waitFor({ state: 'detached' })));
+  assert.equal(await star.locator('.side-chip').textContent(), 'VIP');
+  assert.equal(await friend.locator('.side-chip').textContent(), 'Runner');
+  await friend.locator('.pip-runner', { hasText: 'VIP' }).locator('b').first().waitFor();
+  await friend.screenshot({ path: `${SHOTS}/vip-friend.png` });
+
+  const caught = async (page, east) => {
+    await ada.stand(east, 5);
+    await page.press('Caught?');
+    const tag = await page.locator('.tag-code').textContent();
+    await ada.press('Catch a runner');
+    await ada.press('Their code');
+    for (const digit of tag) await ada.locator('.keypad').getByRole('button', { name: digit, exact: true }).click();
+  };
+  await ada.getByText('The hunt is on').first().waitFor();
+  await caught(friend, isBob ? -150 : 150);
+  await ada.getByText(`${other} was caught by you. Not the VIP.`).first().waitFor();
+  await ada.screenshot({ path: `${SHOTS}/vip-not.png` });
+  const before = told.length;
+  assert.ok(told.every((m) => !m.game?.vip && m.e?.kind !== 'vip'), 'the hunter was told who the VIP is');
+  assert.ok(before > 5);
+  await caught(star, isBob ? 150 : -150);
+  await Promise.all([ada, bob, cat].map((page) => page.getByText(new RegExp(`^${name}, the VIP, was caught in `)).first().waitFor()));
+  await ada.getByRole('heading', { name: 'Hunters win' }).waitFor();
+  await ada.getByText('VIP. Caught at').waitFor();
+  await ada.waitForTimeout(600);
+  await ada.screenshot({ path: `${SHOTS}/vip-results.png` });
+}
+
 async function rescue() {
   const ada = await phone('rescue-ada');
   const bob = await phone('rescue-bob', { at: metres(150, 0), colorScheme: 'dark' });
@@ -1611,7 +1693,7 @@ try {
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   // The longest first, so that every part of "2/4" gets one of those.
-  const runs = { rounds, compass, catching, signal, friends, rescue, teams, practice, talk, tags, bluetooth, layouts, updates, recovery };
+  const runs = { rounds, compass, catching, signal, friends, rescue, teams, practice, talk, tags, bluetooth, layouts, updates, recovery, vip };
   const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];
   const only = part ? Object.keys(runs).filter((_, i) => i % parts === part - 1) : process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {

@@ -55,7 +55,7 @@ import {
   type Waiting,
   isKey,
 } from '../shared/protocol';
-import { DEFAULTS, type Settings, huntersFor, infectionOn, mergeSettings, objectivesFor, rescueOn } from '../shared/settings';
+import { DEFAULTS, type Settings, huntersFor, infectionOn, mergeSettings, objectivesFor, rescueOn, vipOn } from '../shared/settings';
 import { TEAM_NAMES, type Team, newTeams } from '../shared/teams';
 import {
   type Zone,
@@ -228,6 +228,8 @@ export interface GameData {
   rounds: number;
   away: Away[];
   objectives: { total: number; taken: number; made: number; open: Spot[] } | null;
+  /** The runner to protect. Kept until the next round, which picks someone else. */
+  vip: string | null;
   floor: Floor;
   lines: Kept[];
   lineId: number;
@@ -296,6 +298,7 @@ export class Game {
     }
     d.settings = { ...DEFAULTS, ...d.settings };
     d.objectives ??= null;
+    d.vip ??= null;
     d.floor ??= { speakers: [], asking: [] };
     d.lines ??= [];
     d.lineId ??= 0;
@@ -353,6 +356,7 @@ export class Game {
       rounds: 0,
       away: [],
       objectives: null,
+      vip: null,
       floor: { speakers: [], asking: [] },
       lines: [],
       lineId: 0,
@@ -1037,8 +1041,17 @@ export class Game {
       p.tag = p.role === 'runner' ? this.freeTag() : '';
       p.fix = p.bot ? { ...this.randomSpot(now), acc: 5, at: now } : null;
     }
+    d.vip = vipOn(s) ? this.pickVip() : null;
+    if (d.vip) this.note({ kind: 'vip', id: d.vip }, now);
     this.tell({ kind: 'started' });
     this.changed(now);
+  }
+
+  /** Never the same one twice in a row, and nobody whose page is closed, unless there is no one else. */
+  private pickVip(): string | null {
+    let from = this.having('runner');
+    for (const fits of [(p: Player) => p.online, (p: Player) => p.id !== this.d.vip]) if (from.some(fits)) from = from.filter(fits);
+    return from[Math.floor(this.random() * from.length)]?.id ?? null;
   }
 
   private huntingTeam(): Set<string> {
@@ -1727,11 +1740,15 @@ export class Game {
     this.toSidelines(p, to);
     // Only a catch can be undone. Leaving, the zone and the host are for good.
     const wiped = !!this.d.settings.teams && !this.having('runner').some((q) => this.mates(p, q));
-    if (how === 'tag' && rescueOn(this.d.settings) && !wiped) {
+    // Leaving is no catch, so then it is someone else's turn.
+    const vip = p.id === this.d.vip;
+    const lost = vip && (how === 'tag' || how === 'zone');
+    if (how === 'tag' && rescueOn(this.d.settings) && !wiped && !lost) {
       p.wait = { spot: this.whereCaught(p, by, now), held: 0, toldAt: 0 };
       p.powerups = powerups;
     }
-    this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how, waiting: !!p.wait, proof });
+    const which = this.d.vip && (how === 'tag' || how === 'zone') ? { vip } : {};
+    this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how, waiting: !!p.wait, proof, ...which });
     // Leaving and changing sides are written down where they happen, because hunters do that too.
     if (how === 'tag' || how === 'zone') this.note({ kind: 'caught', id: p.id, by: p.caughtBy, how, proof }, now);
     if (wiped) {
@@ -1742,7 +1759,15 @@ export class Game {
         this.note({ kind: 'wiped', team: p.team }, now);
       }
     }
-    this.checkWin(now);
+    if (vip && !lost) {
+      const next = (this.d.vip = this.pickVip());
+      if (next) {
+        this.note({ kind: 'vip', id: next }, now);
+        this.tell({ kind: 'vip', id: next }, (q) => this.side(q) === 'runner');
+      }
+    }
+    if (lost) this.end('hunters', now);
+    else this.checkWin(now);
     this.changed(now);
   }
 
@@ -1824,7 +1849,8 @@ export class Game {
       p.heard = {};
       // Hiding until the end is not getting away if they left the objectives.
       const away = winner === 'runners' && p.startRole === 'runner' && p.caughtAt === null;
-      earned.set(p, p.catches * POINTS.catch + p.took * POINTS.objective + p.rescues * POINTS.rescue + (away ? POINTS.away : 0));
+      const prize = winner === 'hunters' && !!d.vip && this.player(d.vip)?.caughtBy === p.id;
+      earned.set(p, p.catches * POINTS.catch + p.took * POINTS.objective + p.rescues * POINTS.rescue + (away ? POINTS.away : 0) + (prize ? POINTS.vip : 0));
       p.points += earned.get(p)!;
     }
     this.scoreTeams(earned);
@@ -2130,6 +2156,7 @@ export class Game {
         waiting: this.waitingFor(viewer),
         floor: this.floorFor(viewer),
         winner: d.winner,
+        vip: d.phase === 'ended' || (this.running && this.side(viewer) === 'runner') ? d.vip : null,
         pause: d.pause,
         claims: this.claimsFor(viewer),
         rounds: d.rounds,

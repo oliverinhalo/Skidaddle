@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
 import { type ClientMsg, type GameEvent, LINES_KEPT, OBJECTIVES_OPEN } from '../src/shared/protocol';
-import { DEFAULTS, type Settings, huntersFor, objectivesFor, rescueOn } from '../src/shared/settings';
+import { DEFAULTS, type Settings, huntersFor, objectivesFor, rescueOn, vipOn } from '../src/shared/settings';
 import { insideBase } from '../src/shared/zone';
 
 const CENTER = { lat: 51.5073, lng: -0.1657 };
@@ -1713,6 +1713,123 @@ it('carries on a game saved before rescues', () => {
   expect(view(bob).you.safeUntil).toBeNull();
   wait(600);
   expect(Object.fromEntries(view(ada).players.map((p) => [p.name, p.points]))).toEqual({ Ada: 1, Bob: 0, Cat: 3 });
+});
+
+describe('the VIP', () => {
+  const who = () => game.player(game.d.vip!)!;
+  const other = () => (who() === bob ? cat : bob);
+  const caught = (p: Player) => {
+    go(ada, p.fix!);
+    send(ada, { t: 'catch', tag: p.tag });
+  };
+  const guard = (patch: Partial<Settings> = {}) => {
+    begin({ vip: true, ...patch });
+    wait(31);
+  };
+
+  it('is a runner, and only the runners are told who', () => {
+    guard();
+    expect([bob, cat]).toContain(who());
+    for (const p of [bob, cat]) expect(view(p).game.vip).toBe(who().id);
+    expect(view(ada).game.vip).toBeNull();
+    const late = game.join('Dan', undefined, now);
+    expect(view(late).game.vip).toBeNull();
+    expect(JSON.stringify(events(ada))).not.toContain('vip');
+  });
+
+  it('is nobody in a game without one, with teams, or where caught runners change sides', () => {
+    expect(vipOn({ ...DEFAULTS, vip: true })).toBe(false);
+    expect(vipOn({ ...DEFAULTS, vip: true, infection: false })).toBe(true);
+    expect(vipOn({ ...DEFAULTS, vip: true, infection: false, teams: 2 })).toBe(false);
+    guard({ infection: true });
+    expect(game.d.vip).toBeNull();
+    caught(bob);
+    expect(events(ada).find((e) => e.kind === 'caught')).not.toHaveProperty('vip');
+  });
+
+  it('loses the game for the runners when caught, whoever else is still free', () => {
+    guard();
+    const vip = who();
+    game.outbox = [];
+    caught(vip);
+    expect(game.d.phase).toBe('ended');
+    expect(game.d.winner).toBe('hunters');
+    expect(other().caughtAt).toBeNull();
+    expect(events(ada).find((e) => e.kind === 'caught')).toMatchObject({ id: vip.id, vip: true, waiting: false });
+    expect(view(ada).game.vip).toBe(vip.id);
+    // A catch, and two more for the one that counts. Nobody got away.
+    expect([ada, bob, cat].map((p) => p.points)).toEqual([3, 0, 0]);
+    expect(game.d.log.map((e) => e.kind)).toEqual(['vip', 'released', 'caught']);
+  });
+
+  it('plays on when someone else is caught, and says that it was not them', () => {
+    guard();
+    const vip = who();
+    game.outbox = [];
+    caught(other());
+    expect(game.d.phase).toBe('active');
+    expect(events(ada).find((e) => e.kind === 'caught')).toMatchObject({ vip: false });
+    expect(view(other()).game.vip).toBeNull();
+    expect(view(ada).game.vip).toBeNull();
+    wait(601);
+    expect(game.d.winner).toBe('runners');
+    expect(vip.points).toBe(3);
+  });
+
+  it('cannot be set free, but the others can', () => {
+    guard({ rescue: true });
+    caught(other());
+    expect(other().wait).not.toBeNull();
+    expect(view(other()).game.vip).toBe(who().id);
+    caught(who());
+    expect(game.d.winner).toBe('hunters');
+  });
+
+  it('is lost to the zone too', () => {
+    guard({ penalty: 'out', grace: 5 });
+    const vip = who();
+    for (let i = 0; i < 8; i++) {
+      go(vip, at(900));
+      go(other(), at(100));
+      wait(1);
+    }
+    expect(vip.caughtHow).toBe('zone');
+    expect(game.d.winner).toBe('hunters');
+    expect(ada.points).toBe(0);
+  });
+
+  it('is somebody else once they leave, or the host moves them, and only the runners hear of it', () => {
+    guard();
+    const [vip, next] = [who(), other()];
+    game.outbox = [];
+    send(vip, { t: 'leave' });
+    expect(game.d.phase).toBe('active');
+    expect(who()).toBe(next);
+    expect(events(next)).toContainEqual({ kind: 'vip', id: next.id });
+    expect(kinds(ada)).not.toContain('vip');
+    send(ada, { t: 'role', id: next.id, role: 'out' });
+    expect(game.d.phase).toBe('ended');
+    expect(game.d.winner).toBe('hunters');
+    expect(game.d.vip).toBeNull();
+  });
+
+  it('is not the same one twice in a row, nor somebody whose page is closed', () => {
+    send(ada, { t: 'settings', patch: { vip: true, infection: false, duration: 10 } });
+    send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+    send(ada, { t: 'pin', id: ada.id, pin: 'hunter' });
+    let last: string | null = null;
+    for (let round = 0; round < 6; round++) {
+      send(ada, { t: 'start' });
+      expect(game.d.vip).not.toBe(last);
+      last = game.d.vip;
+      send(ada, { t: 'end' });
+      send(ada, { t: 'again' });
+      expect(view(bob).game.vip).toBeNull();
+    }
+    game.setOnline(last === bob.id ? cat.id : bob.id, false, now);
+    send(ada, { t: 'start' });
+    expect(game.d.vip).toBe(last);
+  });
 });
 
 describe('the log', () => {

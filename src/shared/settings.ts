@@ -25,6 +25,8 @@ export interface Settings {
   infection: boolean;
   /** Caught runners wait where they were caught, and a free runner can let them go. See `rescueOn`. */
   rescue: boolean;
+  /** One runner is the VIP, and only the runners know who. Catching that one wins the game. See `vipOn`. */
+  vip: boolean;
   /** Seconds outside the zone before the penalty lands. */
   grace: number;
   penalty: 'reveal' | 'out';
@@ -53,6 +55,7 @@ export const DEFAULTS: Settings = {
   teams: 0,
   infection: true,
   rescue: false,
+  vip: false,
   grace: 20,
   penalty: 'reveal',
   powerups: 1,
@@ -105,6 +108,9 @@ export const infectionOn = (s: Settings) => s.infection && !s.teams;
 
 /** Nobody waits to be set free in a game where caught runners change sides. */
 export const rescueOn = (s: Settings) => s.rescue && !infectionOn(s);
+
+/** A runner who became a hunter would tell the others who it is, and rival teams have nobody to protect together. */
+export const vipOn = (s: Settings) => s.vip && !s.teams && !infectionOn(s);
 
 /** Applies untrusted changes, dropping unknown keys and clamping the rest. */
 export function mergeSettings(current: Settings, patch: unknown): Settings {
