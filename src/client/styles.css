@@ -116,7 +116,7 @@ h3 { font-size: var(--t-lead); margin-top: var(--s6); }
 .button.primary { background: var(--act); color: var(--on-act); }
 .button.danger { background: var(--course); color: var(--on-course); }
 /* Off is grey and flat, but still easy to read. */
-.button:disabled, .slab:disabled { background: var(--well); color: var(--soft); }
+.button:disabled, .slab.slab:disabled { background: var(--well); color: var(--soft); }
 .text-button { display: inline-flex; align-items: center; gap: var(--s1); min-height: 48px; padding: 0; font-weight: 620; color: var(--ink); text-decoration: none; }
 .icon-button { width: 48px; height: 48px; flex: none; display: grid; place-items: center; background: var(--paper); }
 .icon-button.small { width: 48px; margin-right: calc(var(--s4) * -1); background: none; color: var(--soft); }
@@ -531,7 +531,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .moments small { display: block; }
 .moments b { display: block; font-size: var(--t-lead); font-weight: 760; font-stretch: 86%; line-height: 1.2; white-space: nowrap; }
 .poster-button { flex: none; min-height: 60px; margin: calc(var(--s5) * -1) calc(var(--gap) * -1) 0; background: none; border-bottom: 1px solid var(--line); }
-.poster-sheet img { display: block; width: min(100%, 48dvh); justify-self: center; outline: 1px solid rgb(0 0 0 / 0.1); outline-offset: -1px; }
+.poster { display: block; width: min(100%, 48dvh); aspect-ratio: 4 / 5; justify-self: center; outline: 1px solid rgb(0 0 0 / 0.1); outline-offset: -1px; }
 a.slab { text-decoration: none; }
 .table { margin: var(--s4) 0; }
 .table li { display: flex; align-items: baseline; gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--line); }

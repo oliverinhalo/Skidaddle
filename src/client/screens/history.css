@@ -11,7 +11,7 @@
 .rivals tr { border-bottom: 1px solid var(--line); }
 .rivals th, .rivals td { padding: var(--s2) var(--s3) var(--s2) 0; line-height: 1.25; }
 /* The heading breaks between words only, so that no name gets less room than that. */
-.rivals th:first-child { padding-left: var(--gap); text-align: left; }
+.rivals th:first-child { width: 44%; padding-left: var(--gap); text-align: left; }
 .rivals tbody th { overflow-wrap: anywhere; }
 .rivals td:last-child, .rivals th:last-child:not(:first-child) { padding-right: var(--gap); }
 .rivals thead th { font-size: var(--t-small); font-weight: 400; color: var(--soft); }

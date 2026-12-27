@@ -37,6 +37,8 @@ export interface ShellPlugin {
   background(): Promise<BackgroundUse>;
   /** Asks them, or opens the settings where it was turned off. */
   allowBackground(): Promise<BackgroundUse>;
+  /** Hands a file to another app, for the person to pick. `data` is in base64. */
+  share(o: { name: string; type: string; data: string }): Promise<void>;
   addListener(event: 'progress', fn: (e: { percent: number }) => void): Promise<PluginListenerHandle>;
 }
 export const Shell = registerPlugin<ShellPlugin>('Shell');
@@ -149,6 +151,23 @@ export async function shareGame(code: string): Promise<'shared' | 'copied' | 'fa
   } catch {
     return 'failed';
   }
+}
+
+/** Whether this phone can pass a file on to another app, keep it as a download, or neither. */
+export function waysOut(file: File): 'share' | 'save' | null {
+  if (shellCan('share') || navigator.canShare?.({ files: [file] })) return 'share';
+  return native ? null : 'save';
+}
+
+export async function shareFile(file: File): Promise<void> {
+  if (!shellCan('share')) return navigator.share({ files: [file] });
+  const data = await new Promise<string>((done, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => done((reader.result as string).split(',')[1]);
+    reader.onerror = () => fail(reader.error);
+    reader.readAsDataURL(file);
+  });
+  return Shell.share({ name: file.name, type: file.type, data });
 }
 
 export const store = {

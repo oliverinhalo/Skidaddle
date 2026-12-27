@@ -9,7 +9,6 @@ import type { MapEngine, Pip, Trail } from '../map/engine';
 import { type Moment, momentsOf, placeAt, waitingAt } from '../moments';
 import { net, useNet } from '../net';
 import { objectiveVerdict } from '../objectives';
-import { native } from '../platform';
 import { useBest } from '../record';
 import { standingLine, standings } from '../teams';
 import { clock, metres } from '../ui/format';
@@ -17,7 +16,7 @@ import { Icon } from '../ui/icons';
 import { IconButton, Sheet, toast, useClearance } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { LogList } from './PastGames';
-import { drawPoster } from './poster';
+import { ShareSheet } from './Share';
 import { TalkLine } from './Talk';
 import { TeamTable, teamColour } from './Teams';
 import { WayBackLine, useWayBack } from './WayBack';
@@ -129,13 +128,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   // The server sends the routes only to people who played.
   const tookPart = players.find((p) => p.id === state.you.id)?.startRole !== 'out';
-  const [poster, setPoster] = useState<{ blob: Blob; url: string } | null>(null);
-  useEffect(() => () => void (poster && URL.revokeObjectURL(poster.url)), [poster]);
-  const makePoster = async () => {
-    const blob = replay && (await drawPoster(state, replay).catch(() => null));
-    if (blob) setPoster({ blob, url: URL.createObjectURL(blob) });
-    else toast('Could not make the picture. Try again.', 'warn');
-  };
+  const [sharing, setSharing] = useState(false);
 
   const moments = useMemo(() => (replay ? momentsOf(game, players, replay) : []), [replay]);
   /** Plays the run-up to a moment, close enough to see it happen. */
@@ -237,7 +230,10 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
             ))}
           </div>
         )}
-        <button type="button" className="button poster-button" disabled={!replay} onClick={makePoster}><Icon name="share" /> Share the result</button>
+        <button type="button" className="button poster-button" disabled={!replay} onClick={() => {
+          setPlaying(false);
+          setSharing(true);
+        }}><Icon name="share" /> Share the result</button>
       </> : <p className="aside latecomer">You joined after this game, so its map stays private. You are in for the next one.</p>}
       {lines.length > 0 && <section>
         <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
@@ -281,7 +277,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           : <p>Stay here to play again when the host is ready.</p>}
         <button type="button" className="button" onClick={() => net.leave()}>Leave</button>
       </footer>
-      {poster && <PosterSheet {...poster} onClose={() => setPoster(null)} />}
+      {sharing && replay && <ShareSheet state={state} replay={replay} onClose={() => setSharing(false)} />}
       {leaving && (
         <Sheet title="Leave this game?" onClose={() => setLeaving(false)}>
           <p className="aside">You cannot watch the replay again after you leave. What happened stays under Past games.</p>
@@ -289,21 +285,5 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         </Sheet>
       )}
     </div>
-  );
-}
-
-function PosterSheet({ blob, url, onClose }: { blob: Blob; url: string; onClose: () => void }) {
-  const file = new File([blob], 'skiddadle.png', { type: 'image/png' });
-  const canShare = !!navigator.canShare?.({ files: [file] });
-  return (
-    <Sheet title="The whole chase" onClose={onClose} className="poster-sheet">
-      <img src={url} alt="Poster showing who won and everyone's route" />
-      <p className="aside">It shows the shape of the game, with no streets or place names.</p>
-      {canShare ? (
-        <button type="button" className="slab go" onClick={() => navigator.share({ files: [file] }).catch(() => {})}>Share <Icon name="share" size={22} /></button>
-      ) : native ? <p className="aside">Take a screenshot to share it from the app.</p> : (
-        <a className="slab go" href={url} download="skiddadle.png">Save the picture <Icon name="arrow" size={22} turn={180} /></a>
-      )}
-    </Sheet>
   );
 }

@@ -28,7 +28,7 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Pocket screen** turns the phone black with just the clock and the nearest player, so nothing is pressed by accident.
 - **Pause and help**: the host can pause everything. Anyone playing can hold **Hold if you need help** in the menu, which stops the game and shows everyone where they are.
 - **Rounds**: play again with the same code and points add up: 3 for getting away, 1 for each catch and 1 for each objective. Random hunters are picked from whoever has hunted least.
-- **Afterwards**, watch the whole game replay on the map, jump to the first catch or the closest shave, and share a poster of the chase with no streets or place names on it.
+- **Afterwards**, watch the whole game replay on the map, jump to the first catch or the closest shave, and share the chase as a 15-second video or a poster, with no streets or place names on it. The video is made on your phone and goes nowhere until you send it.
 - **Back to the start**: when the game ends, an arrow and a distance lead you back to where you all set off.
 - **What happened** is a log of the whole game, minute by minute: every catch, who set whom free, scans, ghosts, objectives, pauses, and who lost their signal. Tap a line to watch it on the map.
 - **Past games**, on the first screen, keeps that log for your last 100 games, with the result, the zone and your own route. It also adds up your games, catches and distance, tells you when you beat your own best, and shows who you play with most and which of you catches the other. It is all kept only on your phone, and you can remove one game or clear everything.

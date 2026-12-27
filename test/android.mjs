@@ -162,6 +162,18 @@ async function play() {
   await ada.getByRole('button', { name: /^What happened/ }).waitFor();
   await until('the phone may sleep again', () => !sh('dumpsys power').match(/Wake Locks:[\s\S]*?\n\n/)?.[0].includes('skiddadle:game'));
   shot('results');
+
+  await ada.getByRole('button', { name: 'Share the result' }).click();
+  await ada.locator('video.poster').waitFor({ timeout: 90_000 });
+  console.log(`     the video is ${await ada.locator('video.poster').evaluate(async (v) => {
+    const { size, type } = await (await fetch(v.src)).blob();
+    return `${size} bytes of ${type}`;
+  })}`);
+  shot('video');
+  await ada.getByRole('button', { name: 'Share', exact: true }).click();
+  await until('Android asks which app to send it with', () => /mCurrentFocus=.*(chooser|resolver)/i.test(sh('dumpsys window')));
+  await sleep(1500);
+  shot('share');
 }
 
 let failed = false;

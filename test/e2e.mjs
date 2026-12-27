@@ -228,6 +228,20 @@ async function friends() {
   await bob.screenshot({ path: `${SHOTS}/moments.png` });
   await ada.locator('.pip-hunter b').first().waitFor();
   await ada.press('Share the result');
+  // The chase as a video, which plays while it is being made.
+  await ada.getByRole('button', { name: /^Ready in \d+ s$/ }).waitFor();
+  await ada.getByRole('button', { name: /^Ready in [4-8] s$/ }).waitFor();
+  await ada.screenshot({ path: `${SHOTS}/clip.png` });
+  const clip = ada.locator('video.poster');
+  await clip.waitFor({ timeout: 40_000 });
+  const [width, height, bytes, type] = await clip.evaluate(async (video) => {
+    if (!video.videoWidth) await new Promise((done) => video.addEventListener('loadeddata', done, { once: true }));
+    const { size, type } = await (await fetch(video.src)).blob();
+    return [video.videoWidth, video.videoHeight, size, type];
+  });
+  assert.deepEqual([width, height], [720, 900]);
+  assert.ok(bytes > 50_000 && /^video\//.test(type), `the video is ${bytes} bytes of ${type}`);
+  await ada.press('Picture');
   const poster = ada.getByAltText(/^Poster/);
   await poster.waitFor();
   assert.deepEqual(await poster.evaluate((img) => img.decode().then(() => [img.naturalWidth, img.naturalHeight])), [1080, 1350]);

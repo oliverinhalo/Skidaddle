@@ -1,6 +1,9 @@
 import { type LatLng, toXY } from '../../shared/geo';
-import type { Replay, StateMsg } from '../../shared/protocol';
-import { baseRing, zoneCenter, zoneRing } from '../../shared/zone';
+import type { PublicPlayer, Replay, StateMsg } from '../../shared/protocol';
+import { infectionOn } from '../../shared/settings';
+import { baseRing, circleAt, zoneCenter, zoneRing, zoneStateAt } from '../../shared/zone';
+import { logLines } from '../log';
+import { placeAt, waitingAt } from '../moments';
 import { objectiveVerdict } from '../objectives';
 import { standings } from '../teams';
 import { clock, metres } from '../ui/format';
@@ -9,19 +12,27 @@ const W = 1080;
 const H = 1350;
 const EDGE = 60;
 const FONT = '"Archivo Variable", system-ui, sans-serif';
-const C = { paper: '#ffffff', ink: '#111111', hunter: '#ff5a1f', course: '#c4007a', ground: '#fff3d6', soft: '#666666' };
+export const POSTER = { width: W, height: H };
+const C = { paper: '#ffffff', ink: '#111111', hunter: '#ff5a1f', course: '#c4007a', ground: '#fff3d6', closed: '#fffaf0', soft: '#666666' };
+/** Milliseconds of video for which a catch is news. */
+const NEWS = 1300;
 
-/**
- * A picture of the game to send round afterwards. It shows the shape of the chase
- * and no streets or place names, so it does not say where anyone was.
- */
+/** A picture of the game to send round afterwards. */
 export async function drawPoster(state: StateMsg, replay: Replay): Promise<Blob | null> {
-  const { game, players } = state;
-  await document.fonts.load(`900 100px ${FONT}`);
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
-  const g = canvas.getContext('2d')!;
+  (await posterOn(canvas.getContext('2d')!, state, replay)).poster();
+  return new Promise((done) => canvas.toBlob(done, 'image/png'));
+}
+
+/**
+ * Draws the game as a poster, once it is over or at any moment of it. It shows the shape of the chase
+ * and no streets or place names, so it does not say where anyone was.
+ */
+export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, replay: Replay) {
+  const { game, players } = state;
+  await document.fonts.load(`900 100px ${FONT}`);
   /** Writes one line, shrinking it if it would not fit. Returns its size. */
   const write = (text: string, x: number, y: number, size: number, weight: number, colour: string, room: number) => {
     g.font = `${weight} ${size}px ${FONT}`;
@@ -32,19 +43,15 @@ export async function drawPoster(state: StateMsg, replay: Replay): Promise<Blob 
     return fits;
   };
 
-  const hunters = game.winner === 'hunters';
-  const [banner, on] = hunters ? [C.hunter, C.ink] : [C.ink, C.paper];
-  g.fillStyle = C.paper;
-  g.fillRect(0, 0, W, H);
-  g.fillStyle = banner;
-  g.fillRect(0, 0, W, 300);
-  write(hunters ? 'Hunters win' : 'Runners win', EDGE, 180, 170, 900, on, W - EDGE * 2);
   const runners = players.filter((p) => p.startRole === 'runner');
-  const free = runners.filter((p) => p.caughtAt === null).length;
-  write(
-    objectiveVerdict(game, players) ?? (hunters ? `All ${runners.length} caught in ${clock(game.endedAt - game.startedAt)}` : `${free} of ${runners.length} got away`),
-    EDGE, 250, 46, 600, on, W - EDGE * 2,
-  );
+  const banner = (big: string, small: string, back: string, on: string) => {
+    g.fillStyle = C.paper;
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = back;
+    g.fillRect(0, 0, W, 300);
+    write(big, EDGE, 180, 170, 900, on, W - EDGE * 2);
+    write(small, EDGE, 250, 46, 600, on, W - EDGE * 2);
+  };
 
   // The course, fitted to the space left for it.
   const box = { x: EDGE, y: 350, w: W - EDGE * 2, h: 740 };
@@ -83,70 +90,75 @@ export async function drawPoster(state: StateMsg, replay: Replay): Promise<Blob 
       g.restore();
     }
   };
-  g.lineJoin = g.lineCap = 'round';
-  g.save();
-  g.beginPath();
-  g.rect(0, 300, W, 840);
-  g.clip();
-  trace(baseRing(base), true);
-  g.fillStyle = C.ground;
-  g.fill();
-  hatchOff();
-  trace(baseRing(base), true);
-  g.lineWidth = 9;
-  g.stroke();
-  g.lineWidth = 3;
-  g.setLineDash([14, 12]);
-  for (const circle of replay.plan.circles.slice(1)) {
-    const ring = zoneRing(base, circle);
-    if (ring.length < 3) continue;
-    trace(ring, true);
-    g.stroke();
-  }
-  g.setLineDash([]);
-
-  for (const side of ['runner', 'hunter'] as const) {
-    for (const p of players) {
-      const track = replay.tracks[p.id];
-      if (!track) continue;
-      const hunting = (t: number) => p.startRole === 'hunter' || (p.caughtAt !== null && t >= p.caughtAt);
-      const leg = track.filter((s) => hunting(s[0]) === (side === 'hunter')).map((s) => ({ lat: s[1], lng: s[2] }));
-      if (leg.length < 2) continue;
-      trace(leg, false);
-      g.strokeStyle = C.paper;
-      g.lineWidth = 12;
-      g.stroke();
-      g.strokeStyle = side === 'hunter' ? C.hunter : C.ink;
-      g.lineWidth = 6;
-      g.stroke();
-    }
-  }
-  // A cross where each runner was caught, and a dot where the rest were still standing.
-  for (const p of runners) {
-    const track = replay.tracks[p.id];
-    if (!track?.length) continue;
-    const last = track.findLast((s) => p.caughtAt === null || s[0] <= p.caughtAt) ?? track[0];
-    const [x, y] = at({ lat: last[1], lng: last[2] });
+  /** Everything on the course, and nothing over the edge of it. */
+  const course = (draw: () => void) => {
+    g.lineJoin = g.lineCap = 'round';
+    g.save();
     g.beginPath();
-    if (p.caughtAt === null) g.arc(x, y, 15, 0, Math.PI * 2);
-    else {
-      g.moveTo(x - 15, y - 15);
-      g.lineTo(x + 15, y + 15);
-      g.moveTo(x + 15, y - 15);
-      g.lineTo(x - 15, y + 15);
+    g.rect(0, 300, W, 840);
+    g.clip();
+    draw();
+    g.restore();
+  };
+  const ground = (fill: string, line: number) => {
+    trace(baseRing(base), true);
+    g.fillStyle = fill;
+    g.fill();
+    hatchOff();
+    trace(baseRing(base), true);
+    g.lineWidth = line;
+    g.stroke();
+  };
+
+  /** Everyone's route in dots on the paper, without those too close together to see. Hunters come last, and so on top. */
+  const infection = infectionOn(game.settings);
+  const legs = (['runner', 'hunter'] as const).flatMap((side) => players.flatMap((p) => {
+    const hunting = (t: number) => p.startRole === 'hunter' || (p.caughtAt !== null && t >= p.caughtAt);
+    const dots: [t: number, x: number, y: number][] = [];
+    for (const [t, lat, lng] of replay.tracks[p.id] ?? []) {
+      if (hunting(t) !== (side === 'hunter')) continue;
+      const [x, y] = at({ lat, lng });
+      const last = dots.at(-1);
+      if (!last || Math.hypot(x - last[1], y - last[2]) > 3) dots.push([t, x, y]);
     }
-    g.strokeStyle = C.paper;
-    g.lineWidth = 20;
-    g.stroke();
-    g.strokeStyle = p.caughtAt === null ? C.ink : C.course;
-    g.lineWidth = 9;
-    g.stroke();
-    if (p.caughtAt === null) {
-      g.fillStyle = C.ink;
+    return dots.length > 1 ? [{ side, dots }] : [];
+  }));
+  const route = (dots: [number, number, number][], end?: [number, number]) => {
+    g.beginPath();
+    dots.forEach(([, x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    if (end) g.lineTo(...end);
+  };
+  const colourOf = (side: 'runner' | 'hunter') => (side === 'hunter' ? C.hunter : C.ink);
+
+  /** Hunters are squares and runners are discs, as on the map. */
+  const pip = (side: 'runner' | 'hunter', x: number, y: number) => {
+    for (const [colour, size] of [[C.paper, 21], [colourOf(side), 15]] as const) {
+      g.fillStyle = colour;
+      g.beginPath();
+      if (side === 'hunter') g.rect(x - size, y - size, size * 2, size * 2);
+      else g.arc(x, y, size, 0, Math.PI * 2);
       g.fill();
     }
-  }
-  g.restore();
+  };
+  const cross = (x: number, y: number) => {
+    g.beginPath();
+    g.moveTo(x - 15, y - 15);
+    g.lineTo(x + 15, y + 15);
+    g.moveTo(x + 15, y - 15);
+    g.lineTo(x - 15, y + 15);
+    for (const [colour, width] of [[C.paper, 20], [C.course, 9]] as const) {
+      g.strokeStyle = colour;
+      g.lineWidth = width;
+      g.stroke();
+    }
+  };
+  /** Where a runner was when it was over for them, or at the end. */
+  const lastOf = (p: PublicPlayer): [number, number] | null => {
+    const track = replay.tracks[p.id];
+    if (!track?.length) return null;
+    const [, lat, lng] = track.findLast((s) => p.caughtAt === null || s[0] <= p.caughtAt) ?? track[0];
+    return at({ lat, lng });
+  };
 
   const best = [...players].sort((a, b) => b.distance - a.distance)[0];
   const facts: [string, string][] = [
@@ -160,16 +172,130 @@ export async function drawPoster(state: StateMsg, replay: Replay): Promise<Blob 
   const row = teams.length ? teams.map((t): [string, string] => [String(t.points), t.name]) : facts;
   const inset = teams.length ? 24 : 0;
   const cell = (W - EDGE * 2) / row.length;
-  row.forEach(([big, small], i) => {
-    const x = EDGE + i * cell;
-    write(big, x + inset, 1200, 62, 850, C.ink, cell - 24 - inset);
-    write(small, x + inset, 1238, 28, 500, C.soft, cell - 24 - inset);
-    if (!inset) return;
-    g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(`--team-${teams[i].id}`);
-    g.fillRect(x, 1152, 10, 92);
+  const footer = () => {
+    row.forEach(([big, small], i) => {
+      const x = EDGE + i * cell;
+      write(big, x + inset, 1200, 62, 850, C.ink, cell - 24 - inset);
+      write(small, x + inset, 1238, 28, 500, C.soft, cell - 24 - inset);
+      if (!inset) return;
+      g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(`--team-${teams[i].id}`);
+      g.fillRect(x, 1152, 10, 92);
+    });
+    write('Skiddadle', EDGE, 1310, 38, 900, C.ink, 400);
+    g.textAlign = 'right';
+    write(location.host, W - EDGE, 1310, 30, 500, C.soft, 560);
+    g.textAlign = 'left';
+  };
+
+  const poster = () => {
+    const hunters = game.winner === 'hunters';
+    const free = runners.filter((p) => p.caughtAt === null).length;
+    banner(
+      hunters ? 'Hunters win' : 'Runners win',
+      objectiveVerdict(game, players) ?? (hunters ? `All ${runners.length} caught in ${clock(game.endedAt - game.startedAt)}` : `${free} of ${runners.length} got away`),
+      ...(hunters ? [C.hunter, C.ink] as const : [C.ink, C.paper] as const),
+    );
+    course(() => {
+      ground(C.ground, 9);
+      g.lineWidth = 3;
+      g.setLineDash([14, 12]);
+      for (const circle of replay.plan.circles.slice(1)) {
+        const ring = zoneRing(base, circle);
+        if (ring.length < 3) continue;
+        trace(ring, true);
+        g.stroke();
+      }
+      g.setLineDash([]);
+      for (const { side, dots } of legs) {
+        route(dots);
+        g.strokeStyle = C.paper;
+        g.lineWidth = 12;
+        g.stroke();
+        g.strokeStyle = colourOf(side);
+        g.lineWidth = 6;
+        g.stroke();
+      }
+      // A cross where each runner was caught, and a dot where the rest were still standing.
+      for (const p of runners) {
+        const spot = lastOf(p);
+        if (spot && p.caughtAt !== null) cross(...spot);
+        else if (spot) pip('runner', ...spot);
+      }
+    });
+    footer();
+  };
+
+  const news = logLines({ ...game, log: replay.log ?? [], players, teams: game.teams?.list ?? null })
+    .filter((l) => l.big && l.at < game.endedAt - game.startedAt);
+  const caught = (replay.log ?? []).flatMap((e) => {
+    const spot = e.kind === 'caught' && placeAt(replay.tracks[e.id] ?? [], e.at);
+    return spot ? [{ at: e.at, spot: at(spot) }] : [];
   });
-  write('Skiddadle', EDGE, 1310, 38, 900, C.ink, 400);
-  g.textAlign = 'right';
-  write(location.host, W - EDGE, 1310, 30, 500, C.soft, 560);
-  return new Promise((done) => canvas.toBlob(done, 'image/png'));
+
+  /** The chase at one moment, when `pace` milliseconds of the game go by in each one of the video. */
+  const moment = (t: number, pace: number) => {
+    const line = news.findLast((l) => l.at <= t - game.startedAt && t - game.startedAt - l.at < NEWS * pace);
+    const free = runners.filter((p) => (p.caughtAt === null || t < p.caughtAt) && !waitingAt(replay.freed, p.id, t)).length;
+    banner(clock(t - game.startedAt), line?.text ?? `${free} of ${runners.length} still free`, ...(line?.side === 'hunter' ? [C.hunter, C.ink] as const : [C.ink, C.paper] as const));
+    course(() => {
+      ground(C.closed, 3);
+      const ring = zoneRing(base, circleAt(zoneStateAt(replay.plan, t), t));
+      if (ring.length > 2) {
+        trace(ring, true);
+        g.fillStyle = C.ground;
+        g.fill();
+        g.save();
+        g.clip();
+        hatchOff();
+        g.restore();
+        trace(ring, true);
+        g.strokeStyle = C.course;
+        g.lineWidth = 9;
+        g.stroke();
+      }
+      // The way they came fades into the paper, and the last bit of it stands out.
+      const tail = t - Math.max(20_000, 900 * pace);
+      for (const { side, dots } of legs) {
+        const past = dots.filter(([when]) => when <= t);
+        if (past.length < 2) continue;
+        g.strokeStyle = colourOf(side);
+        g.lineWidth = 5;
+        g.globalAlpha = 0.18;
+        route(past);
+        g.stroke();
+        g.globalAlpha = 1;
+        const recent = past.filter(([when]) => when >= tail);
+        if (recent.length < 2) continue;
+        g.lineWidth = 8;
+        route(recent);
+        g.stroke();
+      }
+      for (const p of runners) {
+        const spot = p.caughtAt !== null && t >= p.caughtAt && lastOf(p);
+        if (spot) cross(...spot);
+      }
+      for (const c of caught) {
+        const age = (t - c.at) / pace / NEWS;
+        if (age < 0 || age >= 1) continue;
+        g.globalAlpha = 1 - age;
+        g.strokeStyle = C.hunter;
+        g.lineWidth = 14 * (1 - age) + 2;
+        g.beginPath();
+        g.arc(...c.spot, 24 + 110 * age * (2 - age), 0, Math.PI * 2);
+        g.stroke();
+        g.globalAlpha = 1;
+      }
+      for (const side of ['runner', 'hunter'] as const) {
+        for (const p of players) {
+          const gone = p.caughtAt !== null && t >= p.caughtAt;
+          if (p.startRole === 'out' || (gone && (!infection || p.caughtHow === 'left')) || waitingAt(replay.freed, p.id, t)) continue;
+          if ((p.startRole === 'hunter' || gone ? 'hunter' : 'runner') !== side) continue;
+          const here = placeAt(replay.tracks[p.id] ?? [], t);
+          if (here) pip(side, ...at(here));
+        }
+      }
+    });
+    footer();
+  };
+  return { poster, moment };
 }
