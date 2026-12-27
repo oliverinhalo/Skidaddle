@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { type Lead, type Ping, type PublicPlayer, type Role, type StateMsg } from '../../shared/protocol';
 import { objectivesFor, vipOn } from '../../shared/settings';
@@ -533,7 +534,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
         </>}
       </div>
 
-      {!pause && deadline - now < 11_500 && <LastSeconds at={deadline} />}
+      {!pause && deadline - now < 11_500 && <LastSeconds at={deadline} ground={map.ground} />}
       <RoleReveal role={mySide(state)} startedAt={game.startedAt} waits={game.hideUntil > game.startedAt} now={now} objectives={objectivesFor(game.settings)}
         vip={vipOn(game.settings) ? (game.vip === you.id ? 'you' : byId.get(game.vip!)?.name ?? 'someone') : undefined}
         team={myTeam(state)?.name} against={game.teams?.list[game.teams.hunting].name} />
@@ -720,15 +721,15 @@ function Pocket({ role, left, hiding, outside, nearest, lead, me, now, onOpen, c
   );
 }
 
-/** The last ten seconds of the head start, and of the game, fill the map. */
-function LastSeconds({ at }: { at: number }) {
+/** The last ten seconds of the head start, and of the game, fill the map. They lie on it, so that nobody is hidden by them. */
+function LastSeconds({ at, ground }: { at: number; ground: HTMLElement }) {
   const now = useClock(100); // So that the beeps are even.
   const n = Math.ceil((at - now) / 1000);
   const on = n > 0 && n <= 10;
   useEffect(() => {
     if (on) play('tick');
   }, [n, on]);
-  return on ? <div className="last-seconds" aria-hidden="true"><b key={n}>{n}</b></div> : null;
+  return on ? createPortal(<div className="last-seconds" aria-hidden="true"><b key={n}>{n}</b></div>, ground) : null;
 }
 
 const REVEAL = 4200;

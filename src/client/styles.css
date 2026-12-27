@@ -456,7 +456,8 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .calls .button { justify-content: flex-start; padding: 0 var(--gap); min-height: 54px; background: none; border-top: 1px solid var(--line); font-size: var(--t-lead); font-weight: 680; font-stretch: 92%; text-align: left; }
 .calls .button:active { background: var(--act); color: var(--on-act); }
 
-.last-seconds { position: absolute; inset: var(--hud) 0 var(--deck); z-index: 4; display: grid; place-items: center; pointer-events: none; }
+.ground { position: absolute; inset: 0; pointer-events: none; }
+.last-seconds { position: absolute; inset: var(--hud) 0 var(--deck); display: grid; place-items: center; }
 .last-seconds b { font-size: min(40vw, 30dvh); font-weight: 900; font-stretch: 100%; line-height: 0.8; color: var(--course); animation: tick 1s var(--out) both; }
 @keyframes tick { from { font-stretch: 62%; opacity: 0; } 25% { opacity: 1; } 70% { opacity: 0.9; } to { opacity: 0; } }
 
