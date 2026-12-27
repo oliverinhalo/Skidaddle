@@ -18,16 +18,21 @@ const BITS = 4_000_000;
 /** What chat apps can play comes first. Asking for plain MP4 may get something inside it that few of them know. */
 const TYPES = ['video/mp4;codecs=avc1.64001F', 'video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
 
-/** What this browser can record, or null for nothing. */
-export const clipType = (): string | null =>
+/** Everything this browser says it can record, starting with the best. */
+export const clipTypes = (): string[] =>
   typeof MediaRecorder !== 'undefined' && 'captureStream' in HTMLCanvasElement.prototype
-    ? TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? null : null;
+    ? TYPES.filter((t) => MediaRecorder.isTypeSupported(t)) : [];
 
-/** Plays the chase on the canvas once, and gives back the recording of it. Null if it was stopped halfway. */
-export async function recordClip(
-  canvas: HTMLCanvasElement, type: string, state: StateMsg, replay: Replay,
-  { signal, onTime }: { signal: AbortSignal; onTime: (into: number) => void },
-): Promise<Blob | null> {
+interface Watch {
+  signal: AbortSignal;
+  onTime: (into: number) => void;
+}
+
+/**
+ * Plays the chase on the canvas once, and gives back the recording of it. Null if it was stopped halfway.
+ * Some phones say they can record what they cannot, and only find out at the first frame. Then it starts again with the next type.
+ */
+export async function recordClip(canvas: HTMLCanvasElement, types: string[], state: StateMsg, replay: Replay, watch: Watch): Promise<Blob | null> {
   canvas.width = POSTER.width * SCALE;
   canvas.height = POSTER.height * SCALE;
   const g = canvas.getContext('2d', { alpha: false })!;
@@ -36,11 +41,26 @@ export async function recordClip(
   const { startedAt, endedAt } = state.game;
   const pace = (endedAt - startedAt) / PLAY;
   const draw = (into: number) => (into < PLAY ? moment(startedAt + into * pace, pace) : poster());
-  draw(0);
-  if (signal.aborted) return null;
 
+  for (const type of types) {
+    if (watch.signal.aborted) return null;
+    const clip = await record(canvas, type, draw, watch).catch(() => null);
+    if (clip) return clip;
+  }
+  if (watch.signal.aborted) return null;
+  throw new Error('Nothing here can record it.');
+}
+
+async function record(canvas: HTMLCanvasElement, type: string, draw: (into: number) => void, { signal, onTime }: Watch): Promise<Blob | null> {
+  draw(0);
   const stream = canvas.captureStream(FRAMES);
-  const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: BITS });
+  let recorder: MediaRecorder;
+  try {
+    recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: BITS });
+  } catch (e) {
+    stream.getTracks().forEach((track) => track.stop());
+    throw e;
+  }
   const parts: Blob[] = [];
   recorder.ondataavailable = (e) => void (e.data.size && parts.push(e.data));
   const stopped = new Promise<void>((done, fail) => {

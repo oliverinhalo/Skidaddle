@@ -3,24 +3,21 @@ import type { Replay, StateMsg } from '../../shared/protocol';
 import { shareFile, waysOut } from '../platform';
 import { Icon } from '../ui/icons';
 import { Segmented, Sheet, toast } from '../ui/kit';
-import { CLIP_LENGTH, clipType, recordClip } from './clip';
+import { CLIP_LENGTH, clipTypes, recordClip } from './clip';
 import { drawPoster } from './poster';
 
 type Kind = 'video' | 'picture';
 
 const nameOf = (type: string) => `skiddadle.${type.split(/[/;]/)[1]}`;
 
-/** What this phone can record and also send, or null. */
-function clipHere(): string | null {
-  const type = clipType();
-  return type && waysOut(new File([], nameOf(type), { type: type.split(';')[0] })) ? type : null;
-}
+/** What this phone says it can record and also send. */
+const clipsHere = () => clipTypes().filter((type) => waysOut(new File([], nameOf(type), { type: type.split(';')[0] })));
 
 /** The game to send round, as a video of the chase or as one picture of all of it. */
 export function ShareSheet({ state, replay, onClose }: { state: StateMsg; replay: Replay; onClose: () => void }) {
-  const [type] = useState(clipHere);
+  const [types] = useState(clipsHere);
   // Whoever asked for less motion starts with the one that keeps still.
-  const [kind, setKind] = useState<Kind>(type && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'video' : 'picture');
+  const [kind, setKind] = useState<Kind>(types.length && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'video' : 'picture');
   /** Made once, and kept until the sheet closes. */
   const [made, setMade] = useState<Partial<Record<Kind, File>>>({});
   const keep = (file: File) => setMade((was) => ({ ...was, [kind]: file }));
@@ -32,9 +29,9 @@ export function ShareSheet({ state, replay, onClose }: { state: StateMsg; replay
   };
   return (
     <Sheet title="The whole chase" onClose={onClose} className="poster-sheet">
-      {type && <Segmented label="What to share" value={kind} onChange={setKind} options={[{ value: 'video', label: 'Video' }, { value: 'picture', label: 'Picture' }]} />}
+      {types.length > 0 && <Segmented label="What to share" value={kind} onChange={setKind} options={[{ value: 'video', label: 'Video' }, { value: 'picture', label: 'Picture' }]} />}
       {file ? <Made key={kind} kind={kind} file={file} />
-        : kind === 'video' ? <Recording type={type!} state={state} replay={replay} onDone={keep} onFail={failed} />
+        : kind === 'video' ? <Recording types={types} state={state} replay={replay} onDone={keep} onFail={failed} />
         : <Drawing state={state} replay={replay} onDone={keep} onFail={failed} />}
     </Sheet>
   );
@@ -56,14 +53,14 @@ function Drawing({ state, replay, onDone, onFail }: { state: StateMsg; replay: R
 }
 
 /** It plays while it is being recorded, so nobody has to look at a bar filling up. */
-function Recording({ type, state, replay, onDone, onFail }: {
-  type: string; state: StateMsg; replay: Replay; onDone: (file: File) => void; onFail: () => void;
+function Recording({ types, state, replay, onDone, onFail }: {
+  types: string[]; state: StateMsg; replay: Replay; onDone: (file: File) => void; onFail: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [left, setLeft] = useState(Math.ceil(CLIP_LENGTH / 1000));
   useEffect(() => {
     const stop = new AbortController();
-    recordClip(canvas.current!, type, state, replay, { signal: stop.signal, onTime: (into) => setLeft(Math.max(1, Math.ceil((CLIP_LENGTH - into) / 1000))) })
+    recordClip(canvas.current!, types, state, replay, { signal: stop.signal, onTime: (into) => setLeft(Math.max(1, Math.ceil((CLIP_LENGTH - into) / 1000))) })
       .then((blob) => {
         if (stop.signal.aborted) return;
         if (blob) onDone(new File([blob], nameOf(blob.type), { type: blob.type }));

@@ -227,11 +227,15 @@ async function play() {
   shot('results');
 
   await ada.press('Share the result');
-  await ada.shows('video.poster', undefined, 90_000);
-  console.log(`     the video is ${await ada.run(async () => {
-    const { size, type } = await (await fetch(document.querySelector('video.poster').src)).blob();
-    return `${size} bytes of ${type}`;
-  })}`);
+  await part('video', async () => {
+    await ada.shows('video.poster', undefined, 90_000);
+    const [size, type] = await ada.run(async () => {
+      const { size, type } = await (await fetch(document.querySelector('video.poster').src)).blob();
+      return [size, type];
+    });
+    assert.ok(size > 50_000 && /^video\//.test(type), `the video is ${size} bytes of ${type}`);
+    console.log(`ok   the video is ${size} bytes of ${type}`);
+  });
   shot('video');
   await ada.press('Share');
   await until('Android asks which app to send it with', () => /mCurrentFocus=.*(chooser|resolver)/i.test(sh('dumpsys window')));
