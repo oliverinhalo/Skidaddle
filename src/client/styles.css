@@ -563,6 +563,8 @@ a.slab { text-decoration: none; }
 .game:has(.reveal) ~ .toasts { display: none; }
 /* A sheet or the pocket screen covers all else, so it carries the news itself. */
 dialog .toasts { top: var(--top); }
+/* While a sheet slides up, anything fixed inside it goes along, and would sit on its title. */
+.sheet .toasts { animation: fade 0.2s 0.34s backwards; }
 :root:has(dialog[open]) #root > .toasts { display: none; }
 
 /* ---- people and things on the map ---- */
