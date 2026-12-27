@@ -479,6 +479,23 @@ async function rounds() {
   await bob.getByText('Your battery is at 14%.', { exact: false }).waitFor();
 
   await bob.locator('.ghost-tag').getByText('Ends here', { exact: true }).waitFor();
+  // The words are under whoever stands there. Null while he is beside them.
+  const onTop = () => bob.evaluate(() => {
+    const [me, words] = ['.pip-me b', '.ghost-tag span'].map((it) => document.querySelector(it));
+    const { x, y, width, height } = me.getBoundingClientRect(), { left, right, top, bottom } = words.getBoundingClientRect();
+    const [east, south] = [x + width / 2, y + height / 2];
+    if (east < left || east > right || south < top || south > bottom) return null;
+    for (const it of [me, words]) it.style.pointerEvents = 'auto';
+    return document.elementFromPoint(east, south) === me;
+  });
+  let above = null;
+  for (let north = 10; north > -50 && above === null; north -= 8) {
+    await bob.stand(-120, north);
+    await bob.waitForTimeout(600);
+    above = await onTop();
+  }
+  await bob.screenshot({ path: `${SHOTS}/ends-here.png` });
+  assert.equal(above, true, 'the words where it ends cover a player');
 
   // Being in it is the same as being outside, and the way out is the short one.
   await bob.press('Menu');

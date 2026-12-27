@@ -606,7 +606,7 @@ dialog .toasts { top: var(--top); }
 .pip-me.moving .cone { display: block; width: 0; height: 0; border: 10px solid transparent; border-bottom: 15px solid var(--c); border-top: 0; margin: -7.5px 0 0 -10px; transform: rotate(var(--heading)) translateY(-29px); }
 .pip.exposed b { box-shadow: 0 0 0 3px var(--rim), 0 0 0 7px #c4007a; animation: blink 0.8s steps(2, jump-none) infinite; }
 
-.ghost-tag { z-index: 4; pointer-events: none; }
+.ghost-tag { pointer-events: none; }
 .ghost-tag span { display: block; margin-top: 5px; padding: 2px 6px; background: var(--course); color: var(--on-course); font-size: min(var(--t-small), 4.6vw); font-weight: 680; white-space: nowrap; }
 
 /* ---- wide screens ---- */
