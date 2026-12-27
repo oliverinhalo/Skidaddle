@@ -634,6 +634,8 @@ dialog .toasts { top: var(--top); }
   /* News goes over the map, where there is most room. */
   .toasts { left: var(--side); right: auto; top: 0; width: min(400px, calc(100% - var(--side) - var(--right) - 48px)); }
   dialog .toasts { left: var(--left); }
+  /* Beside a sheet and not on it. */
+  .sheet .toasts { width: min(400px, calc(50% - 230px - var(--left))); }
   .phase-lobby .offline, .phase-ended .offline { left: var(--side); padding-left: var(--gap); top: 0; }
   .sheet { width: 460px; margin: auto; }
   .game .maplibregl-ctrl-top-left.maplibregl-ctrl-top-left { position: fixed; top: auto; left: auto; bottom: 6px; right: calc(6px + var(--right)); }
@@ -652,8 +654,8 @@ dialog .toasts { top: var(--top); }
   .lobby, .results { top: 0; }
   .alarm { padding-block: var(--s1); }
   .sheet-body { padding-top: var(--s1); }
-  /* Two lines of news would reach down over the help button. */
-  dialog .toast:has(~ .toast) { display: none; }
+  /* Two lines of news would reach down over the clock or the digits. */
+  :is(.pocket, .sheet:has(.keypad)) .toast:has(~ .toast) { display: none; }
   /* The camera takes the left edge. Colour runs under it, words stay clear. */
   :root { --edge: calc(var(--left) * -1) 0 0; }
   .drop-line:first-child { box-shadow: var(--edge) var(--course); }
@@ -668,10 +670,20 @@ dialog .toasts { top: var(--top); }
   .targets { margin-left: calc((var(--gap) + var(--left)) * -1); padding-left: var(--left); }
   .targets li:first-child .exposed { box-shadow: var(--edge) var(--course); }
   /* The keys beside the digits, so that nobody has to scroll to a number. */
-  .sheet:has(.keypad) { width: 640px; }
+  .sheet:has(.keypad) { width: min(640px, 100%); }
   .sheet-body:has(.keypad) { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto auto 1fr; gap: var(--s3) var(--gap); padding-bottom: 0; }
   .sheet-body:has(.keypad) header { grid-column: 1; }
   .keypad { grid-area: 1 / 2 / 6; margin: calc(var(--s1) * -1) calc(var(--gap) * -1) 0 0; border-left: 1px solid var(--line); }
+}
+@media (orientation: landscape) and (min-width: 600px) and (max-height: 640px) {
+  /* Over the panel, so that the map and the news stay where they are. */
+  .sheet { margin-left: var(--left); }
+  .sheet .toasts { left: calc(460px + var(--left)); width: min(400px, calc(100% - 460px - var(--left) - var(--right))); }
+  .sheet:has(.keypad) .toasts { left: var(--left); width: 320px; }
+}
+@media (orientation: landscape) and (max-width: 599px) {
+  /* Two lines of news would reach down over the help button. */
+  dialog .toast:has(~ .toast) { display: none; }
 }
 @media (max-width: 359px) {
   :root { --gap: 16px; --s5: 20px; --s6: 32px; }

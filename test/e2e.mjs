@@ -1633,6 +1633,19 @@ async function talk() {
   await bob.mouse.up();
   await cat.locator('.toast.said.big', { hasText: 'BobNow run for the gate' }).waitFor();
 
+  // On a phone on its side the words go beside the menu, and not on top of the button for help.
+  await cat.setViewportSize({ width: 844, height: 390 });
+  await cat.press('Menu');
+  model.words = 'They have split up';
+  await bob.talk('Hold to talk to runners', 'Runners can hear you');
+  await cat.hears();
+  await bob.mouse.up();
+  const split = cat.locator('dialog .toast.said', { hasText: 'BobThey have split up' });
+  await split.waitFor();
+  await cat.screenshot({ path: `${SHOTS}/menu-side.png` });
+  const [menu, said] = await Promise.all([cat.locator('dialog .sheet-body'), split].map((it) => it.evaluate((e) => e.getBoundingClientRect().toJSON())));
+  assert.ok(said.left >= menu.right && said.right <= 844, 'what somebody says is on top of the menu');
+
   assert.equal(overheard.filter((m) => typeof m !== 'string').length, 0, 'someone who only has the code was sent a voice');
   assert.doesNotMatch(overheard.join('\n'), /bandstand|boat house|On my way|old oak|hunt is off|"t":"(talk|lines|said)"/, 'someone who only has the code was sent messages');
   assert.equal(await ada.getByText('Let me in').count(), 0, 'someone who has not joined wrote to everyone');
