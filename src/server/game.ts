@@ -984,11 +984,12 @@ export class Game {
 
   private huntingTeam(): Set<string> {
     const { d } = this;
-    d.hunting ??= this.nextToHunt();
-    const hunters = this.members(d.hunting);
-    const { name } = d.teams[d.hunting];
+    const team = d.hunting ?? this.nextToHunt();
+    const hunters = this.members(team);
+    const { name } = d.teams[team];
     if (!hunters.length) throw new Refused(`Nobody is in ${name}. Pick another team to hunt.`);
     if (hunters.length === d.players.length) throw new Refused(`Everyone is in ${name}. Someone has to run.`);
+    d.hunting = team;
     return new Set(hunters.map((p) => p.id));
   }
 

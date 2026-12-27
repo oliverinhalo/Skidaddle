@@ -130,6 +130,12 @@ describe('playing in teams', () => {
     for (const p of people) send(ann, { t: 'team', id: p.id, team: BLUE });
     expect(() => begin()).toThrow(/Everyone is in Blue/);
     expect(game.d.phase).toBe('lobby');
+    // Whose turn it is was only decided for that start, so it is looked at again.
+    send(ann, { t: 'shuffle' });
+    for (const p of people) send(ann, { t: 'team', id: p.id, team: GREEN });
+    expect(() => begin()).toThrow(/Everyone is in Green/);
+    for (const p of [ann, bea]) send(ann, { t: 'team', id: p.id, team: BLUE });
+    expect(view(ann).game.teams!.hunting).toBe(BLUE);
     send(ann, { t: 'shuffle' });
     for (const p of people) if (p.team === BLUE && p !== ann) game.setOnline(p.id, false, now);
     for (const p of people) if (p.team === ann.team && p !== ann) game.setOnline(p.id, false, now);
