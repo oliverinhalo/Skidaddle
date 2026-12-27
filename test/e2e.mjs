@@ -413,6 +413,9 @@ async function rounds() {
   await bob.locator('.waiting-line').waitFor();
   const [hers, his] = await Promise.all([ada, bob].map((page) => page.locator('.players-head').evaluate((e) => e.offsetHeight)));
   assert.equal(his, hers, 'a guest’s list of players sits right under its title');
+  // Enough for a guest who has never played, also before there is a zone.
+  await bob.getByText('The zone shrinks 4 times, down to 15% of its size.').waitFor();
+  await bob.getByText('A ping shows hunters where every runner is. Runners see the hunters live.').waitFor();
 
   await ada.press('Draw the zone');
   await ada.locator('.ghost-tag').waitFor();
@@ -459,6 +462,10 @@ async function rounds() {
   await bob.getByText(/It ends at the spot on the map/).waitFor();
   await bob.locator('.ghost-tag').getByText(/^Ends here/).waitFor();
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  // A zone drawn before the phone knew where it was can be far away.
+  await ada.stand(0, 900);
+  await ada.getByText('You are outside the zone.').waitFor();
+  await ada.stand(0, 0);
   // Ada can still tell him to charge it.
   await ada.getByText('Bob’s battery is at 14%.').waitFor();
   await ada.locator('.players').getByText('Battery 14%').waitFor();
@@ -790,7 +797,17 @@ async function vip() {
   assert.deepEqual(await on(), [false, true, false]);
   await mode(/^Rescue/).click();
   assert.deepEqual(await on(), [false, false, true]);
+  // The host reads what comes of being caught where the guests do, and not only under More rules.
+  await ada.locator('.now').getByText('Caught runners become hunters.').waitFor();
   await mode(/^VIP/).click();
+  await bob.getByText(/^One runner is the VIP/).waitFor();
+  await ada.locator('.now').getByText(/If the hunters catch that one, they win\. Caught runners sit out\.$/).waitFor();
+  // Teams have no VIP. The button stays where it was and says so, and it is back when the teams are gone.
+  await ada.press('Make teams');
+  await bob.getByText(/^One runner is the VIP/).waitFor({ state: 'detached' });
+  assert.ok(await ada.getByRole('button', { name: 'VIP Not with teams', pressed: false }).isDisabled());
+  await ada.press('No teams');
+  await ada.getByRole('button', { name: 'VIP One runner to protect', pressed: true }).waitFor();
   await bob.getByText(/^One runner is the VIP/).waitFor();
   await mode(/^VIP/).scrollIntoViewIfNeeded();
   await ada.screenshot({ path: `${SHOTS}/vip-lobby.png` });

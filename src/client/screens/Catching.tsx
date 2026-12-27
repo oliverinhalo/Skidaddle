@@ -101,7 +101,7 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
           <button type="button" aria-label="Delete" onClick={() => setTag(tag.slice(0, -1))}><Icon name="back" /></button>
         </div>
       </> : claim ? <Waiting state={state} claim={claim} now={now} /> : <>
-        <p className="aside">Side by side, your phones settle it. If they cannot, the runner is asked.</p>
+        <p className="aside">Tap who you caught, and stay next to them. If your phones cannot tell, they are asked.</p>
         {problem && <p className="problem" role="alert">{problem}</p>}
         <ul className="claim-names">
           {byNearness(state, me).map((p) => (
