@@ -474,7 +474,8 @@ async function rounds() {
   const less = ada.getByRole('button', { name: 'Less: Head start for runners' });
   for (let i = 0; i < 12 && await less.isEnabled(); i++) await less.click();
   await ada.press('Start the game');
-  await ada.locator('.reveal').waitFor();
+  // There is no head start to wait for.
+  await ada.locator('.reveal').getByText('Catch them all before time is up.').waitFor();
   await bob.locator('.reveal').waitFor({ state: 'detached' });
   await bob.getByText('Your battery is at 14%.', { exact: false }).waitFor();
 

@@ -519,7 +519,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       </div>
 
       {!pause && deadline - now < 11_500 && <LastSeconds at={deadline} />}
-      <RoleReveal role={mySide(state)} startedAt={game.startedAt} now={now} objectives={objectivesFor(game.settings)}
+      <RoleReveal role={mySide(state)} startedAt={game.startedAt} waits={game.hideUntil > game.startedAt} now={now} objectives={objectivesFor(game.settings)}
         vip={vipOn(game.settings) ? (game.vip === you.id ? 'you' : byId.get(game.vip!)?.name ?? 'someone') : undefined}
         team={myTeam(state)?.name} against={game.teams?.list[game.teams.hunting].name} />
       {(open === 'team' || open === 'all') && <TalkSheet state={state} start={open} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
@@ -718,8 +718,8 @@ function LastSeconds({ at }: { at: number }) {
 
 const REVEAL = 4200;
 
-function RoleReveal({ role, startedAt, now, objectives, vip, team, against }: {
-  role: Role; startedAt: number; now: number; objectives: number; vip?: string; team?: string; against?: string;
+function RoleReveal({ role, startedAt, waits, now, objectives, vip, team, against }: {
+  role: Role; startedAt: number; waits: boolean; now: number; objectives: number; vip?: string; team?: string; against?: string;
 }) {
   const [shown, setShown] = useState<{ role: Role; turned: boolean } | null>(null);
   const last = useRef<Role | null>(null);
@@ -740,7 +740,7 @@ function RoleReveal({ role, startedAt, now, objectives, vip, team, against }: {
   const how = (sides ?? '') + (objectives
     ? hunter ? `Catch them all, or keep them from their ${objectives === 1 ? 'objective' : `${objectives} objectives`} until time is up.`
       : `Reach ${objectives === 1 ? 'the objective' : `all ${objectives} objectives`} before time is up, and do not get caught.`
-    : !hunter ? 'Get away, stay in the zone, outlast the clock.' : shown?.turned ? 'Go and get the rest of them.' : 'Wait for the signal, then catch them all.')
+    : !hunter ? 'Get away, stay in the zone, outlast the clock.' : shown?.turned ? 'Go and get the rest of them.' : waits ? 'Wait for the signal, then catch them all.' : 'Catch them all before time is up.')
     + (!vip ? '' : hunter ? ' One of them is the VIP. Catch that one and you win at once.'
       : precious ? ' If they catch you the hunters win, but they do not know it is you.' : ` ${vip} is the VIP. If they are caught, the hunters win.`);
   return <>
