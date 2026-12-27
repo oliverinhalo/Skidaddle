@@ -170,11 +170,21 @@ export const store = {
       return fallback;
     }
   },
-  set(key: string, value: unknown) {
+  /** Whether there was room for it. */
+  set(key: string, value: unknown): boolean {
     try {
       localStorage.setItem(`skiddadle.${key}`, JSON.stringify(value));
+      return true;
     } catch {
       // Private browsing with storage off: nothing to remember, nothing to break.
+      return false;
+    }
+  },
+  drop(key: string) {
+    try {
+      localStorage.removeItem(`skiddadle.${key}`);
+    } catch {
+      // As above.
     }
   },
 };

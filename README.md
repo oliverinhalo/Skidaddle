@@ -29,7 +29,8 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Rounds**: play again with the same code and points add up: 3 for getting away, 1 for each catch and 1 for each objective. Random hunters are picked from whoever has hunted least.
 - **Afterwards**, watch the whole game replay on the map, jump to the first catch or the closest shave, and share a poster of the chase with no streets or place names on it.
 - **Back to the start**: when the game ends, an arrow and a distance lead you back to where you all set off.
-- **Your record** adds up your games, catches and distance, and tells you when you beat your own best. It is kept only on your phone, and you can clear it.
+- **What happened** is a log of the whole game, minute by minute: every catch, who set whom free, scans, ghosts, objectives and pauses. Tap a line to watch it on the map.
+- **Past games**, on the first screen, keeps that log for your last 100 games, with the result, the zone and your own route. It also adds up your games, catches and distance, and tells you when you beat your own best. It is all kept only on your phone, and you can remove one game or clear everything.
 
 The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
 
@@ -144,6 +145,7 @@ npm run build && npm run e2e   # whole games in real browsers
 - What you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button. Messages are kept with the game, so that somebody who reconnects can read them.
 - Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
+- **Past games** stay on the phone of whoever played, and nowhere else: who won, what happened when, and that person's own route. Nobody else's route is kept.
 - **Same as last time** and **Your zones** keep the host's last game, and the last 8 zones they played in, on their own phone. A zone goes to your server only when the host picks it.
 - For places with no signal, a phone keeps what it has drawn of the zone's map for a week, offers to save the rest of a large one, and the game as it last showed it until the game is over.
 - There are no accounts, adverts or tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.

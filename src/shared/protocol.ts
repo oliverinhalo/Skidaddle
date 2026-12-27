@@ -279,6 +279,23 @@ export interface Freed {
   until: number;
 }
 
+/** Something that happened in a round, for looking back on. When it began and how it ended is in the game itself. */
+export type Happening =
+  | { kind: 'released' | 'closing' | 'resumed' }
+  | { kind: 'caught'; id: string; by: string | null; how: CatchHow; proof: Proof | null }
+  | { kind: 'freed'; id: string; by: string }
+  /** An objective, and how many were still to go. */
+  | { kind: 'taken'; id: string; left: number }
+  /** The host gave someone a side in the middle of the round, or took them out. */
+  | { kind: 'side'; id: string; role: Role }
+  | { kind: 'left' | 'scan' | 'ghost' | 'decoy'; id: string }
+  | { kind: 'exposed'; id: string; off?: true }
+  | { kind: 'looted'; id: string; what: PowerUp }
+  | { kind: 'paused'; id: string; help: boolean }
+  | { kind: 'wiped'; team: number };
+/** `at` is server time. */
+export type LogEntry = Happening & { at: number };
+
 /** Sent only once the game is over, when there is nothing left to hide. */
 export interface Replay {
   tracks: Record<string, Track>;
@@ -286,6 +303,8 @@ export interface Replay {
   freed: Freed[];
   /** When anyone who was not a runner from the start became one. */
   late?: Record<string, number>;
+  /** What happened, oldest first. */
+  log?: LogEntry[];
   plan: ZonePlan;
 }
 

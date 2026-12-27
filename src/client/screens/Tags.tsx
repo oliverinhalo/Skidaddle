@@ -85,7 +85,7 @@ function TagSheet({ wears, onClose }: { wears: boolean; onClose: () => void }) {
 /** Kept until it is on a tag, because the app that writes it may push this page out of memory. */
 function useKey(): string {
   const [key] = useState(() => store.get<string | null>('newTag', null) ?? newKey());
-  useEffect(() => store.set('newTag', key), []);
+  useEffect(() => void store.set('newTag', key), []);
   return key;
 }
 const wear = (key: string) => {

@@ -354,6 +354,9 @@ async function rounds() {
   assert.deepEqual(await bob.locator('.table li').allTextContents(), ['1Bob6', '2Ada0']);
   await bob.waitForTimeout(600);
   await bob.screenshot({ path: `${SHOTS}/rounds.png` });
+  await bob.press(/^What happened/);
+  assert.deepEqual(await bob.locator('.log li').allTextContents().then((all) => all.map((t) => t.replace(/^[\d:]+/, ''))),
+    ['The game began', 'The hunters set off', 'The runners won'], 'the log of the second round is not its own');
   // The second round ran for less time than the best Bob's phone knew of, and the first for more.
   assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
 
@@ -374,15 +377,31 @@ async function rounds() {
   await ada.reload();
   await ada.getByRole('heading', { name: 'After 2 rounds' }).waitFor();
   await ada.press('Leave');
-  await ada.press('Your record: 2 games');
+  await ada.press('Past games 2 played');
   assert.deepEqual(await ada.locator('.record div').allTextContents(), ['Games2']);
-  await ada.screenshot({ path: `${SHOTS}/record.png` });
-  await ada.press('Clear your record');
-  await ada.press('Keep it');
-  await ada.press('Clear your record');
-  await ada.press('Yes, clear it');
+  assert.equal(await ada.locator('.past-list li').count(), 2);
+  await ada.screenshot({ path: `${SHOTS}/past-games.png` });
+  // The first round is the second in the list. It has what happened to both of them, but only her own route.
+  await ada.locator('.past-list button').nth(1).click();
+  await ada.getByRole('heading', { name: 'Runners won' }).waitFor();
+  const happened = await ada.locator('.log li').allTextContents();
+  for (const [what, times] of [['Bob asked for help', 1], ['The game went on', 1], ['The runners won', 1]]) {
+    assert.equal(happened.filter((t) => t.endsWith(what)).length, times, `${what}: ${happened.join('; ')}`);
+  }
+  const kept = await ada.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('skiddadle.history.')).map(([, v]) => Object.keys(JSON.parse(v)).join()));
+  assert.equal(kept.length, 2);
+  assert.ok(kept.every((k) => k === 'id,practice,startedAt,endedAt,winner,me,zone,place,players,teams,log,route'), `more was kept than it should be: ${kept[0]}`);
+  await ada.screenshot({ path: `${SHOTS}/past-game.png` });
+  await ada.press('Remove this game');
+  await ada.press('Yes, remove it');
+  await ada.locator('.past-list li').first().waitFor();
+  assert.equal(await ada.locator('.past-list li').count(), 1, 'the game was not removed');
+  await ada.press('Clear past games');
+  await ada.press('Keep them');
+  await ada.press('Clear past games');
+  await ada.press('Yes, clear them');
   await ada.locator('.record').waitFor({ state: 'detached' });
-  assert.equal(await ada.getByRole('button', { name: /^Your record/ }).count(), 0, 'the record was not cleared');
+  assert.equal(await ada.getByRole('button', { name: /^Past games/ }).count(), 0, 'the games were not cleared');
   await ada.press('Start a game');
   await ada.locator('.big-code').waitFor();
   await ada.getByRole('button', { name: /^Same as last time/ }).waitFor();

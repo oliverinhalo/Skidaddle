@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { type GameEvent, type Proof, type PowerUp, SAYINGS, type StateMsg } from '../../shared/protocol';
+import { type GameEvent, type Proof, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
 import { followBackground } from '../background';
 import { notify, nudge, play } from '../fx';
 import { followGame } from '../live';
 import { locator, useMe } from '../location';
+import { PRIZE } from '../log';
 import { MapEngine } from '../map/engine';
 import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
@@ -111,7 +112,6 @@ export async function roughly(): Promise<{ lat: number; lng: number } | null> {
   }
 }
 
-const PRIZE: Record<PowerUp, string> = { ghost: 'a ghost', decoy: 'a decoy', scan: 'a scan' };
 const CALLS: Record<string, string> = { ...SAYINGS.runner, ...SAYINGS.hunter };
 
 /** The hunter has the sheet open that says the same. */

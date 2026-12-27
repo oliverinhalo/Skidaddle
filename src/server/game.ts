@@ -18,12 +18,14 @@ import {
   GRAB_RANGE,
   type GameEvent,
   type Gps,
+  type Happening,
   LAST_TEAM,
   LINES_KEPT,
   LINE_LENGTH,
   type Lead,
   type Line,
   type LivePositions,
+  type LogEntry,
   MAX_PLAYERS,
   type Mark,
   NAME_LENGTH,
@@ -91,6 +93,8 @@ const RUN = 4;
 /** Runners hear that the same rescue has begun no more often than this. */
 const FREEING_EVERY = 30_000;
 const FREED_KEPT = 200;
+/** Everything of a long evening with a full house, and still small enough to save every few seconds. */
+const LOG_KEPT = 500;
 /** Bluetooth comes and goes with every turn of a body, so what was heard stays true for this long. */
 const HEARD_FRESH = 10_000;
 /** Automatic catches: shorter than they take, so that nobody is caught who has already got away. Phones tell every 2 s. */
@@ -223,6 +227,8 @@ export interface GameData {
   lineId: number;
   /** Timed from the start of the round, like the routes. */
   freed: Freed[];
+  /** What happened in this round, timed from its start. */
+  log: LogEntry[];
   claims: Claim[];
   /** What every hunter's beacon in this round starts with. */
   beacons: string;
@@ -284,6 +290,7 @@ export class Game {
     d.lines ??= [];
     d.lineId ??= 0;
     d.freed ??= [];
+    d.log ??= [];
     d.claims ??= [];
     d.beacons ??= '';
     d.teams ??= newTeams();
@@ -339,6 +346,7 @@ export class Game {
       lines: [],
       lineId: 0,
       freed: [],
+      log: [],
       claims: [],
       beacons: '',
       teams: newTeams(),
@@ -375,6 +383,13 @@ export class Game {
 
   private tell(event: GameEvent, who: (p: Player) => boolean = () => true) {
     for (const p of this.d.players) if (!p.bot && who(p)) this.outbox.push({ to: p.id, event });
+  }
+
+  /** Writes it down for afterwards. Nobody gets to see it before the round is over. */
+  private note(what: Happening, now: number) {
+    const { d } = this;
+    // A pause is no time at all.
+    if (d.log.length < LOG_KEPT) d.log.push({ ...what, at: (d.pause?.at ?? now) - d.startedAt });
   }
 
   // ---- joining and leaving -------------------------------------------------
@@ -500,6 +515,7 @@ export class Game {
       // The old key would let someone who was removed watch the rest of the game.
       p.token = randomId(24);
       if (this.running) {
+        if (p.role !== 'out' || p.wait) this.note({ kind: 'left', id }, now);
         if (p.role === 'runner') this.takeOut(p, null, 'left', now, null, 'out');
         else p.role = 'out';
         p.wait = null;
@@ -653,6 +669,7 @@ export class Game {
         d.pause ??= { at: now, by: id, help: [] };
         if (help) d.pause.help.push(id);
         this.tell({ kind: 'paused', id, help });
+        this.note({ kind: 'paused', id, help }, now);
         break;
       }
       case 'ok':
@@ -665,6 +682,7 @@ export class Game {
         if (!d.pause) return;
         this.unpause(now);
         this.tell({ kind: 'resumed' });
+        this.note({ kind: 'resumed' }, now);
         break;
       case 'catch':
         playing();
@@ -730,6 +748,7 @@ export class Game {
         if (p.powerups.scan < 1) throw new Refused('No scans left.');
         p.powerups.scan--;
         this.tell({ kind: 'scan', id });
+        this.note({ kind: 'scan', id }, now);
         this.ping(now);
         break;
       case 'say': {
@@ -963,6 +982,7 @@ export class Game {
     d.objectives = total ? { total, taken: 0, made: 0, open: [] } : null;
     this.openObjectives(now);
     d.freed = [];
+    d.log = [];
     d.claims = [];
     this.clearTracks = true;
     this.tracks = [];
@@ -1090,6 +1110,7 @@ export class Game {
     if (d.phase === 'hiding' && now >= d.hideUntil) {
       d.phase = 'active';
       this.tell({ kind: 'released' });
+      this.note({ kind: 'released' }, now);
       this.dirty = true;
     }
     if (d.phase !== 'active') return;
@@ -1182,7 +1203,7 @@ export class Game {
     this.dirty = true;
   }
 
-  private tryLoot(p: Player) {
+  private tryLoot(p: Player, now: number) {
     const { d } = this;
     if (!d.drop || !p.fix || p.role === 'out' || d.phase !== 'active') return;
     // Allow for poor GPS, but only a little: this is a race.
@@ -1194,6 +1215,7 @@ export class Game {
     const own = (q: Player) => q.role === p.role && this.mates(p, q);
     this.tell({ kind: 'looted', side, id: p.id, what }, own);
     this.tell({ kind: 'looted', side, id: null, what: null }, (q) => !own(q));
+    this.note({ kind: 'looted', id: p.id, what }, now);
     this.dirty = true;
   }
 
@@ -1261,6 +1283,7 @@ export class Game {
     const friend = (q: Player) => q.role === 'runner' && this.mates(there[0], q);
     this.tell({ kind: 'taken', id: there[0].id, left }, friend);
     this.tell({ kind: 'taken', id: null, left }, (q) => !friend(q));
+    this.note({ kind: 'taken', id: there[0].id, left }, now);
     this.changed(now);
     if (left) this.openObjectives(now, [spot]);
     else this.end('runners', now);
@@ -1303,6 +1326,7 @@ export class Game {
     const friend = (q: Player) => q.role === 'runner' && this.mates(p, q);
     this.tell({ kind: 'freed', id: p.id, by }, friend);
     this.tell({ kind: 'freed', id: p.id, by: null }, (q) => !friend(q));
+    this.note({ kind: 'freed', id: p.id, by }, now);
     this.changed(now);
   }
 
@@ -1325,6 +1349,11 @@ export class Game {
     return freed.map((f) => ({ ...f, at: f.at + startedAt, until: f.until + startedAt }));
   }
 
+  /** What happened, for the replay and for whoever keeps it. */
+  log(): LogEntry[] {
+    return this.d.log.map((e) => ({ ...e, at: e.at + this.d.startedAt }));
+  }
+
   /** When those who were not a runner from the start became one, for the replay. */
   late(): Record<string, number> {
     return Object.fromEntries(this.d.players.filter((p) => p.late !== undefined).map((p) => [p.id, this.d.startedAt + p.late!]));
@@ -1342,6 +1371,7 @@ export class Game {
     if (now >= z.start && d.closingSeen !== z.stage) {
       d.closingSeen = z.stage;
       this.tell({ kind: 'closing' });
+      this.note({ kind: 'closing' }, now);
     }
   }
 
@@ -1370,6 +1400,7 @@ export class Game {
         } else {
           p.exposed = true;
           this.tell({ kind: 'exposed', id: p.id, ...why }, (q) => q.id === p.id || q.role !== 'runner');
+          this.note({ kind: 'exposed', id: p.id, ...why }, now);
         }
         this.dirty = true;
       }
@@ -1386,6 +1417,7 @@ export class Game {
       if (armed === 'ghost') {
         slipped.add(p.id);
         this.tell({ kind: 'ghosted', id: p.id }, (q) => q.role !== 'runner' || q.id === p.id);
+        this.note({ kind: 'ghost', id: p.id }, now);
         continue;
       }
       const at = armed === 'decoy' ? p.decoyAt : p.fix;
@@ -1393,7 +1425,9 @@ export class Game {
       // A decoy is rounded and aged like the real thing, or it would give itself away.
       const age = p.fix ? Math.round((now - p.fix.at) / 1000) : 0;
       p.pings = [{ lat: round(at.lat), lng: round(at.lng), at: now, age }, ...p.pings].slice(0, PING_HISTORY);
-      if (armed === 'decoy') p.decoyAt = null;
+      if (armed !== 'decoy') continue;
+      p.decoyAt = null;
+      this.note({ kind: 'decoy', id: p.id }, now);
     }
     if (d.settings.compassOnly) for (const p of this.having('hunter')) p.lead = this.leadFor(p, now);
     this.tell({ kind: 'pinged' }, (q) => !slipped.has(q.id));
@@ -1657,10 +1691,15 @@ export class Game {
       p.powerups = powerups;
     }
     this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how, waiting: !!p.wait, proof });
+    // Leaving and changing sides are written down where they happen, because hunters do that too.
+    if (how === 'tag' || how === 'zone') this.note({ kind: 'caught', id: p.id, by: p.caughtBy, how, proof }, now);
     if (wiped) {
       // Nobody is left who could set the others free.
       for (const q of this.members(p.team)) q.wait = null;
-      if (this.having('runner').length) this.tell({ kind: 'wiped', team: p.team });
+      if (this.having('runner').length) {
+        this.tell({ kind: 'wiped', team: p.team });
+        this.note({ kind: 'wiped', team: p.team }, now);
+      }
     }
     this.checkWin(now);
     this.changed(now);
@@ -1690,6 +1729,7 @@ export class Game {
   private assign(p: Player, role: Role, now: number) {
     const forGood = p.wait && role === 'out';
     if (p.role === role && !forGood) return;
+    this.note({ kind: 'side', id: p.id, role }, now);
     if (p.role === 'runner' || forGood) {
       this.takeOut(p, null, 'host', now, null, role);
       return this.follow(p);
@@ -1782,7 +1822,7 @@ export class Game {
 
   private record(p: Player, now: number) {
     const fix = p.fix!;
-    this.tryLoot(p);
+    this.tryLoot(p, now);
     if (!p.anchor) p.anchor = { lat: fix.lat, lng: fix.lng };
     const moved = distance(p.anchor, fix);
     if (moved > Math.max(8, Math.min(40, fix.acc))) {

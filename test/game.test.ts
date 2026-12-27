@@ -1698,3 +1698,77 @@ it('carries on a game saved before rescues', () => {
   wait(600);
   expect(Object.fromEntries(view(ada).players.map((p) => [p.name, p.points]))).toEqual({ Ada: 1, Bob: 0, Cat: 3 });
 });
+
+describe('the log', () => {
+  /** Without the times, and with names for ids. */
+  const told = () => game.log().map(({ at: _, ...e }) => Object.fromEntries(
+    Object.entries(e).map(([k, v]) => [k, game.d.players.find((p) => p.id === v)?.name ?? v])));
+
+  it('writes down what happened, in order', () => {
+    begin({ grace: 5, penalty: 'reveal', powerups: 1, drops: false, rescue: true });
+    wait(31);
+    send(bob, { t: 'ghost' });
+    send(cat, { t: 'decoy', at: at(300) });
+    wait(60);
+    for (const [p, m] of [[ada, 0], [bob, 100], [cat, 900]] as const) go(p, at(m));
+    send(ada, { t: 'scan' });
+    wait(6);
+    send(ada, { t: 'catch', tag: bob.tag });
+    go(cat, at(100));
+    for (let i = 0; i < 12; i++) {
+      wait(1);
+      go(cat, at(100));
+    }
+    send(ada, { t: 'catch', tag: cat.tag });
+    send(bob, { t: 'leave' });
+    expect(told()).toEqual([
+      { kind: 'released' },
+      { kind: 'ghost', id: 'Bob' },
+      { kind: 'decoy', id: 'Cat' },
+      { kind: 'scan', id: 'Ada' },
+      { kind: 'exposed', id: 'Cat' },
+      { kind: 'caught', id: 'Bob', by: 'Ada', how: 'tag', proof: 'code' },
+      { kind: 'freed', id: 'Bob', by: 'Cat' },
+      { kind: 'caught', id: 'Cat', by: 'Ada', how: 'tag', proof: 'code' },
+      { kind: 'left', id: 'Bob' },
+    ]);
+  });
+
+  it('knows the sides the host gave, and hunters who left, but not who only watched', () => {
+    begin();
+    wait(31);
+    const dan = game.join('Dan', undefined, now);
+    const eve = game.join('Eve', undefined, now);
+    send(ada, { t: 'role', id: dan.id, role: 'hunter' });
+    send(ada, { t: 'role', id: cat.id, role: 'out' });
+    send(dan, { t: 'leave' });
+    send(eve, { t: 'leave' });
+    expect(told().slice(1)).toEqual([{ kind: 'side', id: 'Dan', role: 'hunter' }, { kind: 'side', id: 'Cat', role: 'out' }, { kind: 'left', id: 'Dan' }]);
+  });
+
+  it('keeps every time right through a pause, and starts empty in the next round', () => {
+    begin();
+    wait(31);
+    const began = now - 1000;
+    send(cat, { t: 'pause', help: true });
+    const stopped = now;
+    wait(100);
+    send(ada, { t: 'carryOn' });
+    wait(5);
+    send(ada, { t: 'catch', tag: bob.tag });
+    expect(game.log().map((e) => [e.kind, e.at])).toEqual([
+      ['released', began + 100_000], ['paused', stopped + 100_000], ['resumed', stopped + 100_000], ['caught', now],
+    ]);
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    send(ada, { t: 'start' });
+    expect(game.log()).toEqual([]);
+  });
+
+  it('is told to nobody while the game is on', () => {
+    begin();
+    wait(31);
+    send(ada, { t: 'catch', tag: bob.tag });
+    for (const p of [ada, bob, cat]) expect(JSON.stringify(view(p))).not.toContain('"log"');
+  });
+});
