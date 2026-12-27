@@ -112,7 +112,7 @@ The website works everywhere. The apps add three things: they keep sharing your 
 
 **Low batteries.** Under 20% a phone says so: everyone sees it in the lobby, and the start bar names whoever should charge first. During the game only their own side sees it. Safari does not tell a website how full the battery is, so on an iPhone this needs the app.
 
-**In your pocket.** To save battery, Android stops apps it thinks nobody is using. So once your location is on, the Android app asks to be allowed to run in the background. Say no and the game still works, and **Background use** in the lobby and the game's menu brings the question back. iPhones ask by themselves, together with the location.
+**In your pocket.** To save battery, Android stops apps it thinks nobody is using. So once your location is on, the Android app asks to be allowed to run in the background. Say no and the game still works, and **Background use** in the lobby and the game's menu brings the question back. If background use is turned off altogether, the lobby shows the host whose phone it is. iPhones ask by themselves, together with the location.
 
 **Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out the updater in `ShellPlugin.java` and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there. It is strict about `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` too.
 

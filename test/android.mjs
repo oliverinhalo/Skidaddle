@@ -136,10 +136,12 @@ async function play() {
     console.log(`     Android says ${sh(`cmd appops get ${APP} RUN_ANY_IN_BACKGROUND`).trim()}`);
     console.log(`     the app says ${await ada.evaluate(async () => JSON.stringify(await window.Capacitor.Plugins.Shell.background()))}`);
     await off.waitFor({ timeout: 15_000 });
+    await until('everyone sees that this phone would stop', () => bob.player('Ada').stops);
     shot('restricted');
     console.log('ok   it says when background use is turned off');
     await away(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
     await off.waitFor({ state: 'detached', timeout: 15_000 });
+    await until('and that it would not any more', () => !bob.player('Ada').stops);
   });
   sh(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
 

@@ -129,6 +129,7 @@ export interface Player {
   offlineAt: number;
   gps: Gps;
   battery?: number | null;
+  stops?: boolean;
   bot: boolean;
   fix: Fix | null;
   /** Last point counted towards distance, so GPS jitter does not add up. */
@@ -609,6 +610,10 @@ export class Game {
         p.battery = low;
         break;
       }
+      case 'stops':
+        if (!!p.stops === (m.on === true)) return;
+        p.stops = m.on === true;
+        break;
       case 'name': {
         lobby();
         const name = cleanName(m.name);
@@ -1127,6 +1132,8 @@ export class Game {
         askedAt: p.askedAt,
         witness: p.witness,
         wears: p.wears,
+        battery: p.battery,
+        stops: p.stops,
         team: p.team,
       }));
     this.clearTracks = true;
@@ -2200,6 +2207,7 @@ export class Game {
         witness: p.witness,
         wears: !!p.wears,
         team: d.settings.teams ? p.team : null,
+        stops: !this.running && !!p.stops,
         battery: !this.running || p.id === viewer.id || this.together(p, viewer) ? p.battery ?? null : null,
       })),
       pings,

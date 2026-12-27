@@ -230,6 +230,20 @@ describe('who can see whom', () => {
     expect(game.late()).toEqual({});
   });
 
+  it('says before a game whose phone would stop it in a pocket', () => {
+    const seen = () => view(ada).players.map((p) => p.stops);
+    expect(seen()).toEqual([false, false, false]);
+    send(bob, { t: 'stops', on: true });
+    expect(seen()).toEqual([false, true, false]);
+    begin();
+    expect(seen()).toEqual([false, false, false]);
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    expect(seen()).toEqual([false, true, false]);
+    send(bob, { t: 'stops', on: false });
+    expect(seen()).toEqual([false, false, false]);
+  });
+
   it('shows a low battery to everyone in the lobby, and to nobody on the other side once it matters', () => {
     const seen = () => [ada, bob, cat].map((p) => view(p).players.find((q) => q.id === bob.id)!.battery);
     send(bob, { t: 'battery', low: 14 });
@@ -243,6 +257,8 @@ describe('who can see whom', () => {
     wait(31);
     expect(seen()).toEqual([null, 14, 14]);
     send(ada, { t: 'end' });
+    expect(seen()).toEqual([14, 14, 14]);
+    send(ada, { t: 'again' });
     expect(seen()).toEqual([14, 14, 14]);
   });
 

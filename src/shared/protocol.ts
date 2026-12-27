@@ -49,6 +49,8 @@ export interface PublicPlayer {
   team: number | null;
   /** How much is left in their phone, once that is little. During a game only their own side is told. */
   battery: number | null;
+  /** Their phone may not run this in the background, so the game stops for them once it is put away. Said before and after a game. */
+  stops: boolean;
 }
 
 /** Percent. A phone with more than this gets through a game. */
@@ -346,6 +348,7 @@ export type ClientMsg =
   | { t: 'gps'; gps: Gps }
   /** Percent, or null while there is enough left. */
   | { t: 'battery'; low: number | null }
+  | { t: 'stops'; on: boolean }
   | { t: 'loc'; lat: number; lng: number; acc: number }
   /** Where this phone was while it had no signal, by server time. Only the replay and the distance use it. */
   | { t: 'trail'; steps: Track }

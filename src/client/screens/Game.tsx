@@ -5,7 +5,7 @@ import { useLowBattery } from '../battery';
 import { type GameEvent, LOW_BATTERY, type Proof, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
-import { followBackground } from '../background';
+import { followBackground, useBackground } from '../background';
 import { notify, nudge, play } from '../fx';
 import { followGame } from '../live';
 import { locator, useMe } from '../location';
@@ -70,6 +70,11 @@ export function Game({ state }: { state: StateMsg }) {
     if (game.practice || link !== 'open') return;
     if (state.players.some((p) => p.id === you.id && p.battery !== battery)) net.send({ t: 'battery', low: battery });
   }, [battery, link, game.practice]);
+  const stops = !!useBackground().use?.restricted;
+  useEffect(() => {
+    if (game.practice || link !== 'open' || game.phase !== 'lobby') return;
+    if (state.players.some((p) => p.id === you.id && p.stops !== stops)) net.send({ t: 'stops', on: stops });
+  }, [stops, link, game.practice, game.phase]);
   // Once when it gets low or the game starts, while the tip can still help, and once more when there is hardly any left.
   const warned = useRef(Infinity);
   useEffect(() => {

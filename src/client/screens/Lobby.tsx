@@ -110,6 +110,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   }
 
   const waiting = players.filter((p) => !p.bot && p.gps !== 'ok');
+  const stopping = players.filter((p) => p.stops);
   const empty = players.filter((p) => p.battery !== null);
   const { teams } = game;
   const hunting = teams && players.filter((p) => p.team === teams.hunting).length;
@@ -196,6 +197,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
             <p>{!game.zone ? 'First, mark where everyone can play.' : blocker ?? (!game.practice && waiting.length
               ? waiting.length > 1 ? `${waiting.length} players need to turn on location.`
                 : waiting[0].id === you.id ? 'You need to turn on location.' : `${waiting[0].name} needs to turn on location.`
+              : stopping.length > 1 ? `${stopping.length} phones have background use turned off.`
+              : stopping.length ? `${stopping[0].id === you.id ? 'Your' : `${stopping[0].name}’s`} phone has background use turned off.`
               : empty.length > 1 ? `${empty.length} phones have little battery left.`
               : empty.length ? `${empty[0].id === you.id ? 'Your' : `${empty[0].name}’s`} battery is at ${empty[0].battery}%.`
               : 'Everyone is ready.')}</p>
@@ -282,6 +285,7 @@ function Players({ state }: { state: StateMsg }) {
           const notes = [
             p.id === game.hostId && !game.practice && 'Host',
             p.bot ? 'Bot' : !p.online ? 'Offline' : !game.practice && p.gps !== 'ok' && (p.gps === 'denied' ? 'Location blocked' : 'Location off'),
+            p.stops && 'Background use off',
             p.battery !== null && `Battery ${p.battery}%`,
             game.rounds > 0 && !game.practice && `${p.points} point${p.points === 1 ? '' : 's'}`,
           ].filter(Boolean);
