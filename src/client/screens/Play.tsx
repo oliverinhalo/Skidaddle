@@ -509,7 +509,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           <HunterPanel state={state} me={me} now={now} targets={runners} hiding={hiding} talk={talk} bearingOf={up}
             onPick={(at) => { setFollow(false); setDial(false); map.goTo(at, 16.5); }} onCatch={() => setOpen('catch')} />
         ) : (
-          <p className="watching">{waiting && game.teams ? <><b>{friendsFree} of your team {friendsFree === 1 ? 'is' : 'are'} still free.</b> If everyone is caught, your team is out.</> : waiting ? <><b>{left} runner{left === 1 ? ' is' : 's are'} still free.</b> If everyone is caught, the hunters win.</>
+          <p className="watching">{waiting && game.teams ? <><b>{friendsFree} of your team {friendsFree === 1 ? 'is' : 'are'} still free.</b> <span>If everyone is caught, your team is out.</span></> : waiting ? <><b>{left} runner{left === 1 ? ' is' : 's are'} still free.</b> <span>If everyone is caught, the hunters win.</span></>
             : players.find((p) => p.id === you.id)?.startRole === 'out'
             ? 'This game started without you. Ask the host to give you a side and the map comes alive.'
             : 'You are out of this one. Watch the hunt from here.'}</p>

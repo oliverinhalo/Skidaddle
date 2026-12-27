@@ -922,6 +922,18 @@ async function rescue() {
   await bob.getByText('1 runner is still free.').waitFor();
   assert.equal(await bob.locator('.pip-runner').count(), 0, 'a caught runner was shown a free one');
   await bob.screenshot({ path: `${SHOTS}/caught.png` });
+  // On a small phone two lines of news leave the title alone, and at twice the text the bar is there without scrolling.
+  const boxes = (...what) => Promise.all(what.map((it) => bob.locator(it).evaluate((e) => e.getBoundingClientRect().toJSON())));
+  await bob.setViewportSize({ width: 320, height: 568 });
+  const [stay, score] = await boxes('.caught-screen h2', '.score');
+  assert.ok(stay.top > score.bottom + 90, 'two lines of news would cover the title');
+  await bob.evaluate(() => void (document.documentElement.style.fontSize = '200%'));
+  await bob.waitForTimeout(300);
+  await bob.screenshot({ path: `${SHOTS}/caught-large.png` });
+  const [screen, words, bar] = await boxes('.caught-screen', '.caught-how', '.caught-bar');
+  assert.ok(words.bottom < bar.bottom && bar.bottom <= screen.bottom, 'how it is going is out of sight at twice the text');
+  await bob.evaluate(() => void (document.documentElement.style.fontSize = ''));
+  await bob.setViewportSize({ width: 390, height: 844 });
   await bob.press('Messages');
   await bob.press('Hunter near me');
   await cat.getByText('Bob: Hunter near me').waitFor();
