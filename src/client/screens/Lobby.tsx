@@ -8,7 +8,7 @@ import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { net } from '../net';
 import { isIOS, joinLink, native, shareGame } from '../platform';
-import { endWords, minutes, seconds, wide } from '../ui/format';
+import { endWords, minutes, onFoot, seconds, wide } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
 import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, loadQr, toast, useClearance } from '../ui/kit';
@@ -162,7 +162,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
                 <Icon name="pin" />
                 <span>
                   <b>Zone set, {across(game.zone)} wide</b>
-                  <small>{[game.settings.shrinks > 0 && `Shrinks to ${finalWide(game.zone, game.settings.finalPct)}${game.zone.end ? ' where you chose' : ''}`, offWords(game.zone)].filter(Boolean).join(', ') || 'Tap to change it'}</small>
+                  <small>{[`${minutes(onFoot(zoneWidth(game.zone)))} to walk across${onFoot(zoneWidth(game.zone)) > game.settings.duration ? ', longer than the game' : ''}`, game.settings.shrinks > 0 && `shrinks to ${finalWide(game.zone, game.settings.finalPct)}${game.zone.end ? ' where you chose' : ''}`, offWords(game.zone)].filter(Boolean).join(', ')}</small>
                 </span>
                 <Icon name="chevron" turn={-90} />
               </button>
@@ -430,7 +430,7 @@ function RulesSummary({ s, zone, hunters }: { s: Settings; zone: Zone | null; hu
       </dl>
       <ul className="facts">
         {s.teams > 0 && <li>One team hunts and the others run. The next round is another team’s turn, and points count for the whole team.</li>}
-        <li>{zone ? `The zone is ${across(zone)} wide. It ` : 'The zone '}{s.shrinks ? `shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.${zone?.end ? ' It ends at the spot on the map.' : ''}` : 'stays the same size.'}</li>
+        <li>{zone ? `The zone is ${across(zone)} wide, ${minutes(onFoot(zoneWidth(zone)))} on foot. It ` : 'The zone '}{s.shrinks ? `shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.${zone?.end ? ' It ends at the spot on the map.' : ''}` : 'stays the same size.'}</li>
         {zone?.off && <li>{zone.off.length === 1 ? 'One area is off limits, hatched on the map. Being in it' : `${zone.off.length} areas are off limits, hatched on the map. Being in one`} counts as being outside.</li>}
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
         <li>{whoSees(s)}</li>

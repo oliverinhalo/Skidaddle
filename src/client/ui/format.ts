@@ -39,6 +39,9 @@ export function seconds(s: number): string {
 export const minutes = (m: number) =>
   m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
 
+/** Minutes to walk this far, at an easy pace. It says more about the size of a zone than its width does. */
+export const onFoot = (m: number) => Math.max(1, Math.round(m / 80));
+
 /** What it means to join now. */
 export function aboutGame({ phase, players, full, ago }: GameInfo): string {
   if (full) return `It is full, with ${players} players.`;

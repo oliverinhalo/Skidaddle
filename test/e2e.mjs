@@ -1959,6 +1959,7 @@ async function signal() {
   await ada.getByRole('slider', { name: 'Size' }).fill('665');
   await ada.press('Use this zone');
   await ada.getByText('Zone set, 1.8 km wide').waitFor();
+  await ada.getByText(/^23 min to walk across, /).waitFor();
 
   const bob = await phone('signal-bob', { at: metres(60, 60) });
   // The map keeps its picture, so that it can be read, and says when it was drawn. A screenshot will not do:
