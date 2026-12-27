@@ -1,4 +1,5 @@
 import ActivityKit
+import AVFoundation
 import Capacitor
 import UIKit
 
@@ -11,7 +12,8 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "show", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "end", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "floating", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "battery", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "battery", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "volume", returnType: CAPPluginReturnPromise)
     ]
 
     /// `LiveView` as the website sends it, with times in milliseconds.
@@ -54,6 +56,15 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
                 "charging": phone.batteryState == .charging || phone.batteryState == .full
             ])
         }
+    }
+
+    /// How far up the volume is, from 0 to 1. Only the person can change it. See sound.ts.
+    @objc func volume(_ call: CAPPluginCall) {
+        let session = AVAudioSession.sharedInstance()
+        // Unless this app takes part in the sound, it gets an old answer. This way of taking part interrupts nobody's music.
+        if session.category != .playAndRecord { try? session.setCategory(.ambient) }
+        try? session.setActive(true)
+        call.resolve(["level": session.outputVolume])
     }
 
     @objc func show(_ call: CAPPluginCall) {

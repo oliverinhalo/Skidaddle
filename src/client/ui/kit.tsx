@@ -232,27 +232,23 @@ export function Sheet({ title, onClose, children, className = '' }: {
 }
 
 /** Not part of the first download. A lobby fetches it early, so that it is there when somebody asks for the code. */
-export const loadQr = () => import('qrcode');
+export const loadQr = () => import('qr');
 
 export function QrCode({ text }: { text: string }) {
   const [{ size, path }, setCode] = useState({ size: 1, path: '' });
   // Before the first paint if it is here already. If not, its white square keeps the place.
   useLayoutEffect(() => {
     let here = true;
-    loadQr().then(({ default: QR }) => {
+    loadQr().then(({ encodeQR }) => {
       if (!here) return;
-      const { modules } = QR.create(text, { errorCorrectionLevel: 'M' });
-      let d = '';
-      for (let y = 0; y < modules.size; y++) {
-        for (let x = 0; x < modules.size; x++) if (modules.get(y, x)) d += `M${x} ${y}h1v1h-1z`;
-      }
-      setCode({ size: modules.size, path: d });
+      const rows = encodeQR(text, 'raw', { ecc: 'medium', border: 3 });
+      setCode({ size: rows.length, path: rows.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : ''))).join('') });
     }, () => here && toast('The code to scan did not load. Use the letters below it.', 'warn'));
     return () => void (here = false);
   }, [text]);
   return (
-    <svg className="qr" viewBox={`-3 -3 ${size + 6} ${size + 6}`} role="img" aria-label="QR code to join this game" shapeRendering="crispEdges">
-      <rect x="-3" y="-3" width={size + 6} height={size + 6} fill="#fff" />
+    <svg className="qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code to join this game" shapeRendering="crispEdges">
+      <rect width={size} height={size} fill="#fff" />
       <path d={path} fill="#111" />
     </svg>
   );

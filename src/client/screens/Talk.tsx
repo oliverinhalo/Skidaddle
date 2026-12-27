@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { type Channel, LINE_LENGTH, type Line, type Role, SAYINGS, type StateMsg } from '../../shared/protocol';
+import { type Channel, LINES_KEPT, LINE_LENGTH, type Line, type Role, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { useBack } from '../back';
 import { notify, play } from '../fx';
 import { useMini } from '../live';
@@ -9,6 +9,7 @@ import { LATEST_APK, isIOS, native, store } from '../platform';
 import { type Cut, type Talker, type Trouble, radio, useRadio } from '../radio';
 import { mySide, sideOf } from '../rescue';
 import { Said, readingTime } from '../said';
+import { hush } from '../sound';
 import { myTeam, withMe } from '../teams';
 import { useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
@@ -46,31 +47,39 @@ function mates(state: StateMsg) {
 
 // ---- what has been read ----------------------------------------------------------
 
-type Read = Record<Channel, number> & { code: string };
+/** The last line that was read on each, and those that were said while this phone was silent. */
+type Read = Record<Channel, number> & { code: string; missed?: number[] };
 let read = store.get<Read>('read', { code: '', team: 0, all: 0 });
 /** The messages on the screen just now, if any. */
 let reading: Channel | null = null;
 const readSubs = new Set<() => void>();
 
-function markRead(code: string, to: Channel, id: number) {
-  const was = read.code === code ? read : { code, team: 0, all: 0 };
-  if (read === was && was[to] >= id) return;
-  read = { ...was, [to]: id };
+const readIn = (code: string): Read => (read.code === code ? read : { code, team: 0, all: 0 });
+function keepRead(next: Read) {
+  read = next;
   store.set('read', read);
   readSubs.forEach((fn) => fn());
 }
 
+function markRead(code: string, to: Channel, id: number) {
+  const was = readIn(code);
+  if (read !== was || was[to] < id) keepRead({ ...was, [to]: id });
+}
+function markMissed(code: string, id: number) {
+  const was = readIn(code);
+  if (!was.missed?.includes(id)) keepRead({ ...was, missed: [...(was.missed ?? []), id].slice(-LINES_KEPT) });
+}
+
 function useUnread({ game, you }: StateMsg): Record<Channel, number> {
   const { lines } = useNet();
-  const { on } = useRadio();
   const seen = useSyncExternalStore((fn) => {
     readSubs.add(fn);
     return () => void readSubs.delete(fn);
   }, () => read);
   const count = (to: Channel) => {
-    const last = seen.code === game.code ? seen[to] : 0;
-    // With the radio on, what people said has been heard.
-    return lines.filter((l) => l.to === to && l.id > last && l.from !== you.id && !(l.said && on)).length;
+    const mine = seen.code === game.code;
+    // What people said has mostly been heard.
+    return lines.filter((l) => l.to === to && l.id > (mine ? seen[to] : 0) && l.from !== you.id && (!l.said || (mine && seen.missed?.includes(l.id)))).length;
   };
   return { team: count('team'), all: count('all') };
 }
@@ -103,12 +112,14 @@ export function TalkNews({ state }: { state: StateMsg }) {
     const whoSaid = (l: Line) => `${l.from === you.id ? 'You' : l.name}${l.to === 'all' ? ' to everyone' : ''}`;
     for (const { line: l, more, first, over } of spoken.news(lines, net.now())) {
       const mine = l.from === you.id;
-      // Big, and in the colour of whoever it is for, on a phone that nobody hears it from.
       const silent = !mine && radio.silent;
-      if (more && reading !== l.to) caption(l.id, l.text, silent ? toneOf(l) : 'plain', { who: whoSaid(l), size: silent ? 'big' : mine ? 'small' : 'body' }, readingTime(more));
+      // In the colour of whoever it is for, too. With the game's own sound off, somebody wants to look and not listen.
+      const big = silent || (!mine && hush() === 'off');
+      if (more && reading !== l.to) caption(l.id, l.text, big ? toneOf(l) : 'plain', { who: whoSaid(l), size: big ? 'big' : mine ? 'small' : 'body' }, readingTime(more));
       if (over && !mine) announce(`${whoSaid(l)}: ${l.text}`);
       if (!silent || !more) continue;
       if (first) play('said');
+      markMissed(state.game.code, l.id);
       notify(`${whoSaid(l)}: ${l.text}`, { as: NOTE + l.id });
     }
     for (const l of lines) {

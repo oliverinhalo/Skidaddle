@@ -112,6 +112,103 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
   });
 }
 
+/** Ways in: the code on the host's screen, a browser on a phone that has the app or does not, and being heard once there. */
+async function door() {
+  const ada = await phone('ada-door');
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const code = new URL(ada.url()).pathname.slice(1);
+
+  // The host finds out whether this phone can be heard.
+  await ada.getByText('Turn your sound on').waitFor();
+  await ada.press('Play a sound');
+  await ada.getByText('Did you hear that?').waitFor();
+  await ada.screenshot({ path: `${SHOTS}/sound.png` });
+  await ada.press('Play it again');
+  await ada.press('I heard it');
+  await ada.getByText('Did you hear that?').waitFor({ state: 'detached' });
+  await ada.reload();
+  await ada.locator('.players').waitFor();
+  assert.equal(await ada.getByText('Turn your sound on').count(), 0, 'it asks again about a sound that was heard');
+
+  await ada.locator('.big-code').click();
+  await ada.locator('.qr path[d^="M"]').waitFor();
+  const shown = `data:image/png;base64,${(await ada.locator('.qr').screenshot()).toString('base64')}`;
+
+  // Bob points a camera at it, first at something else, and not quite straight.
+  const bob = await phone('bob-door');
+  await bob.addInitScript((shown) => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const table = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 });
+      const g = table.getContext('2d');
+      const code = Object.assign(new Image(), { src: shown });
+      await code.decode();
+      const from = Date.now();
+      window.camera = table.captureStream(30);
+      setInterval(() => {
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.fillStyle = '#454';
+        g.fillRect(0, 0, 1280, 720);
+        if (Date.now() - from < 700) return;
+        g.translate(640, 360);
+        g.rotate(0.3);
+        g.drawImage(code, -180, -180, 360, 360);
+      }, 40);
+      return window.camera;
+    };
+  }, shown);
+  await bob.goto(SITE);
+  await bob.press('Join a game');
+  await bob.press('Scan it instead');
+  await bob.locator('.scanner video').waitFor();
+  await bob.locator('.joining .code').waitFor();
+  assert.equal(await bob.locator('.joining .code').textContent(), code);
+  assert.ok(await bob.evaluate(() => window.camera.getTracks().every((track) => track.readyState === 'ended')), 'the camera is still on');
+  await bob.getByLabel('Your name').fill('Bob');
+  await bob.press('Join game');
+  await bob.locator('.waiting-line').waitFor();
+  await bob.press('Not now');
+  await bob.getByText('Turn your sound on').waitFor({ state: 'detached' });
+
+  // Browsers on phones offer the app. Android's comes back with a question mark if there is none.
+  const agent = (inside) => `Mozilla/5.0 (${inside}) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36`;
+  const android = await phone('android-door', { userAgent: agent('Linux; Android 16; Pixel 9') });
+  await android.goto(`${SITE}/${code}`);
+  const link = await android.getByRole('link', { name: /^Open in the app/ }).getAttribute('href');
+  assert.ok(link.startsWith(`intent://localhost:${PORT}/${code}#Intent;scheme=https;package=app.skiddadle;`), link);
+  await android.goto(decodeURIComponent(link.match(/S\.browser_fallback_url=([^;]+);end$/)[1]));
+  await android.locator('.joining .code').waitFor();
+  assert.equal(await android.getByText('Open in the app').count(), 0, 'it offers an app that is not there');
+  const iphone = await phone('iphone-door', { userAgent: agent('iPhone; CPU iPhone OS 26_1 like Mac OS X') });
+  await iphone.goto(`${SITE}/${code}`);
+  assert.equal(await iphone.getByRole('link', { name: /^Open in the app/ }).getAttribute('href'), `skiddadle://join/${code}`);
+  await iphone.screenshot({ path: `${SHOTS}/open-in-app.png` });
+
+  // The Android app looks for itself. Links have opened a browser for an hour here, and the phone is turned right down.
+  const app = await phone('app-door');
+  await inTheApp(app, { allowed: 'yes', on: true, sends: true, listens: true }, undefined, { level: 0, open: false });
+  await app.addInitScript(() => localStorage.setItem('skiddadle.links.shut', String(Date.now() - 3600_000)));
+  await app.goto(SITE);
+  await app.locator('.update-line').waitFor();
+  await app.screenshot({ path: `${SHOTS}/links.png` });
+  await app.locator('.update-line').click();
+  await app.locator('.update-line').waitFor({ state: 'detached' });
+  await app.goto(`${SITE}/${code}`);
+  await app.locator('.joining .code').waitFor();
+  assert.equal(await app.getByText('Open in the app').count(), 0, 'the app offers itself');
+  await app.getByLabel('Your name').fill('Cat');
+  await app.press('Join game');
+  await app.press('Turn on location');
+  await app.getByText('Your phone is turned down').waitFor();
+  await app.screenshot({ path: `${SHOTS}/turned-down.png` });
+  await app.press('Turn it up');
+  await app.getByText('Your phone is turned down').waitFor({ state: 'detached' });
+  assert.equal(await app.evaluate(() => window.set.level), 0.7);
+}
+
 /** Three phones: draw a zone, join by link and by code, call, tag, give up, replay, go again. */
 async function friends() {
   const ada = await phone('ada');
@@ -1009,7 +1106,8 @@ async function catching() {
 }
 
 /** Makes a phone believe that this is the Android app, with a stand-in for Bluetooth. `radio.be` is what it was last told to do. */
-const inTheApp = (page, can, use = { allowed: true, restricted: false }) => page.context().addInitScript(({ can, use }) => {
+const inTheApp = (page, can, use = { allowed: true, restricted: false }, set = { level: 0.8, open: true }) => page.context().addInitScript(({ can, use, set }) => {
+  window.set = set;
   const listeners = {};
   const radio = (window.radio = {
     can,
@@ -1026,6 +1124,10 @@ const inTheApp = (page, can, use = { allowed: true, restricted: false }) => page
       background: () => ({ ...use }),
       allowBackground: () => Object.assign(use, { allowed: true, restricted: false }),
       buzz: () => {},
+      volume: () => ({ level: set.level }),
+      turnUp: () => ({ level: (set.level = 0.7) }),
+      links: () => ({ open: set.open }),
+      allowLinks: () => ({ open: (set.open = true) }),
     },
     BackgroundGeolocation: { removeWatcher: () => {}, openSettings: () => {} },
   };
@@ -1045,7 +1147,7 @@ const inTheApp = (page, can, use = { allowed: true, restricted: false }) => page
       return 'id';
     },
   };
-}, { can, use });
+}, { can, use, set });
 
 /** Two phones in the app settle a catch by Bluetooth, although the runner does not answer. */
 async function bluetooth() {
@@ -1094,6 +1196,9 @@ async function bluetooth() {
   await bob.screenshot({ path: `${SHOTS}/bluetooth-off.png` });
   await bob.evaluate(() => window.radio.turn({ on: true }));
   await bob.locator('.witness-line').waitFor({ state: 'detached' });
+  // A web page cannot find out how far up the volume is, so Cat is asked, and then nothing more.
+  await cat.getByText('Turn your sound on').waitFor();
+  await cat.press('Not now');
   await cat.locator('.location-card').waitFor({ state: 'detached' });
   assert.equal(await cat.locator('.witness-line').count(), 0, 'the website was asked for something it cannot do');
 
@@ -1408,6 +1513,18 @@ async function talk() {
   assert.equal(await cat.evaluate(() => window.loudest), 0, 'a voice came out with the radio off');
   assert.equal(await ada.getByText('Stay down').count(), 0, 'the hunter can read what a runner said');
 
+  // What she missed still counts with the radio on again. With only the game's own sound off she hears Bob, and the words are big.
+  await cat.press('Radio off');
+  await cat.getByRole('button', { name: /^Messages, \d new$/ }).waitFor();
+  await cat.press('Menu');
+  await cat.press('Sound on');
+  await cat.press('Close');
+  model.words = 'Now run for the gate';
+  await bob.talk('Hold to talk to runners', 'Runners can hear you');
+  await cat.hears();
+  await bob.mouse.up();
+  await cat.locator('.toast.said.big', { hasText: 'BobNow run for the gate' }).waitFor();
+
   assert.equal(overheard.filter((m) => typeof m !== 'string').length, 0, 'someone who only has the code was sent a voice');
   assert.doesNotMatch(overheard.join('\n'), /bandstand|boat house|On my way|old oak|hunt is off|"t":"(talk|lines|said)"/, 'someone who only has the code was sent messages');
   assert.equal(await ada.getByText('Let me in').count(), 0, 'someone who has not joined wrote to everyone');
@@ -1634,7 +1751,7 @@ try {
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   // The longest first, so that every part of "2/4" gets one of those.
-  const runs = { rounds, compass, catching, signal, friends, rescue, teams, practice, talk, bluetooth, layouts, updates, recovery, vip };
+  const runs = { rounds, compass, catching, signal, friends, rescue, teams, practice, talk, bluetooth, layouts, updates, recovery, vip, door };
   const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];
   const only = part ? Object.keys(runs).filter((_, i) => i % parts === part - 1) : process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {

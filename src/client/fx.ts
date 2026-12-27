@@ -50,6 +50,11 @@ export function setSound(next: boolean) {
   on = next;
   store.set('sound', next);
 }
+/** To find out whether anybody hears it. */
+export async function tryOut() {
+  await ctx?.resume();
+  play('go');
+}
 
 /** iPhones do not let a web page buzz. */
 export const canBuzz = native || 'vibrate' in navigator;

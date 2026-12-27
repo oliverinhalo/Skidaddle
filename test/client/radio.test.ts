@@ -57,6 +57,8 @@ const net = {
 
 vi.mock('../../src/client/net', () => ({ net }));
 vi.mock('../../src/client/fx', () => ({ play() {}, speaker: () => ctx }));
+const phone = vi.hoisted(() => ({ down: false }));
+vi.mock('../../src/client/sound', () => ({ turnedDown: () => phone.down }));
 vi.mock('../../src/client/voice', () => ({ speakUnder() {} }));
 const app = vi.hoisted(() => ({ old: false }));
 vi.mock('../../src/client/platform', () => ({ store: { get: (_: string, d: unknown) => d, set() {} }, get tooOldToTalk() { return app.old; } }));
@@ -339,6 +341,9 @@ describe('hearing others', () => {
     radio.setOn(false);
     expect(radio.silent).toBe(true);
     radio.setOn(true);
+    phone.down = true;
+    expect(radio.silent).toBe(true);
+    phone.down = false;
     ctx.state = 'suspended';
     expect(radio.silent).toBe(true);
   });

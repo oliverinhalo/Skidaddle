@@ -7,6 +7,7 @@ import micUrl from './mic.worklet.js?url&no-inline';
 import { net } from './net';
 import { store, tooOldToTalk } from './platform';
 import { Resampler } from './resample';
+import { turnedDown } from './sound';
 import { speakUnder } from './voice';
 
 /** Why this phone cannot talk. */
@@ -459,7 +460,7 @@ class Radio {
 
   /** Voices do not come out of this phone, whatever the reason. */
   get silent() {
-    return !this.snap.on || speaker()?.state !== 'running';
+    return !this.snap.on || turnedDown() || speaker()?.state !== 'running';
   }
 
   private show() {

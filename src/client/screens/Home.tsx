@@ -2,13 +2,14 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { CODE_LENGTH, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
 import { net, useNet } from '../net';
-import { APK_URL, iPhoneBrowser, isIOS, native, store } from '../platform';
+import { APK_URL, Shell, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
 import { Icon } from '../ui/icons';
-import { IconButton, Sheet } from '../ui/kit';
+import { IconButton, Sheet, toast } from '../ui/kit';
 import { toggleTheme, useTheme } from '../ui/theme';
 import { startChase } from './chase';
 import { PastGames } from './Record';
+import { Scanner } from './Scan';
 
 export function Home() {
   const { code, link, bye } = useNet();
@@ -62,7 +63,7 @@ export function Home() {
           </div>
         ) : code ? <JoinForm key={code} code={code} /> : <>
           <PastGames />
-          {update && <UpdateLine update={update} />}
+          {update ? <UpdateLine update={update} /> : <LinksLine />}
           <div className="slabs">
             {unfinished && (
               <button type="button" className="slab back" onClick={() => net.visit(unfinished)}>
@@ -144,6 +145,56 @@ function UpdateLine({ update }: { update: AppUpdate }) {
   </>;
 }
 
+/** Newer Androids check with the website before links may open here. That takes a moment after the app is installed. */
+const PATIENCE = 10 * 60_000;
+
+/** Android app only: links to a game, and the code to scan, open a browser. One look at the settings, and it is not brought up again. */
+function LinksLine() {
+  const [shut, setShut] = useState(false);
+  useEffect(() => {
+    if (!shellCan('links') || store.get('links.asked', false)) return;
+    void Shell.links().then(({ open }) => {
+      const since = store.get<number | null>('links.shut', null);
+      if (open !== (since === null)) store.set('links.shut', open ? null : Date.now());
+      setShut(!open && since !== null && Date.now() - since > PATIENCE);
+    }).catch(() => {});
+  }, []);
+  if (!shut) return null;
+  return (
+    <button type="button" className="update-line" onClick={() => {
+      store.set('links.asked', true);
+      Shell.allowLinks().then(({ open }) => {
+        setShut(false);
+        if (open) toast('Links to a game open here now.');
+      }, () => toast('Your phone could not open that. Look for Skiddadle in its settings, under Open by default.', 'warn'));
+    }}>
+      <span><b>Open links to a game here</b><small>They open your browser now. Switch on Open supported links.</small></span>
+      <Icon name="arrow" size={22} turn={90} />
+    </button>
+  );
+}
+
+/** In a browser, for whoever scanned a code or tapped a link and has the app. */
+function AppLine({ code }: { code: string }) {
+  const link = appLink(code);
+  if (!link) return null;
+  // Android came back here, because there was no app to open.
+  if (triedApp) {
+    return APK_URL && (
+      <a className="update-line" href={APK_URL}>
+        <span><b>Get the Android app</b><small>It is not on this phone yet. Or play right here.</small></span>
+        <Icon name="arrow" size={22} turn={180} />
+      </a>
+    );
+  }
+  return (
+    <a className="update-line" href={link}>
+      <span><b>Open in the app</b><small>{isIOS ? 'If you have it on this iPhone.' : 'If you have it. It keeps going with the screen off.'}</small></span>
+      <Icon name="arrow" size={22} turn={90} />
+    </a>
+  );
+}
+
 const explain = (e: unknown) =>
   e instanceof TypeError ? 'Could not reach the server. Check your signal.' : (e as Error).message;
 
@@ -195,6 +246,7 @@ function JoinForm({ code }: { code: string }) {
   };
   return (
     <form onSubmit={join}>
+      <AppLine code={code} />
       <div className="home-join">
         <p className="joining">You are joining <b className="code">{code}</b></p>
         <NameField value={name} onChange={setName} autoFocus={!name} />
@@ -213,6 +265,7 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
   const [code, setCode] = useState('');
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
 
   const join = async (e: FormEvent) => {
     e.preventDefault();
@@ -231,6 +284,14 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
     setBusy(false);
   };
 
+  if (scanning) {
+    return (
+      <Sheet title="Scan the code" onClose={onClose}>
+        <Scanner onCode={(code) => { onClose(); net.visit(code); }} />
+        <button type="button" className="button" onClick={() => setScanning(false)}>Type it instead</button>
+      </Sheet>
+    );
+  }
   return (
     <Sheet title="What is the code?" onClose={onClose}>
       <form onSubmit={join}>
@@ -244,6 +305,7 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
             <i key={i} className={i === Math.min(code.length, CODE_LENGTH - 1) ? 'next' : code[i] ? 'full' : ''}>{code[i]}</i>
           ))}
         </label>
+        {mayScan && <button type="button" className="button" onClick={() => setScanning(true)}><Icon name="qr" /> Scan it instead</button>}
         <NameField value={name} onChange={setName} />
         {problem && <p className="problem" role="alert">{problem}</p>}
         <button className="slab go" disabled={busy}>Join <Icon name="arrow" size={22} turn={90} /></button>
