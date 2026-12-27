@@ -8,7 +8,7 @@ import { fateOf, logLines } from '../log';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { type Moment, momentsOf, placeAt, waitingAt } from '../moments';
 import { net, useNet } from '../net';
-import { verdictOf } from '../objectives';
+import { lastOne, verdictOf } from '../objectives';
 import { useBest } from '../record';
 import { standingLine, standings } from '../teams';
 import { clock, metres } from '../ui/format';
@@ -169,8 +169,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     const give = (id: string | null, badge: string) => id && (badges[id] ??= []).push(badge);
     give(top(played, (p) => p.catches), 'Most catches');
     give(top(played, (p) => p.distance), 'Furthest run');
-    const caught = played.filter((p) => p.startRole === 'runner' && p.caughtAt && p.caughtHow !== 'left');
-    if (game.winner === 'hunters' && caught.length > 1) give(top(caught, survived), 'Last one standing');
+    give(lastOne(game, played), 'Last one standing');
     return {
       runners: played.filter((p) => p.startRole === 'runner').sort((a, b) => survived(b) - survived(a)),
       hunters: played.filter((p) => p.startRole === 'hunter').sort((a, b) => b.catches - a.catches),

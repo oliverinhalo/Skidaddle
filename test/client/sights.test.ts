@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Holding, controlPips, endCall, nearestOf, verdictOf } from '../../src/client/objectives';
+import { Holding, controlPips, endCall, lastOne, nearestOf, verdictOf } from '../../src/client/objectives';
 import { type Spotted, liveFirst, reach, sightsFrom } from '../../src/client/sights';
 import { type LatLng, offset } from '../../src/shared/geo';
 import type { Objective, StateMsg } from '../../src/shared/protocol';
@@ -126,6 +126,18 @@ describe('objectives', () => {
     expect(verdictOf({ ...guarded, winner: 'hunters', objectives: some }, caught)).toBe('Bob, the VIP, was caught in 5:05');
     expect(verdictOf({ ...guarded, winner: 'runners', objectives: null }, free)).toBe('Bob, the VIP, got away');
     expect(verdictOf({ ...guarded, winner: 'hunters', objectives: some }, free)).toBe('Time ran out with 2 of 5 objectives left');
+  });
+
+  it('say who was the last one standing, once nobody is', () => {
+    const game = { startedAt: 0, endsAt: 600_000, endedAt: 600_000, vip: null, objectives: null, winner: 'hunters' as const };
+    const bob = { id: 'bob', name: 'Bob', startRole: 'runner' as const, caughtAt: 100_000, caughtHow: 'tag' as const };
+    const cat = { ...bob, id: 'cat', caughtAt: 200_000 }, dan = { ...bob, id: 'dan', caughtAt: null, caughtHow: null };
+    expect(lastOne(game, [cat, bob])).toBe('cat');
+    expect(lastOne(game, [bob])).toBeNull();
+    // The hunters can win by the clock, when there were objectives.
+    expect(lastOne(game, [bob, cat, dan])).toBeNull();
+    expect(lastOne({ ...game, winner: 'runners' }, [bob, cat])).toBeNull();
+    expect(lastOne(game, [bob, cat, { ...dan, caughtAt: 300_000, caughtHow: 'left' }])).toBe('cat');
   });
 
   it('do not say that somebody was caught who left, or that time was up when it was not', () => {

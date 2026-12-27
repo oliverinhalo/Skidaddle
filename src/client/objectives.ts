@@ -52,6 +52,13 @@ function goneHome(game: Ended, players: Ran[]): boolean {
   return runners.reduce((a, b) => (b.caughtAt! > a.caughtAt! ? b : a)).caughtHow === 'left';
 }
 
+/** Whoever the hunters needed longest for, once they have everybody. */
+export function lastOne(game: Ended, players: Ran[]): string | null {
+  const runners = players.filter((p) => p.startRole === 'runner' && p.caughtHow !== 'left');
+  if (game.winner !== 'hunters' || runners.length < 2 || runners.some((p) => p.caughtAt === null)) return null;
+  return runners.reduce((a, b) => (b.caughtAt! > a.caughtAt! ? b : a)).id;
+}
+
 /** Who won, for a phone in a pocket. */
 export function endCall(game: Ended, players: Ran[]): string {
   if (game.winner === 'runners') return game.objectives || game.endedAt < game.endsAt ? 'Runners win!' : 'Time is up. Runners win!';
