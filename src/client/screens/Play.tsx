@@ -23,6 +23,7 @@ import { Digits, HoldButton, IconButton, Segmented, Sheet, Toasts, toast, useCle
 import { placeNames } from '../ui/labels';
 import { statusBarOn, toggleTheme, useTheme } from '../ui/theme';
 import { canSpeak, setVoice, speak, voiceOn } from '../voice';
+import { BackgroundLine } from './Background';
 import { CatchSheet, ClaimSheets, GrabAlarm } from './Catching';
 import { Compass, LeadReadout } from './Compass';
 import { ObjectiveLine, useHeld } from './objectives';
@@ -802,6 +803,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
       </div>
       {!game.practice && <RadioTools />}
       <TagLine state={state} />
+      <BackgroundLine state={state} />
       {/* Up to 50 people, so they wait until someone wants them. */}
       <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
         Players <span className="count">{players.length}</span> <Icon name="chevron" turn={listed ? 180 : 0} />

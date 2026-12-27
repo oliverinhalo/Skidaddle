@@ -105,7 +105,9 @@ If a test fails, nothing is published and the old version stays up. A game in pr
 
 The website works everywhere. The apps add three things: they keep sharing your location with the screen off, they show the game outside the app, and their phones can tell who is right next to whom when someone is caught. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
 
-**Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out the updater in `ShellPlugin.java` and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there.
+**In your pocket.** To save battery, Android stops apps it thinks nobody is using. So once your location is on, the Android app asks to be allowed to run in the background. Say no and the game still works, and **Background use** in the lobby and the game's menu brings the question back. iPhones ask by themselves, together with the location.
+
+**Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out the updater in `ShellPlugin.java` and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there. It is strict about `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` too.
 
 **iPhone.** Use Safari, then **Share > Add to Home Screen**. Each release also has `skiddadle-iphone-unsigned.ipa`. Apple only lets it install once it is signed with an Apple account, which tools such as Sideloadly or AltStore can do. A hunter's iPhone can only be heard over Bluetooth while the app is open on it. A runner's goes on listening when it is locked. To build and sign it yourself, on a Mac with Xcode:
 

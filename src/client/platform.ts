@@ -14,6 +14,11 @@ export const LATEST_APK = (import.meta.env.VITE_APK_URL as string | undefined) |
 /** Offered only where it can be installed. */
 export const APK_URL = !native && /Android/.test(navigator.userAgent) ? LATEST_APK : null;
 
+export interface BackgroundUse {
+  allowed: boolean;
+  restricted: boolean;
+}
+
 /** The Android app's own abilities, in ShellPlugin.java. */
 export interface ShellPlugin {
   about(): Promise<{ version: number; shell: string; allowed: boolean; quiet: boolean }>;
@@ -23,6 +28,10 @@ export interface ShellPlugin {
   buzz(o: { pattern: number[] }): Promise<void>;
   /** No text means stop talking. */
   speak(o: { text: string; now: boolean }): Promise<void>;
+  /** Whether Android lets the app run for as long as it likes, and whether the person has turned that off altogether. */
+  background(): Promise<BackgroundUse>;
+  /** Asks them, or opens the settings where it was turned off. */
+  allowBackground(): Promise<BackgroundUse>;
   addListener(event: 'progress', fn: (e: { percent: number }) => void): Promise<PluginListenerHandle>;
 }
 export const Shell = registerPlugin<ShellPlugin>('Shell');

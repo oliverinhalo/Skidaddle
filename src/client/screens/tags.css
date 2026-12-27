@@ -12,8 +12,10 @@
 }
 
 /* In the lobby. */
-.tag-line { display: flex; align-items: center; gap: var(--s2); min-height: 60px; margin: 0 calc(var(--gap) * -1); padding: 0 var(--gap); border-block: 1px solid var(--line); font-weight: 620; text-align: left; }
-.tag-line .icon { margin-left: auto; }
+.tag-line { display: flex; align-items: center; gap: var(--s2); min-height: 60px; margin: 0 calc(var(--gap) * -1); padding: var(--s2) var(--gap); border-block: 1px solid var(--line); font-weight: 620; text-align: left; }
+.lobby .tag-line { flex: none; }
+.tag-line .icon { flex: none; margin-left: auto; }
+.lobby .tag-line + .tag-line { margin-top: calc(var(--s6) * -1 - 1px); }
 
 /* In the menu, right above a row that starts with a line. */
 .tag-worn { padding-bottom: var(--s4); }

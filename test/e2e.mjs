@@ -858,7 +858,7 @@ async function catching() {
 }
 
 /** Makes a phone believe that this is the Android app, with a stand-in for Bluetooth. `radio.be` is what it was last told to do. */
-const inTheApp = (page, can) => page.context().addInitScript((can) => {
+const inTheApp = (page, can, use = { allowed: true, restricted: false }) => page.context().addInitScript(({ can, use }) => {
   const listeners = {};
   const radio = (window.radio = {
     can,
@@ -870,6 +870,11 @@ const inTheApp = (page, can) => page.context().addInitScript((can) => {
       state: () => ({ ...radio.can }),
       allow: () => Object.assign(radio.can, { allowed: 'yes' }),
       be: (duty) => void (radio.be = duty),
+    },
+    Shell: {
+      background: () => ({ ...use }),
+      allowBackground: () => Object.assign(use, { allowed: true, restricted: false }),
+      buzz: () => {},
     },
     BackgroundGeolocation: { removeWatcher: () => {}, openSettings: () => {} },
   };
@@ -889,15 +894,15 @@ const inTheApp = (page, can) => page.context().addInitScript((can) => {
       return 'id';
     },
   };
-}, can);
+}, { can, use });
 
 /** Two phones in the app settle a catch by Bluetooth, although the runner does not answer. */
 async function bluetooth() {
   const ada = await phone('bluetooth-ada', { at: metres(0, 0) });
   const bob = await phone('bluetooth-bob', { at: metres(12, 0), colorScheme: 'dark' });
   const cat = await phone('bluetooth-cat', { at: metres(-150, 0) });
-  await inTheApp(ada, { allowed: 'ask', on: true, sends: true, listens: true });
-  await inTheApp(bob, { allowed: 'yes', on: false, sends: true, listens: true });
+  await inTheApp(ada, { allowed: 'ask', on: true, sends: true, listens: true }, { allowed: false, restricted: false });
+  await inTheApp(bob, { allowed: 'yes', on: false, sends: true, listens: true }, { allowed: false, restricted: true });
   await ada.goto(SITE);
   await ada.press('Start a game');
   await ada.getByLabel('Your name').fill('Ada');
@@ -914,18 +919,31 @@ async function bluetooth() {
   await ada.press('Use this zone');
   await ada.getByText(/^Zone set/).waitFor();
 
-  // One question at a time: first where they are, and only then this.
+  // One question at a time: first where they are, then whether the game may go on in a pocket, and only then Bluetooth.
+  const pocket = (page) => page.getByText('Keep playing with the screen off');
   assert.equal(await ada.locator('.witness-line').count(), 0, 'asked about Bluetooth before location');
+  assert.equal(await pocket(ada).count(), 0, 'asked about the background before location');
   await ada.press('Turn on location');
+  await pocket(ada).waitFor();
+  assert.equal(await ada.locator('.witness-line').count(), 0, 'asked two things at once');
+  await ada.screenshot({ path: `${SHOTS}/background-ask.png` });
+  await ada.press('Allow');
+  await pocket(ada).waitFor({ state: 'detached' });
+  assert.equal(await ada.getByRole('button', { name: /^Background use/ }).count(), 0, 'still listed although it is allowed');
   await ada.locator('.witness-line').waitFor();
   await ada.screenshot({ path: `${SHOTS}/bluetooth-ask.png` });
   await ada.press(/^Let phones settle catches/);
   await ada.locator('.witness-line').waitFor({ state: 'detached' });
   await bob.press('Turn on location');
+  await bob.getByText('Background use is turned off').waitFor();
+  await bob.screenshot({ path: `${SHOTS}/background-off.png` });
+  await bob.press('Not now');
   await bob.getByText('Bluetooth is off').waitFor();
+  await bob.getByRole('button', { name: /^Background use Off/ }).waitFor();
   await bob.screenshot({ path: `${SHOTS}/bluetooth-off.png` });
   await bob.evaluate(() => window.radio.turn({ on: true }));
   await bob.locator('.witness-line').waitFor({ state: 'detached' });
+  await cat.locator('.location-card').waitFor({ state: 'detached' });
   assert.equal(await cat.locator('.witness-line').count(), 0, 'the website was asked for something it cannot do');
 
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
@@ -943,6 +961,11 @@ async function bluetooth() {
 
   await bob.locator('.reveal').waitFor({ state: 'detached' });
   await ada.locator('.reveal').waitFor({ state: 'detached' });
+  // Thought again, in the middle of the game.
+  await bob.press('Menu');
+  await bob.press(/^Background use/);
+  await bob.getByRole('button', { name: /^Background use/ }).waitFor({ state: 'detached' });
+  await bob.press('Close');
   await ada.press('Catch a runner');
   await ada.press('Bob', { exact: true });
   await bob.getByRole('heading', { name: 'Did Ada catch you?' }).waitFor();

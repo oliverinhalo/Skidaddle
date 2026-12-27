@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { type GameEvent, type Proof, type PowerUp, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
+import { followBackground } from '../background';
 import { notify, nudge, play } from '../fx';
 import { followGame } from '../live';
 import { locator, useMe } from '../location';
@@ -47,6 +48,7 @@ export function Game({ state }: { state: StateMsg }) {
   useEffect(() => net.onEvent(announce), []);
   useEffect(followGame, []);
   useEffect(followWitness, []);
+  useEffect(followBackground, []);
 
   // Location: asked for in the lobby, shared only while the game is running.
   useEffect(() => {

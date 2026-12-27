@@ -1,6 +1,9 @@
 package app.skiddadle;
 
+import android.annotation.SuppressLint;
+import android.app.ActivityManager;
 import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -10,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
@@ -39,7 +43,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * What the website cannot do for itself: put a newer version of this app in place, buzz in a pattern, and talk.
+ * What the website cannot do for itself: put a newer version of this app in place, buzz in a pattern, talk, and
+ * ask to keep running in the background.
  *
  * The website decides when to update. Android decides whether to allow it: an update is refused unless
  * it is this same app, signed with the same key, and newer. An app sold on Google Play may not update
@@ -195,6 +200,52 @@ public class ShellPlugin extends Plugin {
                 new Exception(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
             );
         }
+    }
+
+    /** Whether Android lets the game run in a pocket for as long as it takes. Asks nobody anything. */
+    @PluginMethod
+    public void background(PluginCall call) {
+        call.resolve(inBackground());
+    }
+
+    /**
+     * Shows Android's own question, "Let app always run in background?". Where the person has turned background usage
+     * off, that question would change nothing, so this opens the app's page in the settings instead.
+     */
+    @SuppressLint("BatteryLife")
+    @PluginMethod
+    public void allowBackground(PluginCall call) {
+        Uri app = Uri.parse("package:" + getContext().getPackageName());
+        Intent page = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app);
+        if (restricted()) {
+            startActivityForResult(call, page, "backgroundAnswered");
+            return;
+        }
+        try {
+            startActivityForResult(call, new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app), "backgroundAnswered");
+        } catch (ActivityNotFoundException e) {
+            // Some makers leave the question out.
+            startActivityForResult(call, page, "backgroundAnswered");
+        }
+    }
+
+    @ActivityCallback
+    private void backgroundAnswered(PluginCall call, ActivityResult result) {
+        if (call != null) call.resolve(inBackground());
+    }
+
+    private JSObject inBackground() {
+        PowerManager power = ContextCompat.getSystemService(getContext(), PowerManager.class);
+        JSObject state = new JSObject();
+        state.put("restricted", restricted());
+        state.put("allowed", power != null && power.isIgnoringBatteryOptimizations(getContext().getPackageName()));
+        return state;
+    }
+
+    /** Android then stops the game as soon as it is out of sight, notification or not. */
+    private boolean restricted() {
+        ActivityManager apps = ContextCompat.getSystemService(getContext(), ActivityManager.class);
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && apps != null && apps.isBackgroundRestricted();
     }
 
     /** Milliseconds on, off, on, and so on. Works from a pocket, which a web page's own buzz does not. */

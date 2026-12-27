@@ -40,7 +40,7 @@ export function TagLine({ state }: { state: StateMsg }) {
   }
   return <>
     <button type="button" className="tag-line" onClick={() => setOpen(true)}>
-      NFC tag <span className="count">{wears ? 'You wear one' : 'None'}</span> <Icon name="chevron" turn={-90} />
+      <span>NFC tag <span className="count">{wears ? 'You wear one' : 'None'}</span></span> <Icon name="chevron" turn={-90} />
     </button>
     {open && <TagSheet wears={wears} onClose={() => setOpen(false)} />}
   </>;
