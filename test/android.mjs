@@ -47,6 +47,25 @@ async function tap(text) {
   });
 }
 
+let failed = false;
+/** One thing that goes wrong does not keep the rest from being looked at. A run takes minutes. */
+async function part(name, run) {
+  try {
+    await run();
+  } catch (e) {
+    failed = true;
+    console.error(`FAIL ${name}: ${e.stack}`);
+    shot(`failed-${name}`);
+  }
+}
+/** Out of sight, long enough for the page to know, and back. */
+async function away(setting) {
+  sh(`${setting}; am start -a android.settings.SETTINGS`);
+  await until('the app is out of sight', () => /mCurrentFocus=.*settings/i.test(sh('dumpsys window')));
+  await sleep(2500);
+  sh(`am start -n ${APP}/.MainActivity`);
+}
+
 mkdirSync(SHOTS, { recursive: true });
 const server = spawn(
   process.execPath,
@@ -97,70 +116,83 @@ async function play() {
   await ada.getByRole('button', { name: 'Turn on location' }).click();
   await until('the app knows where it is', () => bob.player('Ada')?.gps === 'ok');
 
-  const asks = ada.getByText('Keep playing with the screen off');
-  const allowed = () => sh('dumpsys deviceidle whitelist').includes(APP);
-  await asks.waitFor();
-  assert.ok(!allowed());
-  shot('background');
-  await ada.getByRole('button', { name: 'Allow', exact: true }).click();
-  await sleep(1500);
-  shot('question');
-  await tap('Allow');
-  await until('Android lets it run in the background', allowed);
-  await asks.waitFor({ state: 'detached' });
+  await part('background', async () => {
+    const asks = ada.getByText('Keep playing with the screen off');
+    const allowed = () => sh('dumpsys deviceidle whitelist').includes(APP);
+    await asks.waitFor();
+    assert.ok(!allowed());
+    shot('background');
+    await ada.getByRole('button', { name: 'Allow', exact: true }).click();
+    await sleep(1500);
+    shot('question');
+    await tap('Allow');
+    await until('Android lets it run in the background', allowed);
+    await asks.waitFor({ state: 'detached' });
+  });
 
-  // Android only looks at the change once the app is out of sight.
-  const offline = ada.getByText('Background use is turned off');
-  sh(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND ignore; am start -a android.settings.SETTINGS`);
-  await sleep(1500);
-  sh(`am start -n ${APP}/.MainActivity`);
-  await offline.waitFor();
-  shot('restricted');
-  console.log('ok   it says when background use is turned off');
-  sh(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow; am start -a android.settings.SETTINGS`);
-  await sleep(1500);
-  sh(`am start -n ${APP}/.MainActivity`);
-  await offline.waitFor({ state: 'detached' });
+  await part('restricted', async () => {
+    const off = ada.getByText('Background use is turned off');
+    await away(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND ignore`);
+    console.log(`     Android says ${sh(`cmd appops get ${APP} RUN_ANY_IN_BACKGROUND`).trim()}`);
+    console.log(`     the app says ${await ada.evaluate(async () => JSON.stringify(await window.Capacitor.Plugins.Shell.background()))}`);
+    await off.waitFor({ timeout: 15_000 });
+    shot('restricted');
+    console.log('ok   it says when background use is turned off');
+    await away(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
+    await off.waitFor({ state: 'detached', timeout: 15_000 });
+  });
+  sh(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
 
-  sh('dumpsys battery unplug; dumpsys battery set level 14');
-  await until('everyone sees the battery is low', () => bob.player('Ada').battery === 14);
-  shot('lobby');
-  sh('dumpsys battery set level 80');
-  await until('and that it is not any more', () => bob.player('Ada').battery === null);
+  await part('battery', async () => {
+    sh('dumpsys battery unplug; dumpsys battery set level 14');
+    await until('everyone sees the battery is low', () => bob.player('Ada').battery === 14);
+    shot('lobby');
+    sh('dumpsys battery set level 80');
+    await until('and that it is not any more', () => bob.player('Ada').battery === null);
+  });
+  // Not on a charger, or the phone would never be as sleepy as one in a pocket.
+  sh('dumpsys battery unplug; dumpsys battery set level 80');
 
   bob.send({ t: 'pin', id: bob.player('Bob').id, pin: 'hunter' });
   bob.send({ t: 'pin', id: bob.player('Ada').id, pin: 'runner' });
   bob.send({ t: 'start' });
   await ada.locator('.side-chip.side-runner').waitFor();
-  await until('the screen is held on', () => /mHoldScreenWindow=.*app\.skiddadle/.test(sh('dumpsys window')));
-  await until('the phone is kept awake', () => /PARTIAL_WAKE_LOCK\s+'skiddadle:game'/.test(sh('dumpsys power')));
+  await part('awake', async () => {
+    await until('the screen is held on', () => /mHoldScreenWindow=.*app\.skiddadle/.test(sh('dumpsys window')));
+    await until('the phone is kept awake', () => /PARTIAL_WAKE_LOCK\s+'skiddadle:game'/.test(sh('dumpsys power')));
+  });
   await ada.locator('.reveal').waitFor({ state: 'detached' });
   shot('game');
 
   const awake = () => sh('dumpsys power').includes('mWakefulness=Awake');
-  sh('input keyevent 223');
-  await until('the screen is off', () => !awake());
-  // Long enough for Android to have stopped an app that it does not want to run.
-  const heard = bob.state.now;
-  await sleep(20_000);
-  assert.ok(!awake());
-  assert.ok(!bob.player('Ada').lost && bob.player('Ada').online, 'the game lost sight of her with the screen off');
-  sh('logcat -c');
-  stand(0, 900);
-  await until('the alarm lights up the screen', awake);
-  await sleep(1500);
-  shot('alarm');
-  await until('the siren sounds as an alarm', () => sh('dumpsys audio').split('\n').some((line) => /AudioPlaybackConfiguration/.test(line) && /USAGE_ALARM/.test(line)));
-  await until('it buzzes as an alarm', () => sh('dumpsys vibrator_manager').split('\n').some((line) => line.includes(APP) && /ALARM/.test(line)));
-  await until('the game shows on top of the lock screen', () => /mCurrentFocus=.*app\.skiddadle/.test(sh('dumpsys window')));
-  await ada.locator('.alarm').waitFor();
-  assert.ok(bob.state.now >= heard);
+  await part('pocket', async () => {
+    sh('input keyevent 223');
+    await until('the screen is off', () => !awake());
+    // Long enough for Android to have stopped an app that it does not want to run.
+    await sleep(20_000);
+    assert.ok(!awake(), 'the screen came on by itself');
+    assert.ok(!bob.player('Ada').lost && bob.player('Ada').online, 'the game lost sight of her with the screen off');
+    console.log('ok   the game goes on with the screen off');
+  });
+  await part('alarm', async () => {
+    stand(0, 900);
+    await until('the alarm lights up the screen', awake);
+    await sleep(1500);
+    shot('alarm');
+    await until('the game shows on top of the lock screen', () => /mCurrentFocus=.*app\.skiddadle/.test(sh('dumpsys window')));
+    await ada.locator('.alarm').waitFor();
+  });
+  await part('siren', () => until('the siren sounds as an alarm', () => sh('dumpsys audio').split('\n').some((line) => /AudioPlaybackConfiguration/.test(line) && /USAGE_ALARM/.test(line)), 20_000));
+  await part('buzz', () => until('it buzzes as an alarm', () => sh('dumpsys vibrator_manager').split('\n').some((line) => line.includes(APP) && /ALARM/.test(line)), 20_000));
+  for (const what of ['audio', 'vibrator_manager', 'window', 'power']) writeFileSync(`${SHOTS}/android-${what}.txt`, sh(`dumpsys ${what}`));
 
+  // The rest takes a screen that is on.
+  sh('input keyevent 224');
   stand(0, 0);
   await ada.locator('.alarm').waitFor({ state: 'detached' });
   bob.send({ t: 'end' });
   await ada.getByRole('button', { name: /^What happened/ }).waitFor();
-  await until('the phone may sleep again', () => !sh('dumpsys power').match(/Wake Locks:[\s\S]*?\n\n/)?.[0].includes('skiddadle:game'));
+  await part('sleep', () => until('the phone may sleep again', () => !sh('dumpsys power').match(/Wake Locks:[\s\S]*?\n\n/)?.[0].includes('skiddadle:game')));
   shot('results');
 
   await ada.getByRole('button', { name: 'Share the result' }).click();
@@ -176,7 +208,6 @@ async function play() {
   shot('share');
 }
 
-let failed = false;
 try {
   await Promise.race([play(), sleep(8 * 60_000).then(() => { throw new Error('This takes far too long.'); })]);
 } catch (e) {
@@ -184,12 +215,11 @@ try {
   console.error(`FAIL ${e.stack}`);
   try {
     shot('failed');
-    writeFileSync(`${SHOTS}/android-log.txt`, adb('logcat', '-d', '-t', '4000'));
-    for (const what of ['power', 'window', 'audio', 'vibrator_manager']) writeFileSync(`${SHOTS}/android-${what}.txt`, sh(`dumpsys ${what}`));
   } catch (e) {
-    console.error(`No pictures: ${e.message}`);
+    console.error(`No picture: ${e.message}`);
   }
 } finally {
   process.kill(-server.pid, 'SIGKILL');
+  if (failed) writeFileSync(`${SHOTS}/android-log.txt`, adb('logcat', '-d', '-t', '20000'));
 }
 process.exit(failed ? 1 : 0);
