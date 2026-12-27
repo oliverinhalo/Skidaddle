@@ -11,8 +11,11 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.content.pm.verify.domain.DomainVerificationManager;
+import android.content.pm.verify.domain.DomainVerificationUserState;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.net.Uri;
 import android.os.Build;
@@ -50,7 +53,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * What the website cannot do for itself: put a newer version of this app in place, buzz in a pattern, talk, sound an
- * alarm, keep the phone awake, ask to keep running in the background, and share a file.
+ * alarm, turn the sound up, keep the phone awake, ask to keep running in the background or to open its own links, and
+ * share a file.
  *
  * The website decides when to update. Android decides whether to allow it: an update is refused unless
  * it is this same app, signed with the same key, and newer. An app sold on Google Play may not update
@@ -269,6 +273,68 @@ public class ShellPlugin extends Plugin {
             if (service.foreground) return true;
         }
         return false;
+    }
+
+    /** Whether a link to a game opens here, and not in a browser. */
+    @PluginMethod
+    public void links(PluginCall call) {
+        call.resolve(new JSObject().put("open", opensLinks()));
+    }
+
+    /** The one place where that can be changed. */
+    @PluginMethod
+    public void allowLinks(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            links(call);
+            return;
+        }
+        Uri app = Uri.parse("package:" + getContext().getPackageName());
+        startActivityForResult(call, new Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, app), "linksAnswered");
+    }
+
+    @ActivityCallback
+    private void linksAnswered(PluginCall call, ActivityResult result) {
+        if (call != null) links(call);
+    }
+
+    private boolean opensLinks() {
+        // Before Android 12, it either does or Android asks each time.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true;
+        DomainVerificationManager domains = ContextCompat.getSystemService(getContext(), DomainVerificationManager.class);
+        if (domains == null) return true;
+        try {
+            DomainVerificationUserState state = domains.getDomainVerificationUserState(getContext().getPackageName());
+            Integer here = state == null ? null : state.getHostToStateMap().get(Uri.parse(getBridge().getAppUrl()).getHost());
+            // Nothing to put right in a build that does not ask for this address.
+            return here == null || (state.isLinkHandlingAllowed() && here != DomainVerificationUserState.DOMAIN_STATE_NONE);
+        } catch (PackageManager.NameNotFoundException e) {
+            return true;
+        }
+    }
+
+    /** How far up the phone's volume is for a game, from 0 to 1. The alarm does not go by it. */
+    @PluginMethod
+    public void volume(PluginCall call) {
+        AudioManager audio = ContextCompat.getSystemService(getContext(), AudioManager.class);
+        float most = audio == null ? 0 : audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        call.resolve(new JSObject().put("level", most == 0 ? 1 : audio.getStreamVolume(AudioManager.STREAM_MUSIC) / most));
+    }
+
+    /** Up to where it can be heard outdoors, and never down. Android shows its own slider with it. */
+    @PluginMethod
+    public void turnUp(PluginCall call) {
+        AudioManager audio = ContextCompat.getSystemService(getContext(), AudioManager.class);
+        if (audio != null) {
+            int loud = Math.round(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) * 0.7f);
+            try {
+                if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) < loud) {
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, loud, AudioManager.FLAG_SHOW_UI);
+                }
+            } catch (SecurityException e) {
+                // Do Not Disturb can forbid it. The answer below says that nothing has changed.
+            }
+        }
+        volume(call);
     }
 
     /**

@@ -19,6 +19,7 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
 - **Buzzes and sounds** let you play without looking: one buzz when somebody is near (150 m), two when they are close (70 m), three when they are right there (30 m), and others for pings, the zone edge and catches. They are soft, and nothing buzzes just for being tapped. iPhones cannot buzz from a web page.
 - **Out of the zone** is the one thing that is loud: a siren, long hard buzzes and a flashing screen, every six seconds until you are back in. It also works without signal. In the apps it comes with a message on top of whatever else is there, and on Android it lights up the screen and sounds as loud as the alarm clock, even in silent mode. **Sound off** and **Buzz off** in the game's menu quiet it too.
+- **Can you hear it?** The lobby asks before a game starts. The apps look for themselves: if the phone is turned down or the game's sound is off, one press on Android puts that right, and an iPhone tells you to use the buttons on its side. A web page cannot find out, so it plays you a sound.
 - **Voice** reads the hunt out loud, such as "Hunter, 70 metres, behind you". Turn it on in the menu, and use earphones if you are hiding. It works on iPhones too.
 - **Hold to talk.** Hunters talk to hunters and runners to runners, live, like a walkie-talkie. A separate button reaches everyone: the host has it, and anyone else can ask the host for it.
 - **Messages** go to the same people as the two talk buttons, for when you have to keep quiet. **Team calls** send a ready-made one, and holding a finger on the map marks a spot for your side.
@@ -95,6 +96,8 @@ If a test fails, nothing is published and the old version stays up. A game in pr
 
 The website works everywhere. The apps add three things: they keep sharing your location with the screen off, they show the game outside the app, and their phones can tell who is right next to whom when someone is caught. In a browser, sharing stops when the phone locks.
 
+**Getting in.** Point a camera at the code on the host's screen, tap a link, or use **Scan it instead** under **Join a game**, which works in the app too. Links open in the Android app, once Android has checked with the website that they belong together. Many cameras and chat apps skip that and use their own browser. The page then shows **Open in the app** at the top, and does the same on an iPhone. If links keep opening a browser, the Android app's first screen offers the setting that changes it.
+
 **Staying awake.** The screen stays on from the lobby until the game is over, on the website and in the apps, and if the phone lets go of it the game takes hold again. Nothing can stop the power button. If you press it, the Android app keeps the phone running and shows the game on top of the lock screen when you press it again. If a browser refuses to keep the screen on, the game tells you. **Pocket screen** is black, so it hardly uses the battery.
 
 **Low batteries.** Under 20% a phone says so: everyone sees it in the lobby, and the start bar names whoever should charge first. During the game only their own side sees it. Safari does not tell a website how full the battery is, so on an iPhone this needs the app.
@@ -136,6 +139,7 @@ npm run build && npm run e2e   # whole games in real browsers
 - Bluetooth is only for the apps, only during a game, and only if you allow it. Hunters' phones send out a number that is new in every round and says nothing about who they are. Runners' phones only listen, so nobody can find a runner this way, and only the runner's own phone can say that a hunter was right beside it.
 - If a runner says they were not caught, whoever decides is told about how far apart the two phones were, and nobody else is.
 - What you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button. Messages are kept with the game, so that somebody who reconnects can read them.
+- The camera is only on while you scan a code. The phone reads the code itself, and no picture leaves it.
 - Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
 - **Past games** stay on the phone of whoever played, and nowhere else: who won, what happened when, and that person's own route. Nobody else's route is kept.

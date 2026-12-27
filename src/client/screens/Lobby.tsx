@@ -19,6 +19,7 @@ import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
 import { COMPASS_ONLY, Modes, VIP, mustReach } from './objectives';
 import { SaveMap } from './SaveMap';
+import { SoundCard } from './Sound';
 import { TalkLine } from './Talk';
 import { PickTeam, TeamGroups } from './Teams';
 import { WitnessLine } from './Witness';
@@ -146,6 +147,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
 
         {!game.practice && gps !== 'ok' && <LocationCard gps={gps} />}
         <BackgroundCard state={state} />
+        <SoundCard state={state} />
         <WitnessLine state={state} />
 
         {you.host ? (
@@ -220,7 +222,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
         <Sheet title="Scan to join" onClose={() => setQr(false)} className="qr-sheet">
           <QrCode text={joinLink(game.code)} />
           <p className="qr-code-text">{game.code}</p>
-          <p className="aside">Point any phone camera at this. It opens in the browser, so nobody has to install anything.</p>
+          <p className="aside">Point any phone camera at this. It opens the app, or the browser on a phone without it.</p>
         </Sheet>
       )}
       {leaving && (
