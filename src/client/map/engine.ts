@@ -4,6 +4,7 @@ import {
   LngLatBounds,
   Map as MapLibre,
   Marker,
+  MercatorCoordinate,
   type VectorTileSource,
   addProtocol,
   importScriptInWorkers,
@@ -16,6 +17,7 @@ import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } 
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
 import { initialOf } from '../ui/format';
+import { Keeper, type View } from './keep';
 import { drew, fromKept, missed, viaKept } from './kept';
 import keptUrl from './kept.worker.js?url';
 import { type Theme, mapStyle } from './style';
@@ -94,6 +96,9 @@ const spoken = ({ id, kind, side, label = 'Someone', note, why, number }: Pip) =
 const polygon = (rings: number[][][]): GeoJSON.Feature => ({
   type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: rings },
 });
+/** Pixels around what has to be seen, and as close as it gets for that. */
+const EDGE = 28;
+const CLOSEST = 17.5;
 const around = (points: LatLng[]) => points.reduce((b, p) => b.extend([p.lng, p.lat]), new LngLatBounds());
 /** Slanted lines, as on orienteering maps over ground that nobody may enter. The tile repeats without a seam. */
 function hatching(colour: string) {
@@ -167,11 +172,15 @@ export class MapEngine {
     this.map.on('click', (e) => !this.held && this.onTap?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }));
     this.watchHolds(el);
     this.map.on('dragstart', () => this.onPan?.());
+    this.map.on('movestart', (e) => e.originalEvent && (this.whole = null));
     this.map.on('rotate', () => this.turnHeadings());
     this.map.on('move', () => this.draw());
   }
 
   private sleeping = false;
+  /** Shows the whole zone, and has been left like that. */
+  private whole: { view: View; pitch: number } | null = null;
+  private keeper = new Keeper();
   private missed: { pips?: Pip[]; view?: () => void } = {};
   /** Set while nobody can see the map, so that no battery is spent on it. It catches up when it wakes. */
   get asleep() {
@@ -389,26 +398,53 @@ export class MapEngine {
     return { top: (p.top + gap) * v, bottom: (p.bottom + gap) * v, left: (p.left + gap) * u, right: (p.right + gap) * u };
   }
 
-  fitZone(opts: { pitch?: number; instant?: boolean } = {}) {
+  fitZone({ pitch = 0, instant = false } = {}) {
     if (!this.base) return;
-    const k = this.live && circleAt(this.live, this.clock());
-    this.fit(k ? zoneRing(this.base, k) : baseRing(this.base), opts);
+    if (this.sleeping) return void (this.missed.view = () => this.fitZone({ pitch, instant: true }));
+    const points = this.zoneNow(this.base);
+    this.fit(points, { pitch, instant });
+    const view = this.viewOf(points);
+    this.whole = view && { view, pitch };
+  }
+
+  /** Moves the map if it shows the whole zone and has to, now that the zone, the players or the room for them are different. */
+  keepZone() {
+    if (!this.whole || !this.base || this.sleeping) return;
+    const view = this.viewOf(this.zoneNow(this.base));
+    if (view && this.keeper.moves(this.whole.view, view, performance.now())) this.fitZone({ pitch: this.whole.pitch });
+  }
+
+  /** The zone as it is now, with whoever is outside it but not outside what it was at the start. */
+  private zoneNow(base: Zone): LatLng[] {
+    if (!this.live) return baseRing(base);
+    const all = around(baseRing(base));
+    const others = [...this.pips.values()].map((s) => s.pip).filter((p) => p.kind !== 'waiting' && p.kind !== 'start' && all.contains([p.lng, p.lat]));
+    return [...zoneRing(base, circleAt(this.live, this.clock())), ...others];
+  }
+
+  private viewOf(points: LatLng[]): View | null {
+    const to = this.map.cameraForBounds(around(points), { padding: this.room(EDGE), bearing: 0, maxZoom: CLOSEST });
+    if (!to?.center || to.zoom === undefined) return null;
+    const { x, y } = MercatorCoordinate.fromLngLat(to.center);
+    return { zoom: to.zoom, x: x * 512, y: y * 512 };
   }
 
   /** Whether the closest tiles there are get drawn while the whole of a zone is on the screen. */
   showsAll(zone: Zone): boolean {
-    return (this.map.cameraForBounds(around(baseRing(zone)), { padding: this.room(28) })?.zoom ?? DEEPEST) >= DEEPEST;
+    return (this.map.cameraForBounds(around(baseRing(zone)), { padding: this.room(EDGE) })?.zoom ?? DEEPEST) >= DEEPEST;
   }
 
-  fit(points: LatLng[], { pitch = 0, instant = false, edge = 28 } = {}) {
+  fit(points: LatLng[], { pitch = 0, instant = false, edge = EDGE } = {}) {
     if (!points.length) return;
+    this.whole = null;
     if (this.sleeping) return void (this.missed.view = () => this.fit(points, { pitch, instant: true, edge }));
     this.letGo();
     this.zooming.until = 0;
-    this.map.fitBounds(around(points), { padding: this.room(edge), pitch, bearing: 0, maxZoom: 17.5, duration: instant ? 0 : 900 });
+    this.map.fitBounds(around(points), { padding: this.room(edge), pitch, bearing: 0, maxZoom: CLOSEST, duration: instant ? 0 : 900 });
   }
 
   goTo(p: LatLng, zoom?: number, { instant = false, bearing }: { instant?: boolean; bearing?: number } = {}) {
+    this.whole = null;
     if (this.sleeping) return void (this.missed.view = () => this.goTo(p, zoom, { instant: true, bearing }));
     // Keeping up with someone must not cut short the zoom that began it.
     const left = zoom === undefined && !instant ? this.zooming.until - performance.now() : 0;
@@ -465,6 +501,7 @@ export class MapEngine {
    * It eases after a turn and then rests, and draws only as often as there is something to see.
    */
   steer(p: LatLng, way: number) {
+    this.whole = null;
     if (this.aim?.there && this.aim.way === way && this.aim.p === p) return;
     for (const s of this.pips.values()) {
       if (s.pip.kind !== 'me') continue;

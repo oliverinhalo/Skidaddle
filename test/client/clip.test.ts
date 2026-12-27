@@ -6,7 +6,7 @@ vi.mock('../../src/client/screens/poster', () => ({
   posterOn: async () => ({ poster() {}, moment() {} }),
 }));
 
-type How = 'works' | 'fails' | 'throws' | 'stays empty';
+type How = 'works' | 'fails' | 'throws' | 'stays empty' | 'cannot be opened' | 'is not looked at';
 /** What each type does on this phone. One that is not here is not even said to work. */
 let phone: Record<string, How> = {};
 let tried: string[] = [];
@@ -35,7 +35,7 @@ class FakeRecorder {
   }
   stop() {
     this.state = 'inactive';
-    this.ondataavailable({ data: new Blob(this.how === 'works' ? ['film'] : []) });
+    this.ondataavailable({ data: new Blob(this.how === 'stays empty' ? [] : [this.how]) });
     this.onstop();
   }
 }
@@ -49,7 +49,17 @@ const canvas = {
 
 vi.stubGlobal('MediaRecorder', FakeRecorder);
 vi.stubGlobal('HTMLCanvasElement', class { captureStream() {} });
-vi.stubGlobal('document', { hidden: false, addEventListener() {}, removeEventListener() {} });
+/** Looks at a file as a browser does, and says what it found a moment later. */
+class FakeVideo {
+  videoWidth = 720;
+  onloadedmetadata = () => {};
+  onerror = () => {};
+  set src(how: How) {
+    if (how !== 'is not looked at') setTimeout(() => (how === 'works' ? this.onloadedmetadata() : this.onerror()), 10);
+  }
+}
+vi.stubGlobal('document', { hidden: false, addEventListener() {}, removeEventListener() {}, createElement: () => new FakeVideo() });
+vi.spyOn(URL, 'createObjectURL').mockImplementation(() => phone[tried.at(-1)!]);
 vi.useFakeTimers();
 vi.stubGlobal('requestAnimationFrame', (fn: (now: number) => void) => setTimeout(() => fn(performance.now()), 50));
 vi.stubGlobal('cancelAnimationFrame', clearTimeout);
@@ -78,6 +88,19 @@ describe('the chase as a video', () => {
     expect(await film()).toBe('video/webm');
     expect(tried).toEqual([H264, VP9]);
     expect(running).toBe(0);
+  });
+
+  it('is of another kind when what came out cannot be opened, without another go at the same', async () => {
+    phone = { [H264]: 'cannot be opened', 'video/mp4': 'works', [VP9]: 'works' };
+    expect(await film()).toBe('video/webm');
+    expect(tried).toEqual([H264, VP9]);
+    expect(running).toBe(0);
+  });
+
+  it('is taken as good when the phone will not look at it yet', async () => {
+    phone = { [H264]: 'is not looked at', [VP9]: 'works' };
+    expect(await film()).toBe('video/mp4');
+    expect(tried).toEqual([H264]);
   });
 
   it('is given up when nothing works, so that the picture comes instead', async () => {
