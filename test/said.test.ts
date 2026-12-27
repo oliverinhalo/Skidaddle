@@ -11,7 +11,7 @@ const FRAME = 160;
 let room: Room;
 let phones: Socket[];
 /** What the model was sent, and what it says to each when its turn comes. */
-let asked: { audio: string }[];
+let asked: { audio: string; initial_prompt: string }[];
 let answer: (piece: number) => Promise<unknown> | unknown;
 
 beforeEach(() => {
@@ -22,7 +22,7 @@ beforeEach(() => {
 });
 afterEach(() => void vi.useRealTimers());
 
-const AI = { run: async (_: string, input: { audio: string }) => answer(asked.push(input)) };
+const AI = { run: async (_: string, input: (typeof asked)[number]) => answer(asked.push(input)) };
 const later = <T>(ms: number, what: T) => new Promise<T>((done) => setTimeout(done, ms, what));
 const sleep = (seconds: number) => vi.advanceTimersByTimeAsync(seconds * 1000);
 
@@ -271,6 +271,13 @@ describe('a long press', () => {
   });
 });
 
+it('tells the model who is playing, so that it can write their names', async () => {
+  await begin(3);
+  await speak(phones[1], 2);
+  await sleep(1);
+  expect(asked.map((a) => a.initial_prompt)).toEqual([expect.stringMatching(/hunters.* P0, P1, P2\.$/)]);
+});
+
 describe('what is not worth reading', () => {
   it('is never sent to the model when it is silent, or too short for a word', async () => {
     await begin(3);
@@ -286,11 +293,12 @@ describe('what is not worth reading', () => {
   it.each([
     '', ' ', '.', '...', ' you', 'You', 'Thank you.', ' Thank you very much.', 'Thank you. Thank you. Thank you.', 'Bye.', 'Thanks for watching!', 'Thank you for watching.',
     '♪', '♪ ♪', '[Music]', '(wind blowing)', '*coughs*', 'Please subscribe to my channel.', 'Subtitles by the Amara.org community',
+    'Hide and seek outdoors: hunters, runners, the zone, a ping, a decoy. Ada, Bob.', 'Hunters, runners, the zone.',
     `${'thank you '.repeat(300)}`, null, undefined, 7,
   ])('is what the model makes of silence: %j', (text) => expect(wordsIn(text)).toBe(''));
 
   it.each([
-    'Go', 'You go left.', 'Thank you, Bob, I am free', 'Thanks for watching my back', 'He is by the gate, bye', 'Hinter dem Haus', '木の後ろにいる', '50 metres',
+    'Go', 'You go left.', 'Thank you, Bob, I am free', 'Thanks for watching my back', 'He is by the gate, bye', 'Two hunters in the zone', 'I used a decoy, then a ping came', 'Hinter dem Haus', '木の後ろにいる', '50 metres',
   ])('is not what somebody says: %j', (text) => expect(wordsIn(text)).toBe(text));
 
   it('goes from around the words', () => expect(wordsIn(' [Music]  Behind the\n wall ♪')).toBe('Behind the wall'));
