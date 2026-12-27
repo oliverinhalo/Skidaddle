@@ -215,7 +215,7 @@ describe('playing in teams', () => {
   it('does not have a bot wait beside someone it cannot set free', () => {
     begin({ rescue: true, infection: false });
     tag(ann, bea);
-    cal.bot = true;
+    cal.bot = game.d.practice = true;
     cal.fix = { ...bea.wait!.spot!, acc: 5, at: now };
     for (const p of [ann, dot]) p.fix = null;
     const from = cal.distance;
