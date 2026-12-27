@@ -153,7 +153,7 @@ const catching = () => !!document.querySelector('.tag-sheet[open]');
 
 /** To the runner, when it was not their own word that did it. */
 const WHY: Record<Proof, string> = {
-  code: '', yes: '', touch: '', judge: '', phones: '. Your phones were side by side.', near: '. They were right next to you.',
+  code: '', yes: '', judge: '', phones: '. Your phones were side by side.', near: '. They were right next to you.',
 };
 
 function announce(e: GameEvent, s: StateMsg) {

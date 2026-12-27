@@ -70,6 +70,9 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n phone -k "$IMAGE" -d pixel_6
+          # Fewer dots to draw, because a computer without a graphics card has to do it.
+          sed -i '/^hw\.lcd\.\|^skin\./d' "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          printf 'hw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=280\nskin.name=720x1600\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           nohup emulator -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio -camera-back none -memory 4096 > emulator.log 2>&1 &
           echo "PHONE=$!" >> "$GITHUB_ENV"
       - run: npm ci

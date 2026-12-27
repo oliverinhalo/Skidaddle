@@ -8,7 +8,7 @@ function seek(css, words, start) {
   for (const el of document.querySelectorAll(css)) {
     const box = el.getBoundingClientRect();
     if (!box.width || !box.height || getComputedStyle(el).visibility === 'hidden') continue;
-    const says = (el.getAttribute('aria-label') ?? el.innerText).trim();
+    const says = (el.getAttribute('aria-label') ?? el.innerText ?? '').trim();
     if (words && !(start ? says.startsWith(words) : says === words)) continue;
     if (box.top < 0 || box.bottom > innerHeight) el.scrollIntoView({ block: 'center', behavior: 'instant' });
     const { left, top, width, height } = el.getBoundingClientRect();

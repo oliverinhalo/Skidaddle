@@ -1356,123 +1356,6 @@ async function talk() {
   stranger.close();
 }
 
-/** Three phones and a stranger: a runner puts on an NFC tag, and a hunter touches it. */
-async function tags() {
-  const key = 'k7m2qxw4';
-  const tag = `${SITE}/t/${key}`;
-  const ada = await phone('tags-ada');
-  await ada.goto(SITE);
-  await ada.press('Start a game');
-  await ada.getByLabel('Your name').fill('Ada');
-  await ada.press('Make the game');
-  await ada.locator('.big-code').waitFor();
-  const game = ada.url();
-  const bob = await phone('tags-bob', { at: metres(12, 0), colorScheme: 'dark' });
-  // A phone that can write tags, with a stand-in for the part that does.
-  const cat = await phone('tags-cat', { at: metres(-150, 40) });
-  await cat.addInitScript(() => {
-    window.written = [];
-    window.NDEFReader = class extends EventTarget {
-      async scan() {
-        window.hold = (id, records) => this.dispatchEvent(Object.assign(new Event('reading'), { serialNumber: id, message: { records } }));
-      }
-      async write({ records }) {
-        window.written.push(records[0].data);
-      }
-    };
-  });
-  for (const [page, name] of [[bob, 'Bob'], [cat, 'Cat']]) {
-    await page.goto(game);
-    await page.getByLabel('Your name').fill(name);
-    await page.press('Join game');
-    await page.locator('.waiting-line').waitFor();
-  }
-
-  /** What a touch does: the phone opens the link on a page of its own. */
-  const touches = async (phone) => {
-    const page = await phone.context().newPage();
-    page.setDefaultTimeout(15_000);
-    const told = [];
-    page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => /"touch"/.test(payload) && told.push(payload)));
-    await page.goto(tag);
-    return Object.assign(page, { told });
-  };
-  const again = await touches(bob);
-  await again.getByText('This tag is yours now').waitFor();
-  assert.equal(again.url(), game, 'the address is not the game\u2019s again');
-  await again.getByRole('button', { name: 'NFC tag You wear one' }).waitFor();
-  await bob.getByText('You opened this game somewhere else.').waitFor();
-  // Neither loading the page again nor going back touches it again.
-  await again.reload();
-  await again.locator('.waiting-line').waitFor();
-  await again.goBack();
-  await again.waitForTimeout(1500);
-  assert.equal(again.told.length, 1, 'one touch was told more than once');
-  await again.goto(game);
-  await again.locator('.waiting-line').waitFor();
-
-  // One that is new gets a link. One with something else on it is left alone until somebody says so.
-  await cat.getByRole('button', { name: 'NFC tag None' }).click();
-  await cat.screenshot({ path: `${SHOTS}/tag.png` });
-  await cat.press('Set up a tag');
-  await cat.getByRole('heading', { name: 'Hold it to your phone' }).waitFor();
-  await cat.waitForFunction(() => window.hold);
-  const other = () => cat.evaluate(() => window.hold('04b2', [{ recordType: 'text', data: new DataView(new TextEncoder().encode('Door 5').buffer) }]));
-  await other();
-  await cat.getByRole('heading', { name: 'Write over it?' }).waitFor();
-  assert.deepEqual(await cat.evaluate(() => window.written), [], 'a tag was written over without asking');
-  await cat.screenshot({ path: `${SHOTS}/tag-over.png` });
-  await cat.press('Write over it');
-  await other();
-  await cat.getByRole('heading', { name: 'You wear a tag' }).waitFor();
-  const [link] = await cat.evaluate(() => window.written);
-  assert.match(link, new RegExp(`^${SITE}/t/[a-z0-9]{8}$`));
-  await cat.press('Take it off');
-  await cat.press('Wear your last tag again');
-  await cat.getByRole('heading', { name: 'You wear a tag' }).waitFor();
-  await cat.press('Close');
-
-  await ada.press('Draw the zone');
-  await ada.press('Use this zone');
-  await ada.getByText(/^Zone set/).waitFor();
-  await ada.getByRole('button', { name: /^Ada plays/ }).click();
-  await ada.getByRole('button', { name: /More rules/ }).click();
-  const less = ada.getByRole('button', { name: 'Less: Head start for runners' });
-  for (let i = 0; i < 12 && await less.isEnabled(); i++) await less.click();
-  await ada.press('Start the game');
-  await ada.locator('.reveal').waitFor();
-  await again.locator('.reveal').waitFor({ state: 'detached' });
-  await again.getByRole('button', { name: 'Menu' }).click();
-  await again.getByText('A hunter who touches it with a phone has caught you.', { exact: false }).scrollIntoViewIfNeeded();
-  await again.screenshot({ path: `${SHOTS}/tag-menu.png` });
-  await again.getByRole('button', { name: 'Close' }).click();
-
-  // The hunter stands next to Bob, and Cat is far away.
-  const hunter = await touches(ada);
-  await hunter.getByText('Bob was caught by you').waitFor();
-  // In this game, whoever is caught hunts from then on.
-  await again.locator('.side-chip.side-hunter').waitFor();
-  assert.equal(hunter.url(), game);
-  await hunter.goto(link);
-  await hunter.getByText('The runner who wears that tag is somewhere else.').waitFor();
-  assert.equal(hunter.told.length, 2);
-  await hunter.reload();
-  await hunter.locator('.side-chip.side-hunter').waitFor();
-  await hunter.waitForTimeout(1500);
-  assert.equal(hunter.told.length, 2, 'a touch was told again after loading the page');
-
-  // Somebody who finds one is told what it is, and an iPhone can hand it to the app.
-  const eve = await touches(await phone('tags-eve'));
-  await eve.getByRole('heading', { name: 'This is a player\u2019s tag' }).waitFor();
-  assert.equal(await eve.getByRole('link').count(), 0);
-  await eve.getByRole('button', { name: 'Join or start a game' }).click();
-  await eve.getByRole('button', { name: 'Start a game' }).waitFor();
-  assert.deepEqual(eve.told, []);
-  const iphone = await touches(await phone('tags-iphone', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1' }));
-  assert.equal(await iphone.getByRole('link', { name: 'Open it in the app' }).getAttribute('href'), `skiddadle://t/${key}`);
-  await iphone.screenshot({ path: `${SHOTS}/tag-found.png` });
-}
-
 async function layouts() {
   for (const viewport of [{ width: 320, height: 568 }, { width: 1280, height: 800 }]) {
     const page = await phone(`layout-${viewport.width}`, { viewport, isMobile: false });
@@ -1693,7 +1576,7 @@ try {
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   // The longest first, so that every part of "2/4" gets one of those.
-  const runs = { rounds, compass, catching, signal, friends, rescue, teams, practice, talk, tags, bluetooth, layouts, updates, recovery, vip };
+  const runs = { rounds, compass, catching, signal, friends, rescue, teams, practice, talk, bluetooth, layouts, updates, recovery, vip };
   const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];
   const only = part ? Object.keys(runs).filter((_, i) => i % parts === part - 1) : process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {

@@ -27,7 +27,7 @@ async function page(request: Request, env: Env, url: URL): Promise<Response> {
   const res = await env.ASSETS.fetch(request);
   if (request.method !== 'GET' || !res.headers.get('content-type')?.startsWith('text/html')) return res;
   const code = url.pathname.slice(1).toUpperCase();
-  const title = isCode(code) ? `Join game ${code} on Skiddadle` : url.pathname.startsWith('/t/') ? 'A Skiddadle tag' : 'Skiddadle';
+  const title = isCode(code) ? `Join game ${code} on Skiddadle` : 'Skiddadle';
   return new HTMLRewriter()
     .on('meta[property="og:title"]', { element: (e) => void e.setAttribute('content', title) })
     .on('meta[property="og:image"]', { element: (e) => void e.setAttribute('content', `${url.origin}/preview.png`) })

@@ -7,10 +7,10 @@ export type LoggedPlayer = Pick<PublicPlayer, 'id' | 'name' | 'startRole' | 'cat
 
 /** How a catch was settled, unless the runner simply agreed or showed their code. */
 const SETTLED: Partial<Record<Proof, string>> = {
-  phones: ', phones side by side', touch: ', by their tag', near: ', who stayed close', judge: ', after a ruling',
+  phones: ', phones side by side', near: ', who stayed close', judge: ', after a ruling',
 };
 const PROVEN: Partial<Record<Proof, string>> = {
-  phones: ', phones side by side', touch: ' by touching their tag', near: ' by staying close', judge: ', after a ruling',
+  phones: ', phones side by side', near: ' by staying close', judge: ', after a ruling',
 };
 export const PRIZE: Record<PowerUp, string> = { ghost: 'a ghost', decoy: 'a decoy', scan: 'a scan' };
 const SIDES: Record<Role, string> = { hunter: 'was made a hunter by the host', runner: 'was made a runner by the host', out: 'was taken out by the host' };

@@ -62,9 +62,12 @@ async function part(name, run) {
 /** Out of sight, long enough for the page to know, and back. */
 async function away(setting) {
   sh(`${setting}; am start -a android.settings.SETTINGS`);
-  await until('the app is out of sight', () => /mCurrentFocus=.*settings/i.test(sh('dumpsys window')));
-  await sleep(2500);
-  sh(`am start -n ${APP}/.MainActivity`);
+  try {
+    await until('the app is out of sight', () => /mCurrentFocus=.*settings/i.test(sh('dumpsys window')));
+    await sleep(2500);
+  } finally {
+    sh(`am start -n ${APP}/.MainActivity`);
+  }
 }
 
 mkdirSync(SHOTS, { recursive: true });
@@ -92,9 +95,8 @@ async function hostGame() {
   return bob;
 }
 
-/** A phone that was only just set up starts its own screens again once, as soon as it is off the charger. */
+/** Android's own screens may stop and start again, and everything is black until they are back. */
 async function settle() {
-  sh('dumpsys battery unplug');
   let screens;
   let since;
   await until('the phone has settled', () => {
@@ -113,8 +115,10 @@ async function play() {
   adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`);
   // With every permission that Android would ask for, because those questions are not what this is about.
   adb('install', '-r', '-g', process.argv[2]);
-  sh('settings put secure location_mode 3; input keyevent 82');
+  sh('settings put secure location_mode 3; settings put global hide_error_dialogs 1; input keyevent 82');
   stand(0, 0);
+  // Not on a charger, or it would never be as sleepy as a phone in a pocket. New phones start their screens again then.
+  sh('dumpsys battery unplug');
   await settle();
   const bob = await hostGame();
 
@@ -170,6 +174,8 @@ async function play() {
     await until('and that it is not any more', () => bob.player('Ada').battery === null);
   });
   sh('dumpsys battery set level 80');
+  // Google's own warning for a low battery brings the screens of an emulator down.
+  await settle();
 
   bob.send({ t: 'pin', id: bob.player('Bob').id, pin: 'hunter' });
   bob.send({ t: 'pin', id: bob.player('Ada').id, pin: 'runner' });

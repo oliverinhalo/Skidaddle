@@ -19,7 +19,6 @@ import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
 import { COMPASS_ONLY, Modes, VIP, mustReach } from './objectives';
 import { SaveMap } from './SaveMap';
-import { TagLine } from './Tags';
 import { TalkLine } from './Talk';
 import { PickTeam, TeamGroups } from './Teams';
 import { WitnessLine } from './Witness';
@@ -187,7 +186,6 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
 
         <TalkLine state={state} />
         <Players state={state} />
-        <TagLine state={state} />
         <BackgroundLine state={state} />
         {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={players.length} hunting={hunting} />
           : <RulesSummary s={game.settings} zone={game.zone} hunters={hunting ?? huntersFor(game.settings, players.length)} />}

@@ -41,8 +41,6 @@ interface Last {
 }
 /** Longer than any game. */
 const LAST = 4 * 3600_000;
-/** How long to look for the game this phone is in. */
-const LOOK = 4000;
 
 const BYE = {
   gone: 'That game has finished or does not exist.',
@@ -119,20 +117,17 @@ class Net {
   /** A game this phone was in and that is still on, if the page was closed on the way. */
   async unfinished(): Promise<string | null> {
     try {
-      return (await this.games()).find((g) => g.phase !== 'ended')?.code ?? null;
+      for (const code of this.recent()) {
+        const res = await fetch(`${SERVER}/api/games/${code}`);
+        if (res.status === 404) this.remember(code, null);
+        if (!res.ok) continue;
+        const { phase, practice } = (await res.json()) as { phase: string; practice: boolean };
+        if (!practice && phase !== 'ended') return code;
+      }
     } catch {
-      return null;
+      // No signal.
     }
-  }
-
-  /** The game this phone is in, also when it has just ended. With no signal, the newest one is the best guess. */
-  async current(): Promise<string | null> {
-    try {
-      const games = await this.games(AbortSignal.timeout(LOOK));
-      return (games.find((g) => g.phase !== 'ended') ?? games[0])?.code ?? null;
-    } catch {
-      return this.recent()[0] ?? null;
-    }
+    return null;
   }
 
   private recent = () =>
@@ -143,19 +138,6 @@ class Net {
       .map(([code]) => code);
 
   /** Those that are still there, newest first. */
-  private async games(signal?: AbortSignal) {
-    const found: { code: string; phase: string }[] = [];
-    for (const code of this.recent()) {
-      const res = await fetch(`${SERVER}/api/games/${code}`, { signal });
-      if (res.status === 404) this.remember(code, null);
-      if (!res.ok) continue;
-      const { phase, practice } = (await res.json()) as { phase: string; practice: boolean };
-      if (!practice) found.push({ code, phase });
-      if (!practice && phase !== 'ended') break;
-    }
-    return found;
-  }
-
   private remember(code: string, token: string | null) {
     const all = this.tokens();
     if (token) all[code] = { token, at: Date.now() };

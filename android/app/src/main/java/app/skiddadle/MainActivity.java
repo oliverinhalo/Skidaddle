@@ -26,8 +26,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ShellPlugin.class);
         registerPlugin(LivePlugin.class);
         registerPlugin(WitnessPlugin.class);
-        registerPlugin(NfcPlugin.class);
-        NfcPlugin.forget(this, savedInstanceState);
         // Android may also start all of this afresh by itself, for larger text, or to make room behind another app. The
         // page that was open then counts for more than the link that first opened the app.
         if (reopen == null && savedInstanceState != null) reopen = savedInstanceState.getString(PAGE);

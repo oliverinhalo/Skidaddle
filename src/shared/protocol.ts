@@ -43,8 +43,6 @@ export interface PublicPlayer {
   points: number;
   /** Their phone listens for hunters over Bluetooth, or lets itself be heard. See `You.listen`. */
   witness: boolean;
-  /** They wear an NFC tag, which a hunter can touch with a phone. */
-  wears: boolean;
   /** Which of `GameView.teams` they are in, if there are any. */
   team: number | null;
   /** How much is left in their phone, once that is little. During a game only their own side is told. */
@@ -64,10 +62,10 @@ export const LAST_TEAM = 2;
 export type CatchHow = 'tag' | 'zone' | 'left' | 'host';
 
 /**
- * What settled a catch: the runner's code or word, two phones side by side over Bluetooth, the runner's
- * NFC tag, staying close in a game with automatic catches, or whoever was asked to decide.
+ * What settled a catch: the runner's code or word, two phones side by side over Bluetooth, staying
+ * close in a game with automatic catches, or whoever was asked to decide.
  */
-export type Proof = 'code' | 'yes' | 'phones' | 'touch' | 'near' | 'judge';
+export type Proof = 'code' | 'yes' | 'phones' | 'near' | 'judge';
 
 /** A hunter says they caught someone, and nothing has settled it yet. Only the people in it are told. */
 export interface Claim {
@@ -383,8 +381,6 @@ export type ClientMsg =
   | { t: 'witness'; on: boolean }
   /** Runners only: the hunters' beacons just heard, and how strongly, in dBm. */
   | { t: 'heard'; heard: [beacon: string, dbm: number][] }
-  /** An NFC tag was touched. For a hunter in a game that is a catch. For anyone else it makes the tag theirs. Null takes theirs off. */
-  | { t: 'touch'; key: string | null }
   | { t: 'ghost' }
   | { t: 'decoy'; at: LatLng }
   | { t: 'scan' }
@@ -446,9 +442,6 @@ export const NEAR_DBM = -75;
 export const GRAB_RANGE = 10;
 export const GRAB_FREE = 15;
 export const GRAB_HOLD = 5_000;
-
-/** What a tag's link ends with: skiddadle…/t/KEY. */
-export const isKey = (s: unknown): s is string => typeof s === 'string' && /^[a-z0-9]{6,24}$/.test(s);
 
 export const LINE_LENGTH = 140;
 /** How many lines the server keeps for people who come back. */

@@ -28,7 +28,6 @@ import { CatchSheet, ClaimSheets, GrabAlarm } from './Catching';
 import { Compass, LeadReadout } from './Compass';
 import { ObjectiveLine, useHeld } from './objectives';
 import { CaughtScreen, FreeScreen, RescueLine, useRescues } from './Rescue';
-import { TagLine } from './Tags';
 import { PocketTalk, RadioTools, TalkRow, TalkSheet, mayAll, useTalking } from './Talk';
 
 const PITCH = 30;
@@ -806,7 +805,6 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
         </button>
       </div>
       {!game.practice && <RadioTools />}
-      <TagLine state={state} />
       <BackgroundLine state={state} />
       {/* Up to 50 people, so they wait until someone wants them. */}
       <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>

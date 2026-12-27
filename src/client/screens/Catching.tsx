@@ -102,7 +102,7 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
         <ul className="claim-names">
           {byNearness(state, me).map((p) => (
             <li key={p.id}>
-              <button type="button" onClick={() => name(p.id)}><b>{p.name}</b>{p.wears && <small>Wears a tag</small>}</button>
+              <button type="button" onClick={() => name(p.id)}><b>{p.name}</b></button>
             </li>
           ))}
         </ul>
