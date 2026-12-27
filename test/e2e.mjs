@@ -542,6 +542,15 @@ async function rounds() {
   await bob.press(/^What happened/);
   assert.deepEqual(await bob.locator('.log li').allTextContents().then((all) => all.map((t) => t.replace(/^[\d:]+/, ''))),
     ['The game began', 'The hunters set off', 'The runners won'], 'the log of the second round is not its own');
+  // The line down the page goes through the marks, and the one under the title goes all the way across.
+  const [row, off] = await bob.evaluate(() => {
+    const [li, mark] = ['.log li', '.log li i'].map((it) => document.querySelector(it));
+    const { left, width } = mark.getBoundingClientRect();
+    const line = getComputedStyle(li, '::before');
+    return [document.querySelector('.results .menu-row').getBoundingClientRect().toJSON(), li.getBoundingClientRect().left + parseFloat(line.left) + parseFloat(line.width) / 2 - left - width / 2];
+  });
+  assert.ok(Math.abs(off) < 1, `the marks are ${off} px beside their line`);
+  assert.deepEqual([row.left, row.right], [0, 390]);
   // The second round ran for less time than the best Bob's phone knew of, and the first for more.
   assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
 
