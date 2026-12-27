@@ -16,6 +16,11 @@ const PATIENCE = 4000;
 export class Keeper {
   private since: number | null = null;
 
+  /** The screen is not what it was, because the phone was turned. That does not come and go. */
+  hurry() {
+    this.since = -Infinity;
+  }
+
   /** Whether to go from the view there is to the one that would fit now. The time is in milliseconds. */
   moves(is: View, fits: View, now: number): boolean {
     const closer = fits.zoom - is.zoom;
