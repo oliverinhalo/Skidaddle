@@ -882,8 +882,8 @@ async function rescue() {
   assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '30').length), 1, 'one short buzz and no more');
 
   await bob.getByRole('heading', { name: 'You are free. Go!' }).waitFor();
-  const [free, score] = await Promise.all(['.free-screen h2', '.score'].map((it) => bob.locator(it).evaluate((e) => e.getBoundingClientRect().toJSON())));
-  assert.ok(free.top > score.bottom + 80, 'two lines of news would cover the title');
+  const [title, hud] = await Promise.all(['.free-screen h2', '.score'].map((it) => bob.locator(it).evaluate((e) => e.getBoundingClientRect().toJSON())));
+  assert.ok(title.top > hud.bottom + 80, 'two lines of news would cover the title');
   await ada.getByText('Bob was set free').waitFor();
   await cat.getByText('You set Bob free').waitFor();
   const during = told.slice(from, told.findIndex((m, i) => i >= from && JSON.stringify(m).includes('"freed"')));
