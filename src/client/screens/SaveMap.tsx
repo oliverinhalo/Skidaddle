@@ -6,12 +6,12 @@ import { Icon } from '../ui/icons';
 import { toast } from '../ui/kit';
 
 /** Offered for a zone too large for the whole map of it to have been on the screen, up close. Smaller ones are kept anyway. */
-export function SaveMap({ map, zone, alone = false }: { map: MapEngine; zone: Zone; alone?: boolean }) {
+export function SaveMap({ map, zone }: { map: MapEngine; zone: Zone }) {
   const key = JSON.stringify(zone);
   const [now, setNow] = useState<'nothing' | 'offer' | 'saving'>('nothing');
   useEffect(() => setNow(!globalThis.caches || askedFor(zone) || map.showsAll(zone) ? 'nothing' : 'offer'), [map, key]);
   if (now === 'nothing') return null;
-  const button = (
+  return (
     <button type="button" className="zone-card" disabled={now === 'saving'} onClick={() => {
       setNow('saving');
       saveMap(zone).then(() => {
@@ -29,5 +29,4 @@ export function SaveMap({ map, zone, alone = false }: { map: MapEngine; zone: Zo
       </span>
     </button>
   );
-  return alone ? <section className="zone-cards">{button}</section> : button;
 }

@@ -1,4 +1,5 @@
 // Plays whole games in real browsers against the built site. Run `npm run build` first, then `npm run e2e`.
+import { darkBetween } from '../src/client/sun.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -1899,8 +1900,11 @@ async function layouts() {
   }
 
   // The mouse on a button makes it stand out, and never takes away its words. Not against a bot, which can be there first.
-  const ada = await phone('layout-mouse', { viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
-  const bob = await phone('layout-hunter', { at: metres(200, 0) });
+  // They play somewhere where it gets dark in 20 minutes.
+  const soon = Date.now() + 20 * 60_000;
+  const lng = Array.from({ length: 720 }, (_, i) => i / 2 - 180).find((lng) => Math.abs((darkBetween(Date.now(), soon + 3_600_000, { lat: 40, lng }) ?? 0) - soon) < 2 * 60_000);
+  const ada = await phone('layout-mouse', { at: { latitude: 40, longitude: lng, accuracy: 6 }, viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
+  const bob = await phone('layout-hunter', { at: { latitude: 40, longitude: lng + 0.0024, accuracy: 6 } });
   await ada.goto(SITE);
   await ada.press('Start a game');
   await ada.getByLabel('Your name').fill('Ada');
@@ -1912,9 +1916,13 @@ async function layouts() {
   await bob.locator('.waiting-line').waitFor();
   await ada.press('Draw the zone');
   await ada.press('Use this zone');
+  await Promise.all([ada, bob].map((p) => p.getByText(/^Dark by \d+:\d\d$/).waitFor()));
   await ada.getByRole('button', { name: /^Bob plays as Random/ }).click();
   await ada.getByRole('button', { name: /^Bob plays as Hunter/ }).waitFor();
+  await bob.screenshot({ path: `${SHOTS}/lobby-dark.png` });
+  // A short game is over before that.
   await ada.getByRole('button', { name: /^Blitz/ }).click();
+  await Promise.all([ada, bob].map((p) => p.getByText(/^Dark by/).waitFor({ state: 'detached' })));
   await ada.getByRole('button', { name: /More rules/ }).click();
   for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
   await ada.press('Start the game');

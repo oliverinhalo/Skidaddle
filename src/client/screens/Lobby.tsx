@@ -18,6 +18,7 @@ import { roughly } from './Game';
 import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
 import { COMPASS_ONLY, Modes, VIP, mustReach } from './objectives';
+import { DarkLine } from './DarkLine';
 import { SaveMap } from './SaveMap';
 import { SoundCard } from './Sound';
 import { TalkLine } from './Talk';
@@ -167,7 +168,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
                 <Icon name="chevron" turn={-90} />
               </button>
             )}
-            {game.zone && !game.practice && <SaveMap map={map} zone={game.zone} />}
+            {game.zone && !game.practice && <><DarkLine settings={game.settings} zone={game.zone} /><SaveMap map={map} zone={game.zone} /></>}
             {last && !game.zone && !game.practice && (
               <button type="button" className="zone-card" onClick={() => {
                 net.send({ t: 'settings', patch: last.settings });
@@ -187,7 +188,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
             <p className="waiting-line">
               Waiting for {host?.name ?? 'the host'} to start.
             </p>
-            {game.zone && <SaveMap map={map} zone={game.zone} alone />}
+            <section className="zone-cards">{game.zone && <><DarkLine settings={game.settings} zone={game.zone} /><SaveMap map={map} zone={game.zone} /></>}</section>
           </>
         )}
 

@@ -248,7 +248,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .zone-card > .icon:first-child { color: var(--course); }
 .zone-card span { flex: 1; }
 .zone-card b { display: block; font-weight: 720; line-height: 1.25; }
-.zone-card small { display: block; }
+.zone-card small { display: block; text-wrap: pretty; }
 .waiting-line { font-size: var(--t-lead); font-weight: 700; font-stretch: 84%; line-height: 1.2; text-wrap: balance; padding-top: var(--s1); }
 .lobby section > h2 { margin-bottom: var(--s3); }
 .setting-line { display: flex; align-items: center; gap: var(--s2); min-height: 60px; margin: 0 calc(var(--gap) * -1); padding: var(--s2) var(--gap); border-block: 1px solid var(--line); font-weight: 620; text-align: left; }
