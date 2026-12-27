@@ -487,6 +487,9 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .qr { width: min(100%, 340px, 58dvh); justify-self: center; }
 .qr-code-text { text-align: center; font-size: var(--t-display); font-weight: 860; font-stretch: 74%; letter-spacing: 0.08em; line-height: 0.9; }
 .qr-sheet .aside { text-align: center; }
+.scanner { display: grid; gap: var(--s3); }
+.scanner video { display: block; width: 100%; height: min(100vw - 2 * var(--gap), 48dvh); object-fit: cover; background: #111; }
+.scanner p { min-height: 2.6em; }
 .tag-code { padding: var(--s2) 0 var(--s3); font-size: min(34vw, 40dvh, 150px); font-weight: 880; font-stretch: 68%; line-height: 0.84; letter-spacing: 0.02em; }
 .tag-entry { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s3); }
 .tag-entry i { min-height: 60px; display: grid; place-items: center; border-bottom: 3px solid var(--soft); font-style: normal; font-size: var(--t-display); font-weight: 860; font-stretch: 72%; line-height: 1; }
@@ -616,6 +619,7 @@ dialog .toasts { top: var(--top); }
   .home-foot { grid-area: 2 / 1; margin-left: calc(var(--s6) + var(--left)); margin-bottom: var(--s6); background: none; }
   .home-links { padding: var(--s4) 0 0; justify-content: flex-start; column-gap: var(--s5); }
   .home-join, .rejoin { padding: 0 0 var(--s5); }
+  .update-line + .home-join { padding-top: var(--s5); }
   .panel, .hud, .place-search, .offline { right: auto; width: var(--side); }
   .panel { padding-left: calc(var(--gap) + var(--left)); }
   .score, .alarm, .offline { padding-left: calc(var(--gap) + var(--left)); }

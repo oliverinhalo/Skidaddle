@@ -39,6 +39,14 @@ export interface ShellPlugin {
   background(): Promise<BackgroundUse>;
   /** Asks them, or opens the settings where it was turned off. */
   allowBackground(): Promise<BackgroundUse>;
+  /** Whether links to a game open in the app. */
+  links(): Promise<{ open: boolean }>;
+  /** Opens the settings where that can be changed. */
+  allowLinks(): Promise<{ open: boolean }>;
+  /** How far up the volume is, from 0 to 1. */
+  volume(): Promise<{ level: number }>;
+  /** Loud enough to hear outdoors, and never down. Do Not Disturb can forbid it. */
+  turnUp(): Promise<{ level: number }>;
   /** Hands a file to another app, for the person to pick. `data` is in base64. */
   share(o: { name: string; type: string; data: string }): Promise<void>;
   addListener(event: 'progress', fn: (e: { percent: number }) => void): Promise<PluginListenerHandle>;
@@ -89,6 +97,8 @@ export interface LivePlugin {
   floating(o: { on: boolean }): Promise<void>;
   /** iPhone only: an Android page can ask by itself. */
   battery(): Promise<Charge>;
+  /** iPhone only: how far up the volume is, from 0 to 1. */
+  volume(): Promise<{ level: number }>;
   /** The app has become a small floating window, or stopped being one. */
   addListener(event: 'mini', fn: (e: { on: boolean }) => void): Promise<PluginListenerHandle>;
 }
@@ -96,6 +106,10 @@ export const Live = registerPlugin<LivePlugin>('Live');
 export const hasLive = native && Capacitor.isPluginAvailable('Live');
 /** Whether the iPhone app can say how full the battery is. Nowhere else on an iPhone can. */
 export const liveKnowsBattery = can('Live', 'battery');
+/** How far up the phone's volume is. A web page cannot find out, and nor can older apps. */
+export const readVolume = shellCan('volume') ? () => Shell.volume() : can('Live', 'volume') ? () => Live.volume() : null;
+/** Older apps may not use the camera. Both abilities came at the same time. */
+export const mayScan = !!navigator.mediaDevices?.getUserMedia && (!native || !!readVolume) && matchMedia('(pointer: coarse)').matches;
 /** Apps from before the live view never asked for the microphone, so nothing in the phone's settings can allow it. */
 export const tooOldToTalk = native && !hasLive;
 
@@ -130,6 +144,19 @@ export const iPhoneBrowser =
   !native && isIOS && !matchMedia('(display-mode: standalone)').matches && !(navigator as { standalone?: boolean }).standalone;
 
 export const joinLink = (code: string) => `${SERVER}/${code}`;
+
+/** Where Android's browsers go when a link into the app finds no app. */
+const NO_APP = '?noapp';
+export const triedApp = location.search === NO_APP;
+/**
+ * From a browser into the app. Phones do it by themselves for a link in a chat, but the camera, and many apps, hand
+ * the link straight to a browser. An iPhone cannot say whether it has the app, and shows an error if not.
+ */
+export const appLink = (code: string): string | null =>
+  native ? null
+    : /Android/.test(navigator.userAgent)
+      ? `intent://${location.host}/${code}#Intent;scheme=https;package=app.skiddadle;S.browser_fallback_url=${encodeURIComponent(joinLink(code) + NO_APP)};end`
+    : iPhoneBrowser ? `skiddadle://join/${code}` : null;
 
 export async function shareGame(code: string): Promise<'shared' | 'copied' | 'failed'> {
   const data = { title: 'Skiddadle', text: `Join my Skiddadle game. The code is ${code}.`, url: joinLink(code) };

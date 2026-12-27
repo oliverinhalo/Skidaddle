@@ -123,15 +123,16 @@ async function play() {
   await settle();
   const bob = await hostGame();
 
-  sh(`am start -W -n ${APP}/.MainActivity`);
+  // The same link as "Open in the app" on the website, for somebody who scanned the code.
+  sh(`am start -W 'intent://${process.env.SERVER_URL.replace('https://', '')}/${bob.code}#Intent;scheme=https;package=${APP};end'`);
   let ada;
-  await until('the app opens', async () => {
+  await until('a link opens the app', async () => {
     adb('forward', `tcp:${PAGE}`, `localabstract:webview_devtools_remote_${sh(`pidof ${APP}`).trim()}`);
     ada = new Webview(PAGE);
     return ada.sees('.home');
   });
   const state = () => ada.run(() => `${document.visibilityState}, ${document.querySelector('.alarm') ? 'with' : 'without'} an alarm, at ${location.pathname}`);
-  await ada.send('Page.navigate', { url: `${SITE}/${bob.code}` });
+  await ada.shows('.joining .code', bob.code);
   await ada.type('input', 'Ada');
   await ada.press('Join game');
   await ada.shows('.waiting-line');
@@ -169,6 +170,17 @@ async function play() {
   });
   sh(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
 
+  await part('volume', async () => {
+    const level = () => Number(sh('dumpsys audio').match(/^- STREAM_MUSIC:[^]*?streamVolume:(\d+)/m)[1]);
+    // The button on the side, all 15 steps of it. Android takes no notice of a command that sets the volume.
+    sh(`input keyevent${' VOLUME_DOWN'.repeat(16)}`);
+    await until('the phone is turned down', () => level() === 0);
+    await ada.shows('*', 'Your phone is turned down');
+    shot('quiet');
+    await ada.press('Turn it up');
+    await until('the volume goes up', () => level() >= 9);
+    await ada.hides('*', 'Your phone is turned down');
+  });
   shot('lobby');
 
   bob.send({ t: 'pin', id: bob.player('Bob').id, pin: 'hunter' });
