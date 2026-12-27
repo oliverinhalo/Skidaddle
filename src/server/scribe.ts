@@ -26,8 +26,14 @@ const PAUSE = 0.12;
 /** Frames with a voice in them that it takes to be a word. */
 const WORD = 2;
 
-/** What this model makes of wind and silence: the ends of the videos that it learned from. */
+/** What the talk is likely to be about. A sentence is short, and through wind the model has little else to go on. */
+const GAME = 'Hide and seek outdoors: hunters, runners, the zone, a ping, a decoy.';
+/** Names in the hint. It only reads the last 224 tokens, so there is no use in more. */
+const NAMES = 25;
+
+/** What this model makes of wind and silence: the ends of the videos that it learned from, or the hint that it was given. */
 const INVENTED = [
+  /hide and seek outdoors|hunters, runners, the zone|the zone, a ping/i,
   /^[^\p{L}]*((thank you( very much| so much)?|you|bye)([^\p{L}]+|$))+$/iu,
   /^[^\p{L}]*(thanks|thank you)( very much| so much)? for (watching|listening)[^\p{L}]*$/iu,
   /\b(like and|please|to) subscribe\b|\bsubscribe to\b/i,
@@ -72,12 +78,12 @@ export function wav(sound: Int16Array[]): string {
 }
 
 /** Asks the model. Whatever goes wrong, such as the day's allowance being used up, there are just no words. */
-async function listen(ai: Ai, audio: string): Promise<string> {
+async function listen(ai: Ai, audio: string, hint: string): Promise<string> {
   let late: ReturnType<typeof setTimeout> | undefined;
   try {
     const answer = await Promise.race([
       // With `vad_filter` it skips what is not speech. What it wrote before must not talk it into writing that again.
-      ai.run(MODEL, { audio, vad_filter: true, condition_on_previous_text: false }),
+      ai.run(MODEL, { audio, initial_prompt: hint, vad_filter: true, condition_on_previous_text: false }),
       new Promise<never>((_, fail) => (late = setTimeout(() => fail(new Error('Too slow')), PATIENCE))),
     ]);
     return wordsIn(answer.text);
@@ -105,7 +111,8 @@ export class Scribe {
   /** Answers can come in any order, and are passed on in the order they were asked for. */
   private last = Promise.resolve();
 
-  constructor(private ai: Ai, private meter: Meter, private write: (words: string, over: boolean) => void) {}
+  /** With the names of who is playing, it knows how to write them. */
+  constructor(private ai: Ai, private meter: Meter, private names: string[], private write: (words: string, over: boolean) => void) {}
 
   hear(frame: Uint8Array) {
     const samples = unpack(frame);
@@ -133,7 +140,7 @@ export class Scribe {
     const worth = voiced >= WORD && this.meter.listened < PER_GAME * 60;
     if (worth) this.meter.listened += sound.reduce((sum, s) => sum + s.length, 0) / VOICE.rate;
     if (!worth && !over) return;
-    const words = worth ? listen(this.ai, wav(sound)) : '';
+    const words = worth ? listen(this.ai, wav(sound), `${GAME} ${this.names.slice(0, NAMES).join(', ')}.`) : '';
     this.last = this.last.then(async () => this.write(await words, over));
   }
 }

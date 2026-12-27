@@ -250,7 +250,6 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .zone-card small { display: block; }
 .waiting-line { font-size: var(--t-lead); font-weight: 700; font-stretch: 84%; line-height: 1.2; text-wrap: balance; padding-top: var(--s1); }
 .lobby section > h2 { margin-bottom: var(--s3); }
-.lobby .talk-line + section > h2 { margin-bottom: var(--s2); }
 .setting-line { display: flex; align-items: center; gap: var(--s2); min-height: 60px; margin: 0 calc(var(--gap) * -1); padding: var(--s2) var(--gap); border-block: 1px solid var(--line); font-weight: 620; text-align: left; }
 .lobby .setting-line { flex: none; }
 .setting-line .icon { flex: none; margin-left: auto; }
@@ -551,7 +550,7 @@ a.slab { text-decoration: none; }
 .badges i { font-style: normal; font-size: var(--t-small); font-weight: 680; color: var(--course); }
 .results .start-bar { display: grid; grid-template-columns: 1fr auto; align-items: center; }
 .results .start-bar p { padding-bottom: calc(var(--bottom) + var(--s3)); }
-.results .start-bar .button { min-height: calc(64px + var(--bottom)); padding-bottom: var(--bottom); padding-inline: var(--gap); }
+.results .start-bar .button { align-self: stretch; min-height: calc(64px + var(--bottom)); padding-bottom: var(--bottom); padding-inline: var(--gap); }
 
 /* ---- toasts ---- */
 .toasts { position: fixed; z-index: 40; left: 0; right: 0; top: max(var(--hud), var(--top)); display: grid; pointer-events: none; }
@@ -564,6 +563,8 @@ a.slab { text-decoration: none; }
 .game:has(.reveal) ~ .toasts { display: none; }
 /* A sheet or the pocket screen covers all else, so it carries the news itself. */
 dialog .toasts { top: var(--top); }
+/* While a sheet slides up, anything fixed inside it goes along, and would sit on its title. */
+.sheet .toasts { animation: fade 0.2s 0.34s backwards; }
 :root:has(dialog[open]) #root > .toasts { display: none; }
 
 /* ---- people and things on the map ---- */

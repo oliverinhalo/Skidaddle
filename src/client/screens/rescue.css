@@ -30,11 +30,12 @@
 .caught-how b { font-weight: 760; }
 .watching b { font-weight: 760; }
 
-.free-screen { padding-bottom: 0; align-content: stretch; grid-template-rows: auto auto auto 1fr; background: var(--runner); color: var(--on-runner); }
+/* The words sit low, so that news at the top does not cover them. */
+.free-screen { padding-bottom: 0; align-content: safe end; background: var(--runner); color: var(--on-runner); }
 .free-screen p { font-size: var(--t-lead); font-weight: 600; font-stretch: 90%; line-height: 1.2; }
 .free-screen b { display: block; font-size: var(--t-display); font-weight: 860; font-stretch: 74%; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .free-screen .free-code { font-size: min(27vw, 16dvh, 130px); line-height: 0.95; letter-spacing: 0.02em; text-size-adjust: none; }
-.free-screen .slab { align-self: end; width: calc(100% + var(--gap) * 2); margin: 0 calc(var(--gap) * -1); background: var(--on-runner); color: var(--runner); }
+.free-screen .slab { width: calc(100% + var(--gap) * 2); margin: var(--s4) calc(var(--gap) * -1) 0; background: var(--on-runner); color: var(--runner); }
 .free-band { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: var(--s2) var(--gap); background: var(--runner); color: var(--on-runner); border-top: 1px solid var(--on-runner); font-weight: 680; }
 .free-band small { display: block; color: inherit; font-weight: 560; }
 .free-band b { font-size: var(--t-head); font-weight: 840; font-stretch: 74%; font-variant-numeric: tabular-nums; }

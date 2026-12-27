@@ -15,6 +15,7 @@ import { type LatLng, distance, lerpLatLng, offset } from '../../shared/geo';
 import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } from '../../shared/zone';
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
+import { initialOf } from '../ui/format';
 import { drew, fromKept, missed, viaKept } from './kept';
 import keptUrl from './kept.worker.js?url';
 import { type Theme, mapStyle } from './style';
@@ -569,7 +570,7 @@ export class MapEngine {
     const tag = el.children[4] as HTMLElement;
     const initial = pip.kind === 'me' || pip.kind === 'drop' || pip.kind === 'mark' || pip.kind === 'start' ? ''
       : pip.kind === 'control' ? String(pip.number)
-      : [...(pip.label ?? '')][0]?.toUpperCase() ?? '';
+      : initialOf(pip.label ?? '');
     if (dot.textContent !== initial) dot.textContent = initial;
     const text = [pip.label, pip.note].filter(Boolean).join(' · ');
     if (tag.textContent !== text) tag.textContent = text;

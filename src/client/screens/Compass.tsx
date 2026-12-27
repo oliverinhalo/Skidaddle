@@ -5,9 +5,10 @@ import type { Lead, StateMsg } from '../../shared/protocol';
 import { wayWords } from '../callouts';
 import { compass, useCompass } from '../compass';
 import { turnBetween } from '../heading';
+import { nextPingOf } from '../live';
 import type { Me } from '../location';
 import { type Sight, type Spotted, reach, sightsFrom } from '../sights';
-import { clock, metres } from '../ui/format';
+import { clock, initialOf, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import './compass.css';
 
@@ -73,6 +74,7 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
   const facing = compass.way ?? me?.heading ?? null;
   const sights = me ? sightsFrom(state, seen, me, now) : [];
   const main = sights.find((s) => s.id === pick) ?? sights[0];
+  const nextPing = nextPingOf(state.game);
   const lined = !!main && facing !== null && Math.abs(turnBetween(facing, main.way)) < 12;
 
   return (
@@ -98,7 +100,7 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
               style={{ '--to': `${s.way}deg`, '--out': out(s.metres) } as React.CSSProperties}
               aria-label={`${s.name}, ${metres(s.metres)}, ${wayWords(s.way, facing)}`} aria-pressed={s === main}
               onClick={() => setPick(s.id === pick ? null : s.id)}>
-              <b>{s.kind === 'control' ? s.number : s.kind === 'hunter' || s.kind === 'runner' || s.kind === 'waiting' ? [...s.name][0]?.toUpperCase() : ''}</b>
+              <b>{s.kind === 'control' ? s.number : s.kind === 'hunter' || s.kind === 'runner' || s.kind === 'waiting' ? initialOf(s.name) : ''}</b>
             </button>
           ))}
           {main && <Needle sight={main} />}
@@ -112,8 +114,7 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
             {main.note && <small>{main.note}</small>}
           </> : <>
             <span>{me ? 'Nobody in sight' : 'Finding you'}</span>
-            <b>{clock(state.game.nextPing - now)}</b>
-            <small>to the next ping</small>
+            {nextPing && <><b>{clock(nextPing - now)}</b><small>to the next ping</small></>}
           </>}
         </div>
       </div>
@@ -149,16 +150,18 @@ function Rose() {
   );
 }
 
+export const NO_PING = 'Time is up before the next ping, so go and look.';
+
 /** Under the map of a compass-only game, where there would otherwise be runners to choose from. */
 export function LeadReadout({ lead, me, now, up, nextPing }: {
-  lead: Lead | null; me: LatLng | null; now: number; up: number; nextPing: number;
+  lead: Lead | null; me: LatLng | null; now: number; up: number; nextPing: number | null;
 }) {
   // Only the phone knows where it stood when the direction came in.
   const stood = useRef<{ at: number; me: LatLng } | null>(null);
   useEffect(() => {
     stood.current = lead && me && now - lead.at < 10_000 ? { at: lead.at, me } : null;
   }, [lead?.at]);
-  if (!lead) return <p className="empty"><b>No direction just now.</b> Head for the middle. The next ping gives you one.</p>;
+  if (!lead) return <p className="empty"><b>No direction just now.</b> {nextPing ? 'Head for the middle. The next ping gives you one.' : NO_PING}</p>;
   const from = stood.current?.at === lead.at ? stood.current.me : null;
   return (
     <div className="readout">
@@ -168,7 +171,7 @@ export function LeadReadout({ lead, me, now, up, nextPing }: {
       </div>
       <div>
         <small>{from ? 'You have moved' : 'Next ping'}</small>
-        <b>{from && me ? metres(distance(from, me)) : clock(nextPing - now)}</b>
+        <b>{from && me ? metres(distance(from, me)) : nextPing ? clock(nextPing - now) : 'None'}</b>
       </div>
     </div>
   );

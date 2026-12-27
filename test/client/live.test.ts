@@ -200,6 +200,10 @@ describe('what the lock screen says', () => {
   });
 
   it('leaves out a ping that will never come', async () => {
+    const { nextPingOf } = await import('../../src/client/live');
+    expect(nextPingOf({ nextPing: T + 19 * MIN, endsAt: T + 20 * MIN })).toBe(T + 19 * MIN);
+    // The one that falls on the last second is not sent either.
+    expect(nextPingOf({ nextPing: T + 20 * MIN, endsAt: T + 20 * MIN })).toBeNull();
     expect(await says(game('runner', { game: { nextPing: T + 21 * MIN } }))).toMatchObject({ pingAt: 0 });
   });
 

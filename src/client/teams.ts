@@ -37,12 +37,13 @@ export function evenRounds(table: Standing[]): boolean {
 }
 
 const points = (n: number) => `${n} point${n === 1 ? '' : 's'}`;
+const listed = (names: string[]) => `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 
 /** How the teams stand, in a line. Names can be anything, so nothing here has to agree with them. */
 export function standingLine(table: Standing[]): string {
   const best = table.filter((t) => t.place === 1);
   if (!best.length || !best[0].points) return '';
   const done = evenRounds(table);
-  if (best.length > 1) return `${done ? 'A draw' : 'Level'} at ${points(best[0].points)}: ${best.map((t) => t.name).join(' and ')}`;
+  if (best.length > 1) return `${done ? 'A draw' : 'Level'} at ${points(best[0].points)}: ${listed(best.map((t) => t.name))}`;
   return `${done ? 'Winners' : 'In the lead'}: ${best[0].name}, with ${points(best[0].points)}`;
 }

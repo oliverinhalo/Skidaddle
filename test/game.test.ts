@@ -61,6 +61,16 @@ describe('lobby', () => {
     expect(game.join('\u0000  ', undefined, now).name).toBe('Player');
   });
 
+  it('tells the others who left, by name, and lets them have it back', () => {
+    send(bob, { t: 'leave' });
+    expect(events(ada)).toContainEqual({ kind: 'left', id: bob.id, name: 'Bob' });
+    expect(game.join('Bob', undefined, now).name).toBe('Bob');
+    begin();
+    send(cat, { t: 'leave' });
+    expect(game.join('Cat', undefined, now).name).toBe('Cat');
+    expect(game.join('Cat', undefined, now).name).toBe('Cat 2');
+  });
+
   it('lets only the host change things', () => {
     expect(() => send(bob, { t: 'start' })).toThrow(Refused);
     expect(() => send(bob, { t: 'settings', patch: { duration: 5 } })).toThrow(Refused);
@@ -141,6 +151,15 @@ describe('lobby', () => {
     expect(second).not.toMatch(/\p{Cs}/u);
     // Letters that draw nothing, sold online as invisible names.
     expect(game.join('\u3164\u2800\uFFA0', undefined, now).name).toBe('Player');
+    expect(game.join('\u3164\u200D\u3164', undefined, now).name).toBe('Player 2');
+    expect(game.join('B\u200Do\u200Db', undefined, now).name).toBe('B o b');
+  });
+
+  it('does not take a name apart', () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}', persian = '\u0639\u0644\u06CC\u200C\u0631\u0636\u0627';
+    expect(game.join(persian, undefined, now).name).toBe(persian);
+    expect(game.join(`${family} ${family} ${family}`, undefined, now).name).toBe(`${family} ${family}`);
+    expect(game.join(`${family} ${family}`, undefined, now).name).toBe(`${family} 2`);
   });
 });
 
@@ -424,6 +443,18 @@ describe('power-ups', () => {
     const { pings } = view(ada);
     expect(pings[bob.id][0].lng).toBeCloseTo(at(400, 270).lng, 6);
     expect(Object.keys(pings[bob.id][0]).sort()).toEqual(Object.keys(pings[cat.id][0]).sort());
+    // Only they hear that it worked.
+    const told = (p: Player) => events(p).find((e) => e.kind === 'pinged');
+    expect(told(bob)).toEqual({ kind: 'pinged', decoy: true });
+    expect([told(ada), told(cat)]).toEqual([{ kind: 'pinged' }, { kind: 'pinged' }]);
+  });
+
+  it('a ping says nothing to a runner whose phone has not said where it is', () => {
+    begin();
+    bob.fix = null;
+    wait(90);
+    expect(kinds(bob)).not.toContain('pinged');
+    expect(kinds(cat)).toContain('pinged');
   });
 
   it('decoy is as old and as exact as the real position would have been', () => {

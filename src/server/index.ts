@@ -456,7 +456,7 @@ export class GameRoom extends DurableObject<Env> {
     }
     if (!talk.notes) {
       const speech = game.speech(p, talk.to, Date.now());
-      const scribe = new Scribe(ai, game.d, (words, over) => {
+      const scribe = new Scribe(ai, game.d, game.d.players.map((q) => q.name), (words, over) => {
         // Nothing to add, or the game is gone by now.
         if (this.game === game && (words || speech.id)) this.apply(() => game.writeDown(speech, words, over));
       });

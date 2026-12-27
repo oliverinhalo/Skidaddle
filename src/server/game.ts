@@ -383,6 +383,10 @@ export class Game {
     return this.d.phase === 'hiding' || this.d.phase === 'active';
   }
 
+  private timeUp(now: number) {
+    return this.running && now >= this.d.endsAt;
+  }
+
   player(id: string) {
     return this.d.players.find((p) => p.id === id);
   }
@@ -521,10 +525,11 @@ export class Game {
   }
 
   private freeName(name: string) {
-    const taken = new Set(this.d.players.map((p) => p.name.toLowerCase()));
+    // Whoever left during a game is still listed. Most likely this is them again.
+    const taken = new Set(this.d.players.filter((p) => !p.left).map((p) => p.name.toLowerCase()));
     if (!taken.has(name.toLowerCase())) return name;
     for (let i = 2; ; i++) {
-      const next = `${[...name].slice(0, NAME_LENGTH - 3).join('')} ${i}`;
+      const next = `${cut(name, NAME_LENGTH - 3)} ${i}`;
       if (!taken.has(next.toLowerCase())) return next;
     }
   }
@@ -545,7 +550,7 @@ export class Game {
     const { d } = this;
     const p = this.player(id);
     if (!p || p.left) return;
-    this.tell({ kind: 'left', id }, (q) => q.id !== id);
+    this.tell({ kind: 'left', id, name: p.name }, (q) => q.id !== id);
     if (d.pause) d.pause.help = d.pause.help.filter((h) => h !== id);
     this.offFloor(id);
     if (d.phase === 'lobby') {
@@ -598,8 +603,10 @@ export class Game {
       if (d.phase !== 'lobby') throw new Refused('The game has already started.');
     };
 
-    const playing = () => {
+    /** Once time is up there is nothing left to do but settle who was caught before it was. */
+    const playing = (settling = false) => {
       if (d.pause) throw new Refused('The game is paused.');
+      if (!settling && this.timeUp(now)) throw new Refused('Time is up.');
     };
 
     switch (m.t) {
@@ -737,11 +744,11 @@ export class Game {
         this.note({ kind: 'resumed' }, now);
         break;
       case 'catch':
-        playing();
+        playing(true);
         this.tryCatch(p, m.tag, now);
         break;
       case 'caught':
-        playing();
+        playing(!!this.claimOn(p));
         if (d.phase !== 'active' || p.role !== 'runner') return;
         if (now < p.safeUntil) throw new Refused(`You cannot be caught for another ${secondsTo(p.safeUntil, now)}.`);
         this.takeOut(p, this.player(this.claimOn(p)?.by ?? '') ?? this.nearestHunter(p, 150), 'tag', now, 'yes');
@@ -751,7 +758,7 @@ export class Game {
         this.claim(p, m.id, now);
         break;
       case 'answer': {
-        playing();
+        playing(true);
         const c = d.claims.find((q) => q.id === id && q.by === m.by && !q.judge);
         if (!c) return;
         if (m.yes === true) this.settle(c, 'yes', now);
@@ -759,7 +766,7 @@ export class Game {
         break;
       }
       case 'judge': {
-        playing();
+        playing(true);
         const c = d.claims.find((q) => q.id === m.id && q.by === m.by && q.judge === id);
         if (!c) return;
         this.settle(c, m.yes === true ? 'judge' : null, now);
@@ -938,7 +945,8 @@ export class Game {
   }
 
   private spend(p: Player, kind: 'ghost' | 'decoy') {
-    if (!this.running || p.role !== 'runner') throw new Refused('Only runners can use that.');
+    if (!this.running) throw new Refused('The game is over.');
+    if (p.role !== 'runner') throw new Refused('Only runners can use that.');
     if (p.armed) throw new Refused('You already have one ready for the next ping.');
     if (p.powerups[kind] < 1) throw new Refused('None left.');
     p.powerups[kind]--;
@@ -1206,8 +1214,13 @@ export class Game {
     }
     if (d.phase !== 'active') return;
 
-    // Runners who had a job to do have not done it.
-    if (now >= d.endsAt) return this.end(d.objectives ? 'hunters' : 'runners', now);
+    if (this.timeUp(now)) {
+      // Nobody gets away by leaving a hunter's question open until the clock runs out.
+      this.moveClaims(now);
+      // Runners who had a job to do have not done it.
+      if (!d.claims.length) this.end(d.objectives ? 'hunters' : 'runners', now);
+      return;
+    }
 
     for (const p of d.players) {
       const lost = p.role !== 'out' && (!p.fix || now - p.fix.at > LOST_AFTER);
@@ -1298,7 +1311,7 @@ export class Game {
 
   private tryLoot(p: Player, now: number) {
     const { d } = this;
-    if (!d.drop || !p.fix || p.role === 'out' || d.phase !== 'active') return;
+    if (!d.drop || !p.fix || p.role === 'out' || d.phase !== 'active' || this.timeUp(now)) return;
     // Allow for poor GPS, but only a little: this is a race.
     if (distance(p.fix, d.drop) > DROP_RANGE + Math.min(15, p.fix.acc / 2)) return;
     const what = p.role === 'hunter' ? 'scan' : this.random() < 0.5 ? 'ghost' : 'decoy';
@@ -1502,28 +1515,34 @@ export class Game {
 
   private ping(now: number) {
     const { d } = this;
-    const slipped = new Set<string>();
+    const unseen = new Set<string>();
+    const decoys = new Set<string>();
     for (const p of d.players) {
       if (p.role === 'out') continue;
       const armed = p.role === 'runner' ? p.armed : null;
       p.armed = null;
       if (armed === 'ghost') {
-        slipped.add(p.id);
+        unseen.add(p.id);
         this.tell({ kind: 'ghosted', id: p.id }, (q) => q.role !== 'runner' || q.id === p.id);
         this.note({ kind: 'ghost', id: p.id }, now);
         continue;
       }
       const at = armed === 'decoy' ? p.decoyAt : p.fix;
-      if (!at) continue;
+      if (!at) {
+        if (p.role === 'runner') unseen.add(p.id);
+        continue;
+      }
       // A decoy is rounded and aged like the real thing, or it would give itself away.
       const age = p.fix ? Math.round((now - p.fix.at) / 1000) : 0;
       p.pings = [{ lat: round(at.lat), lng: round(at.lng), at: now, age }, ...p.pings].slice(0, PING_HISTORY);
       if (armed !== 'decoy') continue;
       p.decoyAt = null;
+      decoys.add(p.id);
       this.note({ kind: 'decoy', id: p.id }, now);
     }
     if (d.settings.compassOnly) for (const p of this.having('hunter')) p.lead = this.leadFor(p, now);
-    this.tell({ kind: 'pinged' }, (q) => !slipped.has(q.id));
+    this.tell({ kind: 'pinged' }, (q) => !unseen.has(q.id) && !decoys.has(q.id));
+    this.tell({ kind: 'pinged', decoy: true }, (q) => decoys.has(q.id));
     this.dirty = true;
   }
 
@@ -1570,6 +1589,7 @@ export class Game {
   }
 
   private tagged(q: Player, by: Player, proof: Proof, now: number) {
+    if (this.timeUp(now) && !this.claimOn(q)) throw new Refused('Time is up.');
     if (now < q.safeUntil) throw new Refused(`${q.name} was only just set free. Wait ${secondsTo(q.safeUntil, now)}.`);
     this.takeOut(q, by, 'tag', now, proof);
   }
@@ -2239,9 +2259,24 @@ const secondsTo = (at: number, now: number) => {
 
 export function cleanName(name: unknown): string {
   const s = typeof name === 'string' ? name : '';
-  // The odd ones out are letters that draw nothing, so they make names nobody can see.
-  const clean = s.replace(/[\p{C}\s\u115F\u1160\u2800\u3164\uFFA0]+/gu, ' ').trim();
-  return [...clean].slice(0, NAME_LENGTH).join('').trim() || 'Player';
+  // The odd ones out are letters that draw nothing, so they make names nobody can see. The joiners in a Persian name or
+  // in a family of emoji draw nothing either, but without them it falls apart.
+  const clean = s.replace(
+    /((?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{M}\p{Script=Arabic}])[\u200C\u200D](?=[\p{Extended_Pictographic}\p{L}]))|[\p{C}\s\u115F\u1160\u2800\u3164\uFFA0]+/gu,
+    (_, joiner?: string) => joiner ?? ' ',
+  ).trim();
+  return cut(clean, NAME_LENGTH) || 'Player';
+}
+
+/** Never through the middle of what people see as one character. */
+function cut(name: string, length: number): string {
+  let out = '';
+  for (const { segment } of new Intl.Segmenter().segment(name)) {
+    if ([...out, ...segment].length > length) break;
+    out += segment;
+  }
+  // One character made of more than that is somebody being clever.
+  return (out || [...name].slice(0, length).join('')).trim();
 }
 
 /** How far off the distance between two phones can be, in metres. */

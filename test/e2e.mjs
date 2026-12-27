@@ -135,7 +135,7 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
       };
       look();
     }), what),
-    press: (label, options) => page.getByRole('button', { name: label, ...options }).click(),
+    press: (label, { trial, ...options } = {}) => page.getByRole('button', { name: label, ...options }).click({ trial }),
   });
 }
 
@@ -411,6 +411,8 @@ async function rounds() {
   await bob.getByLabel('Your name').fill('Bob');
   await bob.press('Join game');
   await bob.locator('.waiting-line').waitFor();
+  const [hers, his] = await Promise.all([ada, bob].map((page) => page.locator('.players-head').evaluate((e) => e.offsetHeight)));
+  assert.equal(his, hers, 'a guest’s list of players sits right under its title');
 
   await ada.press('Draw the zone');
   await ada.locator('.ghost-tag').waitFor();
@@ -533,6 +535,25 @@ async function rounds() {
     ['The game began', 'The hunters set off', 'The runners won'], 'the log of the second round is not its own');
   // The second round ran for less time than the best Bob's phone knew of, and the first for more.
   assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
+
+  // Somebody who comes now gets no replay, but the map does show where they will play.
+  const late = await phone('late', { at: metres(0, 100) });
+  await late.goto(`${SITE}/${code}`);
+  await late.getByLabel('Your name').fill('Late');
+  await late.press('Join game');
+  await late.locator('.latecomer').waitFor();
+  await late.waitForTimeout(1500);
+  // Only the map. The button for messages is magenta too.
+  const seen = await late.screenshot({ path: `${SHOTS}/latecomer.png`, clip: { x: 0, y: 0, width: 390, height: await late.locator('.verdict').evaluate((e) => e.getBoundingClientRect().top) } });
+  const magenta = await late.evaluate(async (png) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const pen = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d');
+    pen.drawImage(image, 0, 0);
+    const { data } = pen.getImageData(0, 0, image.width, image.height);
+    return data.filter((red, i) => i % 4 === 0 && red === 0xc4 && data[i + 1] === 0 && data[i + 2] === 0x7a).length;
+  }, seen.toString('base64'));
+  assert.ok(magenta > 500, `a latecomer was shown a map without the zone: ${magenta}`);
+  await late.press('Leave');
 
   // They set off together, so whoever is far from there is shown the way back, until they have been.
   assert.equal(await ada.locator('.way-back').count(), 0, 'somebody who never left was shown the way back');
@@ -808,6 +829,9 @@ async function vip() {
   await Promise.all([ada, bob, cat].map((page) => page.getByText(new RegExp(`^${name}, the VIP, was caught in `)).first().waitFor()));
   await ada.getByRole('heading', { name: 'Hunters win' }).waitFor();
   await ada.getByText('VIP. Caught at').waitFor();
+  await star.press('Leave');
+  await star.getByRole('button', { name: 'Start a game' }).waitFor();
+  assert.deepEqual(await star.locator('.toast').allTextContents(), [], 'news of the game followed somebody out of it');
   await ada.waitForTimeout(600);
   await ada.screenshot({ path: `${SHOTS}/vip-results.png` });
 }
@@ -905,6 +929,8 @@ async function rescue() {
   assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '30').length), 1, 'one short buzz and no more');
 
   await bob.getByRole('heading', { name: 'You are free. Go!' }).waitFor();
+  const [title, hud] = await Promise.all(['.free-screen h2', '.score'].map((it) => bob.locator(it).evaluate((e) => e.getBoundingClientRect().toJSON())));
+  assert.ok(title.top > hud.bottom + 80, 'two lines of news would cover the title');
   await ada.getByText('Bob was set free').waitFor();
   await cat.getByText('You set Bob free').waitFor();
   const during = told.slice(from, told.findIndex((m, i) => i >= from && JSON.stringify(m).includes('"freed"')));
@@ -1125,10 +1151,14 @@ async function catching() {
   assert.equal(await bob.locator('.side-chip.side-runner').count(), 1, 'caught although they got away');
   await bob.stand(105, 0);
   await dan.getByText('Bob was caught by Ada').waitFor();
+  // The host moves the last runner, who was not caught by anybody.
   await dan.press('Menu');
-  await dan.press('End game');
-  await dan.press('End it for everyone');
+  await dan.press(/^Players/);
+  await dan.press(/^Dan \(you\)/);
+  await dan.press('Hunter', { exact: true });
+  await ada.getByText('Dan was made a hunter by the host').waitFor();
   await dan.getByText(/^Caught at .* by Ada, who stayed close$/).waitFor();
+  await dan.getByText('moved by the host').waitFor();
   await dan.screenshot({ path: `${SHOTS}/catch-results.png` });
 }
 
@@ -1318,6 +1348,12 @@ async function practice() {
   await sheet('Menu').waitFor();
   await solo.goBack();
   await sheet('Menu').waitFor({ state: 'detached' });
+  const hint = solo.getByText('Tap the map to walk there.');
+  await hint.waitFor();
+  await solo.press('Compass');
+  await hint.waitFor({ state: 'detached' });
+  await solo.press('Back to the map');
+  await hint.waitFor();
   await solo.locator('.targets li').first().waitFor({ timeout: 50_000 });
   await solo.press('Menu');
   await solo.press('End game');
@@ -1411,8 +1447,18 @@ async function talk() {
   // Before a game there are no sides, so there is only everyone.
   await ada.press('Talk to everyone');
   await ada.getByLabel('Write to everyone').fill('Meet at the bandstand after');
+  const [sheet] = await ada.still('dialog[open]');
+  assert.deepEqual([sheet.top > 0, sheet.bottom], [true, 844], 'the sheet is not at the bottom of the screen');
+  // Marking the words with a mouse, and letting go outside the sheet, leaves them where they are. A press outside closes it.
+  await ada.getByLabel('Write to everyone').hover();
+  await ada.mouse.down();
+  await ada.mouse.move(20, sheet.top / 2, { steps: 4 });
+  await ada.mouse.up();
+  assert.equal(await ada.getByLabel('Write to everyone').inputValue(), 'Meet at the bandstand after');
   await ada.press('Send');
-  await ada.press('Close');
+  await ada.getByRole('log').getByText('Meet at the bandstand after').waitFor();
+  await ada.mouse.click(20, sheet.top / 2);
+  await ada.getByRole('dialog').waitFor({ state: 'detached' });
   for (const page of [bob, cat]) await page.getByText('Ada to everyone: Meet at the bandstand after').first().waitFor();
 
   await ada.getByRole('button', { name: /^Ada plays/ }).click();

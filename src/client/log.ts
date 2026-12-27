@@ -13,7 +13,8 @@ const PROVEN: Partial<Record<Proof, string>> = {
   phones: ', phones side by side', near: ' by staying close', judge: ', after a ruling',
 };
 export const PRIZE: Record<PowerUp, string> = { ghost: 'a ghost', decoy: 'a decoy', scan: 'a scan' };
-const SIDES: Record<Role, string> = { hunter: 'was made a hunter by the host', runner: 'was made a runner by the host', out: 'was taken out by the host' };
+/** What the host did with somebody. It goes on from "Bob was" or "You were". */
+export const SIDES: Record<Role, string> = { hunter: 'made a hunter by the host', runner: 'made a runner by the host', out: 'taken out by the host' };
 
 /** How the round went for one player, such as "Caught at 3:20 by Ada". */
 export function fateOf(p: LoggedPlayer, round: { players: LoggedPlayer[]; startedAt: number; winner: string | null; practice: boolean }): string {
@@ -55,7 +56,7 @@ export function logLines(round: {
       }
       case 'freed': return { text: `${name(e.by)} set ${name(e.id)} free`, side: 'runner', big: true };
       case 'taken': return { text: `${name(e.id)} took an objective, ${e.left ? `${e.left} to go` : 'the last one'}`, side: 'runner' };
-      case 'side': return { text: `${name(e.id)} ${SIDES[e.role]}` };
+      case 'side': return { text: `${name(e.id)} was ${SIDES[e.role]}` };
       case 'left': return { text: `${name(e.id)} left` };
       case 'vip': return { text: `The VIP was ${name(e.id)}`, side: 'runner' };
       case 'quiet': return { text: `${name(e.id)} lost signal` };
