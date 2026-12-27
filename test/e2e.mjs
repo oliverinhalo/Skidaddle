@@ -497,7 +497,8 @@ async function rounds() {
   await late.press('Join game');
   await late.locator('.latecomer').waitFor();
   await late.waitForTimeout(1500);
-  const seen = await late.locator('.map').screenshot({ path: `${SHOTS}/latecomer.png` });
+  // Only the map. The button for messages is magenta too.
+  const seen = await late.screenshot({ path: `${SHOTS}/latecomer.png`, clip: { x: 0, y: 0, width: 390, height: await late.locator('.verdict').evaluate((e) => e.getBoundingClientRect().top) } });
   const magenta = await late.evaluate(async (png) => {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
     const pen = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d');
