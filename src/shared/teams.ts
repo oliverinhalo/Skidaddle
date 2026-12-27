@@ -7,7 +7,7 @@ export interface Team {
   hunts: number;
 }
 
-/** Colours, because those can be worn. The client shows each in its own: see `.team` in styles.css. */
-export const TEAM_NAMES = ['Blue', 'Green', 'Yellow', 'Violet', 'Red', 'Grey'];
+/** Colours, because those can be worn. The client shows each in its own: see teams.css. */
+export const TEAM_NAMES = ['Blue', 'Green', 'Yellow', 'Violet', 'Brown', 'Grey'];
 
 export const newTeams = (): Team[] => TEAM_NAMES.map((name) => ({ name, points: 0, hunts: 0 }));

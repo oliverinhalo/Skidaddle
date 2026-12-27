@@ -16,6 +16,7 @@ import { net } from '../net';
 import { controlPips } from '../objectives';
 import { isIOS, native } from '../platform';
 import { friendFirst, friendsWaiting, mySide, sideOf, waitingPips } from '../rescue';
+import { myTeam, withMe } from '../teams';
 import { clock, metres, useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Digits, HoldButton, IconButton, Segmented, Sheet, Toasts, toast, useClearance, useDialog, wide } from '../ui/kit';
@@ -155,12 +156,12 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const runners = targets.filter((t) => t.p.role === 'runner').sort((a, b) => away(a.at) - away(b.at));
   const threat = runner && !hiding && !pause && me && hunters[0]?.live ? away(hunters[0].at) : Infinity;
 
-  const team = players.filter((p) => !p.bot && sideOf(p) === you.role && p.id !== you.id).length;
+  const team = players.filter((p) => !p.bot && sideOf(p) === you.role && p.id !== you.id && withMe(state, p)).length;
   const canCall = you.role !== 'out' && team > 0 && !pause;
   const mark = (at: LatLng) => {
     if (!net.send({ t: 'mark', at })) return toast('No signal. Try again in a moment.');
     play('back');
-    toast(`Your spot is on the ${you.role === 'hunter' ? 'hunters' : 'runners'}’ maps for 3 minutes`);
+    toast(`Your spot is on ${game.teams ? 'your team’s' : you.role === 'hunter' ? 'the hunters’' : 'the runners’'} maps for 3 minutes`);
   };
   /** The newest spot a teammate has pointed out. */
   const [marker, spot] = Object.entries(marks).filter(([id]) => id !== you.id).sort((a, b) => b[1].at - a[1].at)[0] ?? [];
@@ -342,6 +343,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const back = me && you.outsideSince !== null ? wayBack(zone, me, now) : null;
   const home = back?.to;
   const left = players.filter((p) => p.role === 'runner').length;
+  const friendsFree = players.filter((p) => p.role === 'runner' && withMe(state, p)).length;
   const deadline = hiding ? game.hideUntil : game.endsAt;
   const talk = <TalkRow state={state} onOpen={setOpen} />;
   const show = (points: LatLng[]) => {
@@ -501,7 +503,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           <HunterPanel state={state} me={me} now={now} targets={runners} hiding={hiding} talk={talk} bearingOf={up}
             onPick={(at) => { setFollow(false); setDial(false); map.goTo(at, 16.5); }} onCatch={() => setOpen('catch')} />
         ) : (
-          <p className="watching">{waiting ? <><b>{left} runner{left === 1 ? ' is' : 's are'} still free.</b> If everyone is caught, the hunters win.</>
+          <p className="watching">{waiting && game.teams ? <><b>{friendsFree} of your team {friendsFree === 1 ? 'is' : 'are'} still free.</b> If everyone is caught, your team is out.</> : waiting ? <><b>{left} runner{left === 1 ? ' is' : 's are'} still free.</b> If everyone is caught, the hunters win.</>
             : players.find((p) => p.id === you.id)?.startRole === 'out'
             ? 'This game started without you. Ask the host to give you a side and the map comes alive.'
             : 'You are out of this one. Watch the hunt from here.'}</p>
@@ -511,7 +513,8 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       </div>
 
       {!pause && deadline - now < 11_500 && <LastSeconds at={deadline} />}
-      <RoleReveal role={mySide(state)} startedAt={game.startedAt} now={now} objectives={objectivesFor(game.settings)} />
+      <RoleReveal role={mySide(state)} startedAt={game.startedAt} now={now} objectives={objectivesFor(game.settings)}
+        team={myTeam(state)?.name} against={game.teams?.list[game.teams.hunting].name} />
       {(open === 'team' || open === 'all') && <TalkSheet state={state} start={open} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
       {pocket && you.role !== 'out' && (
         <Pocket role={you.role} left={clock(deadline - now)} hiding={hiding} outside={you.grab ? 'Get away' : you.outsideSince === null ? null : back?.off ? 'Off limits' : 'Get back in the zone'}
@@ -708,7 +711,9 @@ function LastSeconds({ at }: { at: number }) {
 
 const REVEAL = 4200;
 
-function RoleReveal({ role, startedAt, now, objectives }: { role: Role; startedAt: number; now: number; objectives: number }) {
+function RoleReveal({ role, startedAt, now, objectives, team, against }: {
+  role: Role; startedAt: number; now: number; objectives: number; team?: string; against?: string;
+}) {
   const [shown, setShown] = useState<{ role: Role; turned: boolean } | null>(null);
   const last = useRef<Role | null>(null);
   useEffect(() => {
@@ -723,10 +728,11 @@ function RoleReveal({ role, startedAt, now, objectives }: { role: Role; startedA
   const hunter = shown?.role === 'hunter';
   const lead = shown?.turned ? 'Now you are a' : 'You are a';
   const what = hunter ? 'Hunter' : 'Runner';
-  const how = objectives
+  const sides = team && (hunter ? `You are with ${team}. ` : `You are with ${team}, up against ${against}. `);
+  const how = (sides ?? '') + (objectives
     ? hunter ? `Catch them all, or keep them from their ${objectives === 1 ? 'objective' : `${objectives} objectives`} until time is up.`
       : `Reach ${objectives === 1 ? 'the objective' : `all ${objectives} objectives`} before time is up, and do not get caught.`
-    : !hunter ? 'Get away, stay in the zone, outlast the clock.' : shown?.turned ? 'Go and get the rest of them.' : 'Wait for the signal, then catch them all.';
+    : !hunter ? 'Get away, stay in the zone, outlast the clock.' : shown?.turned ? 'Go and get the rest of them.' : 'Wait for the signal, then catch them all.');
   return <>
     <p className="unseen" role="status">{shown && `${lead} ${what}. ${how}`}</p>
     {shown && (
@@ -804,8 +810,8 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
         {!game.practice && <p className="aside">To join, use the code <b className="code">{game.code}</b></p>}
         {you.host && <p className="hint">Tap a player to change their side or remove them.</p>}
         <ul className="players in-game">
-          {[...players].sort((a, b) => order[a.role] - order[b.role]).map((p) => {
-            const about = p.bot ? 'Bot' : !p.online ? 'Offline' : p.lost ? 'Signal lost' : p.catches ? `${p.catches} caught` : '';
+          {[...players].sort((a, b) => order[a.role] - order[b.role] || (a.team ?? 0) - (b.team ?? 0)).map((p) => {
+            const about = [game.teams?.list[p.team!]?.name, p.bot ? 'Bot' : !p.online ? 'Offline' : p.lost ? 'Signal lost' : p.catches ? `${p.catches} caught` : ''].filter(Boolean).join(' · ');
             const row = <>
               <i className={`mark ${p.role}`} />
               <span className="who"><b>{p.name}{p.id === you.id && ' (you)'}</b>{about && <small>{about}</small>}</span>

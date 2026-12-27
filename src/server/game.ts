@@ -1256,8 +1256,10 @@ export class Game {
     o.open = o.open.filter((q) => q !== spot);
     for (const p of there) p.took++;
     const left = o.total - o.taken;
-    this.tell({ kind: 'taken', id: there[0].id, left }, (q) => q.role === 'runner');
-    this.tell({ kind: 'taken', id: null, left }, (q) => q.role !== 'runner');
+    // Everyone knows the spot, so a name would say where they are.
+    const friend = (q: Player) => q.role === 'runner' && this.mates(there[0], q);
+    this.tell({ kind: 'taken', id: there[0].id, left }, friend);
+    this.tell({ kind: 'taken', id: null, left }, (q) => !friend(q));
     this.changed(now);
     if (left) this.openObjectives(now, [spot]);
     else this.end('runners', now);
@@ -1832,7 +1834,7 @@ export class Game {
 
   private moveBots(dt: number, now: number) {
     const hunters = this.having('hunter').filter((p) => p.fix);
-    const wanted = [...(this.d.objectives?.open ?? []), ...this.waitingSpots()];
+    const open = this.d.objectives?.open ?? [];
     for (const b of this.d.players) {
       if (!b.bot || b.role === 'out' || !b.fix) continue;
       if (b.role === 'hunter' && this.d.phase === 'hiding') continue;
@@ -1844,7 +1846,7 @@ export class Game {
           speed = 2.9;
           const away = offset(b.fix, 40, bearing(threat.fix!, b.fix) + (this.random() - 0.5) * 60);
           b.target = insideZone(zoneStateAt(this.d.plan!, now), away, now) ? away : this.randomSpot(now);
-        } else if (wanted.some((spot) => distance(spot, b.fix!) < 10)) {
+        } else if ([...open, ...this.waitingSpots(b)].some((spot) => distance(spot, b.fix!) < 10)) {
           // Stay put until it is theirs, or their friend is free.
           b.fix.at = now;
           b.target = null;
@@ -1897,15 +1899,16 @@ export class Game {
     const { drop, objectives } = this.d;
     if (drop && this.random() < 0.3) return { lat: drop.lat, lng: drop.lng };
     // Hunters keep an eye on the people they caught, unless they only have a compass.
-    const waiting = b.role === 'runner' || !this.d.settings.compassOnly ? this.waitingSpots() : [];
+    const waiting = b.role === 'runner' || !this.d.settings.compassOnly ? this.waitingSpots(b) : [];
     if (waiting.length && this.random() < (b.role === 'runner' ? 0.6 : 0.2)) return waiting[Math.floor(this.random() * waiting.length)];
     if (!objectives?.open.length || this.random() < (b.role === 'runner' ? 0.3 : 0.7)) return null;
     const { lat, lng } = objectives.open[Math.floor(this.random() * objectives.open.length)];
     return { lat, lng };
   }
 
-  private waitingSpots(): LatLng[] {
-    return this.d.players.flatMap((p) => p.wait?.spot ?? []);
+  /** A runner can only help their own team. */
+  private waitingSpots(b: Player): LatLng[] {
+    return this.d.players.flatMap((p) => (b.role === 'hunter' || this.mates(b, p) ? (p.wait?.spot ?? []) : []));
   }
 
   // ---- what each player may see ------------------------------------------------

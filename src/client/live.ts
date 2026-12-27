@@ -6,6 +6,7 @@ import { locator } from './location';
 import { net } from './net';
 import { Live, type LiveView, hasLive, isIOS, store } from './platform';
 import { amWaiting } from './rescue';
+import { withMe } from './teams';
 import { metres } from './ui/format';
 
 /**
@@ -65,7 +66,7 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
   const say = (title: string, detail: string, urgent = false): LiveView => ({ ...view, title, detail, urgent });
   const left = players.filter((p) => p.role === 'runner').length;
   const runners = `${left} runner${left === 1 ? '' : 's'} left`;
-  const stuck = you.role === 'runner' ? players.filter((p) => p.waiting) : [];
+  const stuck = you.role === 'runner' ? players.filter((p) => p.waiting && withMe(s, p)) : [];
   const goal = stuck.length ? `${stuck.length > 1 ? `${stuck.length} friends` : stuck[0].name} to set free`
     : game.objectives && `${game.objectives.taken} of ${game.objectives.total} objectives taken`;
   const and = (...facts: (string | null)[]) => facts.filter(Boolean).join('. ');

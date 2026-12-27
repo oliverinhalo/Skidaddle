@@ -667,6 +667,107 @@ async function rescue() {
   await bob.screenshot({ path: `${SHOTS}/rescue-results.png` });
 }
 
+/** Three teams of one, one and two: who hunts, who sees whom, when a team is gone, the score, and whose turn is next. */
+async function teams() {
+  const ada = await phone('teams-ada');
+  const bob = await phone('teams-bob', { at: metres(120, 0) });
+  const cat = await phone('teams-cat', { at: metres(-120, 0), colorScheme: 'dark' });
+  const dan = await phone('teams-dan', { at: metres(0, 120) });
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const code = new URL(ada.url()).pathname.slice(1);
+  for (const [page, name] of [[bob, 'Bob'], [cat, 'Cat'], [dan, 'Dan']]) {
+    await page.goto(`${SITE}/${code}`);
+    await page.getByLabel('Your name').fill(name);
+    await page.press('Join game');
+    await page.locator('.waiting-line').waitFor();
+  }
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+
+  const team = (page, name) => page.getByRole('group', { name, exact: true });
+  await ada.press('Make teams');
+  await team(bob, 'Green').getByText('Bob (you)').waitFor();
+  await team(bob, 'Blue').getByText('Cat').waitFor();
+  await ada.press('More: Teams');
+  // Whoever came last to the biggest team moves, and nobody else.
+  await team(cat, 'Yellow').getByText('Cat (you)').waitFor();
+  await team(cat, 'Green').getByText('Dan').waitFor();
+  await cat.getByRole('button', { name: /^Yellow, 1 player/ }).click();
+  await cat.getByRole('textbox').fill('Badgers');
+  await cat.press('Save', { exact: true });
+  await team(ada, 'Badgers').waitFor();
+  assert.equal(await bob.getByRole('button', { name: /Change the name/ }).count(), 1, 'someone could name a team they are not in');
+  await dan.press('Switch to another team');
+  await dan.getByRole('dialog').getByRole('button', { name: /^Badgers/ }).click();
+  await team(ada, 'Badgers').getByText('Dan').waitFor();
+  await ada.press('Move Dan to another team');
+  await ada.getByRole('dialog').getByRole('button', { name: /^Green/ }).click();
+  await team(dan, 'Green').getByText('Dan (you)').waitFor();
+  await ada.screenshot({ path: `${SHOTS}/teams-lobby.png` });
+
+  await ada.getByRole('button', { name: /^Blitz/ }).click();
+  await ada.getByRole('button', { name: /^Rescue/ }).click();
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  assert.equal(await ada.getByText('Caught runners become hunters').count(), 0, 'nobody can hunt their own team');
+  for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
+  await dan.getByText(/^One team hunts and the others run/).waitFor();
+  await ada.press('Start the game');
+  await bob.locator('.reveal').getByText(/^You are with Green, up against Blue\./).waitFor();
+  await Promise.all([ada, bob, cat, dan].map((p) => p.locator('.reveal').waitFor({ state: 'detached' })));
+
+  // Green has two runners, who see each other. The Badger is on their own.
+  await bob.locator('.pip-runner').getByText('Dan').waitFor();
+  await dan.locator('.pip-runner').getByText('Bob').waitFor();
+  await cat.locator('.pip-hunter b').waitFor();
+  assert.equal(await bob.locator('.pip-runner').count(), 1, 'a runner was shown another team');
+  assert.equal(await cat.locator('.pip-runner').count(), 0, 'a runner was shown another team');
+  await bob.getByRole('button', { name: 'Hold to talk to your team' }).waitFor();
+  await bob.press('Messages');
+  await bob.getByRole('button', { name: 'Green', exact: true }).waitFor();
+  await bob.screenshot({ path: `${SHOTS}/teams-messages.png` });
+  await bob.press('Hunter near me');
+  await dan.getByText('Bob: Hunter near me').waitFor();
+  assert.equal(await cat.getByText('Bob: Hunter near me').count(), 0, 'another team heard it');
+
+  const grab = async (page) => {
+    await page.press('Caught?');
+    const tag = await page.locator('.tag-code').textContent();
+    await ada.press('Catch a runner');
+    await ada.press('Their code');
+    for (const digit of tag) await ada.locator('.keypad').getByRole('button', { name: digit, exact: true }).click();
+  };
+  // Nobody is left to set Cat free, but Dan can still help Bob.
+  await grab(cat);
+  await bob.getByText('Badgers: all caught. 1 team left.').waitFor();
+  await cat.locator('.side-chip').getByText('Watching').waitFor();
+  await grab(bob);
+  await bob.getByRole('heading', { name: 'Stay where you are' }).waitFor();
+  await dan.getByRole('button', { name: /^B Set Bob free/ }).waitFor();
+  await grab(dan);
+
+  await cat.getByRole('heading', { name: 'Hunters win' }).waitFor();
+  await cat.getByText('In the lead: Blue, with 3 points').waitFor();
+  assert.deepEqual(await cat.locator('.team-table li').evaluateAll((all) => all.map((li) => [li.querySelector('b').textContent, li.querySelector('span').textContent])),
+    [['Blue', '3'], ['Green', '2'], ['Badgers', '0']]);
+  await cat.getByText(/^Next to hunt: Green\./).waitFor();
+  await cat.locator('.team-table').scrollIntoViewIfNeeded();
+  await cat.screenshot({ path: `${SHOTS}/teams-results.png` });
+
+  await ada.press('Play again');
+  await team(bob, 'Green').getByText('Hunts').waitFor();
+  await ada.press('Badgers runs. Let them hunt.');
+  await team(bob, 'Badgers').getByText('Hunts').waitFor();
+  await team(bob, 'Blue').getByText('1 player · 3 points').waitFor();
+  await ada.press('Start the game');
+  await cat.locator('.side-chip').getByText('Hunter').waitFor();
+  await bob.locator('.side-chip').getByText('Runner').waitFor();
+}
+
 /** A catch without a code: the runner says no, the host decides, and then a runner says yes. After that, a round where staying close is enough. */
 async function catching() {
   const dan = await phone('catching-dan', { at: metres(-200, 0) });
@@ -1409,7 +1510,7 @@ try {
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   // The longest first, so that every part of "2/4" gets one of those.
-  const runs = { rounds, compass, catching, signal, friends, rescue, practice, talk, tags, bluetooth, layouts, updates, recovery };
+  const runs = { rounds, compass, catching, signal, friends, rescue, teams, practice, talk, tags, bluetooth, layouts, updates, recovery };
   const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];
   const only = part ? Object.keys(runs).filter((_, i) => i % parts === part - 1) : process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {

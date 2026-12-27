@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
-import { PRESETS, RANGES, type Settings, huntersFor, objectivesFor, rescueOn } from '../../shared/settings';
+import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, objectivesFor, rescueOn } from '../../shared/settings';
 import { type Zone, finalRadius, lastCircle } from '../../shared/zone';
 import { useBack } from '../back';
 import { locator, useMe } from '../location';
@@ -20,6 +20,7 @@ import { COMPASS_ONLY, Modes, mustReach } from './objectives';
 import { SaveMap } from './SaveMap';
 import { TagLine } from './Tags';
 import { TalkLine } from './Talk';
+import { PickTeam, TeamGroups } from './Teams';
 import { WitnessLine } from './Witness';
 import { ZoneEditor } from './ZoneEditor';
 
@@ -108,9 +109,13 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   }
 
   const waiting = players.filter((p) => !p.bot && p.gps !== 'ok');
+  const { teams } = game;
+  const hunting = teams && players.filter((p) => p.team === teams.hunting).length;
   const blocker =
     !game.zone ? 'Finding a place to play.'
       : players.length < 2 ? 'You need at least 2 players.'
+      : teams ? (!hunting ? `Nobody is in ${teams.list[teams.hunting].name}. Pick another team to hunt.`
+        : hunting === players.length ? `Everyone is in ${teams.list[teams.hunting].name}. Someone has to run.` : null)
       : !players.some((p) => p.pin !== 'runner') ? 'Someone has to hunt.'
       : !players.some((p) => p.pin !== 'hunter') ? 'Someone has to run.'
       : null;
@@ -179,7 +184,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
         <TalkLine state={state} />
         <Players state={state} />
         <TagLine state={state} />
-        {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={players.length} /> : <RulesSummary s={game.settings} zone={game.zone} playerCount={players.length} />}
+        {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={players.length} hunting={hunting} />
+          : <RulesSummary s={game.settings} zone={game.zone} hunters={hunting ?? huntersFor(game.settings, players.length)} />}
 
         {you.host && (
           <footer className="start-bar">
@@ -261,12 +267,11 @@ function Players({ state }: { state: StateMsg }) {
   const [removing, setRemoving] = useState<PublicPlayer | null>(null);
   const [naming, setNaming] = useState(false);
   const [tidying, setTidying] = useState(false);
-  return (
-    <section>
-      <h2>Players <span className="count">{players.length}</span></h2>
-      {you.host && game.rounds > 0 && <p className="hint">Random picks whoever has hunted least.</p>}
-      <ul className="players">
-        {players.map((p) => {
+  const [moving, setMoving] = useState<PublicPlayer | null>(null);
+  const [s, set] = useSettings(game.settings);
+  const { teams } = game;
+  const move = (p: PublicPlayer) => (teams?.list.length === 2 ? net.send({ t: 'team', id: p.id, team: 1 - p.team! }) : setMoving(p));
+  const row = (p: PublicPlayer) => {
           // Only what is out of the ordinary, so that a problem stands out.
           const notes = [
             p.id === game.hostId && !game.practice && 'Host',
@@ -276,7 +281,7 @@ function Players({ state }: { state: StateMsg }) {
           const about = notes.length > 0 && <small>{notes.join(' · ')}</small>;
           return (
           <li key={p.id} className={p.online ? '' : 'away'}>
-            <i className={`mark ${p.pin}`} />
+            <i className={`mark ${!teams ? p.pin : p.team === teams.hunting ? 'hunter' : 'runner'}`} />
             <span className="who">
               {p.id === you.id
                 ? <button type="button" className="edit" aria-label={`${p.name}, you. Change your name.`} onClick={() => setNaming(true)}><b>{p.name} (you)</b>{about}</button>
@@ -284,6 +289,10 @@ function Players({ state }: { state: StateMsg }) {
             </span>
             {tidying && !p.bot && p.id !== you.id ? (
               <IconButton icon="close" label={`Remove ${p.name}`} className="small" onClick={() => setRemoving(p)} />
+            ) : teams ? (you.host || p.id === you.id) && (
+              <button type="button" className="pin" aria-label={p.id === you.id ? 'Switch to another team' : `Move ${p.name} to another team`} onClick={() => move(p)}>
+                {p.id === you.id ? 'Switch' : 'Move'}
+              </button>
             ) : you.host ? (
               <button type="button" className={`pin pin-${p.pin}`} aria-label={`${p.name} plays as ${PIN_NAMES[p.pin]}. Change.`}
                 onClick={() => net.send({ t: 'pin', id: p.id, pin: NEXT_PIN[p.pin] })}>
@@ -292,11 +301,25 @@ function Players({ state }: { state: StateMsg }) {
             ) : p.pin !== 'auto' && <span className={`pin pin-${p.pin}`}>{PIN_NAMES[p.pin]}</span>}
           </li>
           );
-        })}
-      </ul>
-      {you.host && players.some((p) => !p.bot && p.id !== you.id) && (
-        <button type="button" className="text-button more" aria-pressed={tidying} onClick={() => setTidying(!tidying)}>{tidying ? 'Done' : 'Remove someone'}</button>
-      )}
+  };
+  return (
+    <section>
+      <div className="players-head">
+        <h2>Players <span className="count">{players.length}</span></h2>
+        {you.host && <button type="button" className="text-button" onClick={() => set({ teams: s.teams ? 0 : 2 })}>{s.teams ? 'No teams' : 'Make teams'}</button>}
+      </div>
+      {you.host && game.rounds > 0 && !teams && <p className="hint">Random picks whoever has hunted least.</p>}
+      {teams ? <>
+        {you.host && <Stepper label="Teams" value={s.teams} shown={String(s.teams)} steps={upTo(2, RANGES.teams[1])} onChange={(teams) => set({ teams })} />}
+        <TeamGroups state={state} row={row} />
+      </> : <ul className="players">{players.map(row)}</ul>}
+      <div className="player-tools">
+        {you.host && teams && players.length > 2 && <button type="button" className="text-button more" onClick={() => net.send({ t: 'shuffle' })}>Shuffle the teams</button>}
+        {you.host && players.some((p) => !p.bot && p.id !== you.id) && (
+          <button type="button" className="text-button more" aria-pressed={tidying} onClick={() => setTidying(!tidying)}>{tidying ? 'Done' : 'Remove someone'}</button>
+        )}
+      </div>
+      {moving && <PickTeam state={state} player={moving} onClose={() => setMoving(null)} />}
       {you.host && game.practice && (
         <Stepper label="Bots" value={bots} shown={String(bots)} steps={upTo(1, 8)} onChange={(n) => net.send({ t: 'bots', n })} />
       )}
@@ -317,11 +340,11 @@ function Players({ state }: { state: StateMsg }) {
   );
 }
 
-function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone | null; playerCount: number }) {
+function Rules({ settings, zone, playerCount, hunting }: { settings: Settings; zone: Zone | null; playerCount: number; hunting: number | null }) {
   const [s, set] = useSettings(settings);
   const [more, setMore] = useState(false);
   const goals = objectivesFor(s);
-  const hunt = huntersFor(s, playerCount);
+  const hunt = hunting ?? huntersFor(s, playerCount);
   const hunters = `${hunt} hunter${hunt === 1 ? '' : 's'}`;
   const active = PRESETS.find((p) => Object.entries(p.settings).every(([k, v]) => s[k as keyof Settings] === v));
   return (
@@ -345,7 +368,7 @@ function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone
       {more && (
         <div className="rows">
           <Stepper label="Game length" value={s.duration} shown={minutes(s.duration)} steps={DURATIONS} onChange={(duration) => set({ duration })} />
-          <Stepper label="Hunters" value={s.hunters} shown={s.hunters ? String(s.hunters) : `Auto, ${huntersFor(s, playerCount)}`} steps={upTo(0, Math.max(1, Math.min(RANGES.hunters[1], playerCount - 1), s.hunters))} onChange={(hunters) => set({ hunters })} />
+          {!s.teams && <Stepper label="Hunters" value={s.hunters} shown={s.hunters ? String(s.hunters) : `Auto, ${huntersFor(s, playerCount)}`} steps={upTo(0, Math.max(1, Math.min(RANGES.hunters[1], playerCount - 1), s.hunters))} onChange={(hunters) => set({ hunters })} />}
           <Stepper label="Ping runners every" value={s.pingEvery} shown={seconds(s.pingEvery)} steps={PINGS} onChange={(pingEvery) => set({ pingEvery })} />
           <Stepper label="Head start for runners" value={s.headStart} shown={s.headStart ? seconds(s.headStart) : 'None'} steps={HEAD_STARTS} onChange={(headStart) => set({ headStart })} />
           <h3>Zone</h3>
@@ -361,9 +384,9 @@ function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone
           </div>
           <h3>Who sees what</h3>
           <Toggle label="Runners see hunters live" hint="When off, they get pings of the hunters instead" value={s.huntersLive} onChange={(huntersLive) => set({ huntersLive })} />
-          <Toggle label="Runners see each other" value={s.runnersTogether} onChange={(runnersTogether) => set({ runnersTogether })} />
+          <Toggle label={s.teams ? 'Runners see their own team' : 'Runners see each other'} value={s.runnersTogether} onChange={(runnersTogether) => set({ runnersTogether })} />
           <h3>Twists</h3>
-          <Toggle label="Caught runners become hunters" hint={rescueOn(s) ? 'Turns Rescue off' : 'When off, they sit out'} value={s.infection} onChange={(infection) => set(infection ? { infection, rescue: false } : { infection })} />
+          {!s.teams && <Toggle label="Caught runners become hunters" hint={rescueOn(s) ? 'Turns Rescue off' : 'When off, they sit out'} value={s.infection} onChange={(infection) => set(infection ? { infection, rescue: false } : { infection })} />}
           <Toggle label="Catch by staying close" hint="Right next to a runner for 5 seconds catches them. For open places, where GPS is good" value={s.autoCatch} onChange={(autoCatch) => set({ autoCatch })} />
           <Stepper label="Power-ups each" value={s.powerups} shown={s.powerups ? String(s.powerups) : 'Off'} steps={upTo(0, 5)} onChange={(powerups) => set({ powerups })} />
           <Toggle label="Supply drops" hint="Power-ups land in the zone. First one there gets it" value={s.drops} onChange={(drops) => set({ drops })} />
@@ -374,24 +397,25 @@ function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone
   );
 }
 
-function RulesSummary({ s, zone, playerCount }: { s: Settings; zone: Zone | null; playerCount: number }) {
+function RulesSummary({ s, zone, hunters }: { s: Settings; zone: Zone | null; hunters: number }) {
   return (
     <section>
       <h2>Rules</h2>
       <dl className="summary">
         <div><dt>Length</dt><dd>{minutes(s.duration)}</dd></div>
-        <div><dt>Hunters</dt><dd>{huntersFor(s, playerCount)}</dd></div>
+        <div><dt>Hunters</dt><dd>{hunters}</dd></div>
         <div><dt>Ping every</dt><dd>{seconds(s.pingEvery)}</dd></div>
         <div><dt>Head start</dt><dd>{s.headStart ? seconds(s.headStart) : 'None'}</dd></div>
       </dl>
       <ul className="facts">
+        {s.teams > 0 && <li>One team hunts and the others run. The next round is another team’s turn, and points count for the whole team.</li>}
         <li>{zone && `The zone is ${across(zone)} wide. `}{s.shrinks ? `It shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.${zone?.end ? ' It ends at the spot on the map.' : ''}` : 'It stays the same size.'}</li>
         {zone?.off && <li>{zone.off.length === 1 ? 'One area is off limits, hatched on the map. Being in it' : `${zone.off.length} areas are off limits, hatched on the map. Being in one`} counts as being outside.</li>}
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
         <li>{s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.'}</li>
         {s.objectives > 0 && <li>{mustReach(objectivesFor(s))}</li>}
         {s.compassOnly && <li>Compass only. {COMPASS_ONLY}</li>}
-        <li>{s.infection ? 'Caught runners become hunters.' : rescueOn(s) ? RESCUE : 'Caught runners sit out.'}</li>
+        <li>{infectionOn(s) ? 'Caught runners become hunters.' : rescueOn(s) ? RESCUE : 'Caught runners sit out.'}</li>
         {s.autoCatch && <li>A hunter who stays right next to a runner for 5 seconds catches them.</li>}
         {s.drops && <li>Supply drops land in the zone. The first player there gets a power-up.</li>}
       </ul>

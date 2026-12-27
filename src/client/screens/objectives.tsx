@@ -71,7 +71,7 @@ export function Modes({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
         joined.current = s.infection;
         set({ rescue: true, infection: false });
       }}>
-        <b>Rescue</b><small>Friends can free caught runners</small>
+        <b>Rescue</b><small>{s.teams ? 'Teams can free their own' : 'Friends can free caught runners'}</small>
       </button>
     </div>
     {goals > 0 && (

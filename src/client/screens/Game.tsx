@@ -10,6 +10,7 @@ import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
 import { SERVER, keepAwake, native } from '../platform';
 import { amWaiting, mySide } from '../rescue';
+import { standingLine, standings, withMe } from '../teams';
 import { toast } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { speak } from '../voice';
@@ -179,7 +180,7 @@ function announce(e: GameEvent, s: StateMsg) {
       const go = e.left ? `${e.left} to go.` : 'That was the last one.';
       if (s.you.role === 'runner') {
         play('power');
-        return say(`${mine(e.id) ? 'You' : e.id ? name(e.id) : 'Your side'} took an objective. ${go}`, 'runner');
+        return say(`${mine(e.id) ? 'You' : e.id ? name(e.id) : s.game.teams ? 'Another team' : 'Your side'} took an objective. ${go}`, 'runner');
       }
       play('drop');
       return say(`The runners took an objective. ${go}`, 'warn');
@@ -255,14 +256,23 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'caught': {
       play(mine(e.by) ? 'gotcha' : 'caught');
       const who = mine(e.id) ? 'You were' : `${name(e.id)} was`;
+      const caught = s.players.find((p) => p.id === e.id);
       if (e.how === 'left') return;
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
-      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}`, 'hunter');
+      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}`, 'hunter');
+    }
+    case 'wiped': {
+      const team = s.game.teams?.list[e.team];
+      const left = new Set(s.players.filter((p) => p.role === 'runner' && p.team !== e.team).map((p) => p.team)).size;
+      if (!team) return;
+      return say(`${team.name}: all caught. ${left} team${left === 1 ? '' : 's'} left.`, 'warn');
     }
     case 'ended': {
       const me = s.players.find((p) => p.id === s.you.id);
       const side = me?.startRole === 'hunter' ? 'hunters' : 'runners';
       play(side === e.winner ? 'win' : 'lose');
+      const line = s.game.teams ? ` ${standingLine(standings(s))}.` : '';
+      if (line.length > 2) return notify(`${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}`);
       if (s.game.settings.objectives) return notify(e.winner === 'runners' ? 'Runners win!' : 'Hunters win!');
       return notify(e.winner === 'runners' ? 'Time is up. Runners win!' : 'Everyone is caught. Hunters win!');
     }

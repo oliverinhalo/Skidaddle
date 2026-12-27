@@ -33,6 +33,12 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 
 The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
 
+**Teams.** Tap **Make teams** in the lobby for two to six of them, dealt out evenly. People can switch, the host can move or shuffle them, and each team can pick its own name.
+
+- One whole team hunts and the others run. The next round is another team's turn, or the host picks one.
+- Runners see, hear and set free only their own team. Nobody changes sides when they are caught.
+- Points count for the whole team, with 2 for the last team standing if nobody gets away. Once every team has hunted equally often, there is a winner.
+
 Four options change the game:
 
 - **Objectives.** Spots appear in the zone. A runner takes one by standing on it for 15 seconds. The runners win as soon as they have them all, and lose if the clock runs out first.

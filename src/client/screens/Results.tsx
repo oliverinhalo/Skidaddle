@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { POINTS, type Proof, type PublicPlayer, type StateMsg } from '../../shared/protocol';
-import { rescueOn } from '../../shared/settings';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { LAST_TEAM, POINTS, type Proof, type PublicPlayer, type StateMsg } from '../../shared/protocol';
+import { infectionOn, rescueOn } from '../../shared/settings';
 import { zoneStateAt } from '../../shared/zone';
 import { useBack } from '../back';
 import type { MapEngine, Pip, Trail } from '../map/engine';
@@ -9,12 +9,14 @@ import { net, useNet } from '../net';
 import { objectiveVerdict } from '../objectives';
 import { native } from '../platform';
 import { useBest } from '../record';
+import { standingLine, standings } from '../teams';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet, toast, useClearance } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { drawPoster } from './poster';
 import { TalkLine } from './Talk';
+import { TeamTable, teamColour } from './Teams';
 import { WayBackLine, useWayBack } from './WayBack';
 
 /** However long the game was, its replay takes about this long. */
@@ -38,7 +40,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const [playing, setPlaying] = useState(!still.matches);
   const head = useRef(game.startedAt);
   const span = Math.max(1000, game.endedAt - game.startedAt);
-  const infection = game.settings.infection;
+  const infection = infectionOn(game.settings);
   const best = useBest(state, replay);
 
   const { way, back } = useWayBack(replay, game.startedAt, game.practice);
@@ -189,11 +191,14 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     );
   };
 
+  const points = `${POINTS.away} points for getting away${game.settings.objectives > 0 ? ' with every objective taken' : ''}, ${POINTS.catch} for each catch${game.settings.objectives > 0 ? `, ${POINTS.objective} for each objective` : ''}${rescueOn(game.settings) ? `, ${POINTS.rescue} for each friend set free` : ''}`;
+
   return (
     <div ref={panel} className="panel results">
       <header className={`verdict side-${game.winner === 'hunters' ? 'hunter' : 'runner'}`}>
         <h1>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
         <p>{objectiveVerdict(game, players) ?? (game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`)}</p>
+        {game.teams && <p>{standingLine(standings(state))}</p>}
         {best && <p className="best">{best}</p>}
       </header>
       {way && (
@@ -232,9 +237,10 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         <button type="button" className="button poster-button" disabled={!replay} onClick={makePoster}><Icon name="share" /> Share the result</button>
       </> : <p className="aside latecomer">You joined after this game, so its map stays private. You are in for the next one.</p>}
       <TalkLine state={state} />
+      {game.teams && <TeamTable state={state}>{points}, and {LAST_TEAM} for the last team standing when nobody gets away.</TeamTable>}
       {game.rounds > 1 && !game.practice && (
         <section>
-          <h2>After {game.rounds} rounds</h2>
+          <h2>{game.teams ? 'Each player' : `After ${game.rounds} rounds`}</h2>
           <ol className="table">
             {[...players].filter((p) => p.online || p.points).sort((a, b) => b.points - a.points).map((p, _, all) => (
               <li key={p.id} className={p.id === you.id ? 'mine' : ''}>
@@ -243,14 +249,22 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
               </li>
             ))}
           </ol>
-          <p className="aside">{POINTS.away} points for getting away{game.settings.objectives > 0 && ' with every objective taken'}, {POINTS.catch} for each catch{game.settings.objectives > 0 && `, ${POINTS.objective} for each objective`}{rescueOn(game.settings) && `, ${POINTS.rescue} for each friend set free`}.</p>
+          {!game.teams && <p className="aside">{points}.</p>}
         </section>
       )}
       <section>
-        <h2>Runners</h2>
-        <ul className="players scores">{runners.map(row)}</ul>
-        <h2>Hunters</h2>
-        <ul className="players scores">{hunters.map(row)}</ul>
+        {game.teams ? standings(state).map((t) => {
+          const members = [...hunters, ...runners].filter((p) => p.team === t.id);
+          return members.length > 0 && <Fragment key={t.id}>
+            <h2 className="team-name" style={teamColour(t.id)}><i className="bib" />{t.name}</h2>
+            <ul className="players scores">{members.map(row)}</ul>
+          </Fragment>;
+        }) : <>
+          <h2>Runners</h2>
+          <ul className="players scores">{runners.map(row)}</ul>
+          <h2>Hunters</h2>
+          <ul className="players scores">{hunters.map(row)}</ul>
+        </>}
       </section>
       <p className="hint">Locations from this game are deleted within 6 hours.</p>
       <footer className="start-bar">

@@ -200,6 +200,29 @@ describe('playing in teams', () => {
     expect(heard(cal, 'caught').at(-1)).toMatchObject({ id: eli.id, waiting: false });
   });
 
+  it('does not name whoever took an objective to another team', () => {
+    begin({ objectives: 3 });
+    const [spot] = game.d.objectives!.open;
+    for (let i = 0; i < 17; i++) {
+      go(bea, spot);
+      wait(1);
+    }
+    expect(game.d.objectives!.taken).toBe(1);
+    expect(heard(eli, 'taken')).toEqual([{ kind: 'taken', id: bea.id, left: 2 }]);
+    for (const p of [ann, cal, fay]) expect(heard(p, 'taken')).toEqual([{ kind: 'taken', id: null, left: 2 }]);
+  });
+
+  it('does not have a bot wait beside someone it cannot set free', () => {
+    begin({ rescue: true, infection: false });
+    tag(ann, bea);
+    cal.bot = true;
+    cal.fix = { ...bea.wait!.spot!, acc: 5, at: now };
+    for (const p of [ann, dot]) p.fix = null;
+    const from = cal.distance;
+    wait(30);
+    expect(cal.distance).toBeGreaterThan(from + 10);
+  });
+
   it('asks somebody from a third team to decide, if there is one', () => {
     begin();
     tag(ann, cal);
