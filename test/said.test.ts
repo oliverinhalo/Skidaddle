@@ -271,11 +271,33 @@ describe('a long press', () => {
   });
 });
 
-it('tells the model who is playing, so that it can write their names', async () => {
-  await begin(3);
-  await speak(phones[1], 2);
-  await sleep(1);
-  expect(asked.map((a) => a.initial_prompt)).toEqual([expect.stringMatching(/hunters.* P0, P1, P2\.$/)]);
+describe('what the model is told', () => {
+  const says = async (p: Socket, language: string) => {
+    answer = () => ({ text: 'Words.', transcription_info: { language } });
+    await speak(p, 1.6, 'all');
+    await sleep(1);
+    return asked.at(-1)!.initial_prompt;
+  };
+  const NAMES = 'P0, P1, P2.';
+
+  it('is who is playing, so that it can write their names, and what the game is about once somebody speaks English', async () => {
+    await begin(3);
+    const [ada, bob] = phones;
+    await ada.say({ t: 'grant', id: bob.id, ok: true });
+    expect(await says(ada, 'en')).toBe(NAMES);
+    expect(await says(ada, 'en')).toMatch(/^Hide and seek.* hunters.* P0, P1, P2\.$/);
+    // Bob has said nothing yet, but his friends speak English. He does not.
+    expect(await says(bob, 'de')).toMatch(/hunters/);
+    expect(await says(bob, 'de')).toBe(NAMES);
+    expect(await says(ada, 'en')).toMatch(/hunters/);
+  });
+
+  it('is only the names among people who speak something else', async () => {
+    await begin(3);
+    const [ada, bob] = phones;
+    await ada.say({ t: 'grant', id: bob.id, ok: true });
+    for (const p of [ada, bob, ada]) expect(await says(p, 'fr')).toBe(NAMES);
+  });
 });
 
 describe('what is not worth reading', () => {
