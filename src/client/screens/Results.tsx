@@ -47,7 +47,12 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   /** Closer each time half of the way is done. */
   const leg = home && Math.floor(Math.log2(home.far));
   useClearance(map, panel, 16, () => (home ? map.fit([home.me, home.start], { edge: 48 }) : map.fitZone({ pitch: 30 })));
-  useEffect(() => void net.send({ t: 'replay' }), []);
+  useEffect(() => {
+    net.send({ t: 'replay' });
+    // What the map last showed of the game is over, and the replay may be long in coming, or never.
+    map.setPips([]);
+    map.setTrails([]);
+  }, []);
 
   useEffect(() => {
     if (!replay) return;
@@ -234,7 +239,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           setPlaying(false);
           setSharing(true);
         }}><Icon name="share" /> Share the result</button>
-      </> : <p className="aside latecomer">You joined after this game, so its map stays private. You are in for the next one.</p>}
+      </> : <p className="aside latecomer">You joined after this game began, so its map stays private. You are in for the next one.</p>}
       {lines.length > 0 && <section>
         <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
           What happened <Icon name="chevron" turn={listed ? 180 : 0} />
