@@ -346,6 +346,8 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const left = players.filter((p) => p.role === 'runner').length;
   const friendsFree = players.filter((p) => p.role === 'runner' && withMe(state, p)).length;
   const deadline = hiding ? game.hideUntil : game.endsAt;
+  // The server ends the game on the second, unless somebody still has to answer for a catch.
+  const settling = !hiding && now - deadline > 2500 && net.get().link === 'open';
   const talk = <TalkRow state={state} onOpen={setOpen} />;
   const show = (points: LatLng[]) => {
     setFollow(false);
@@ -420,7 +422,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             </div>
             <div className="side">
               <h1 className={`side-chip side-${you.role}`}>{you.role === 'hunter' ? 'Hunter' : runner ? (game.vip === you.id ? 'VIP' : 'Runner') : waiting ? 'Caught' : 'Watching'}</h1>
-              <small>{pause ? 'Paused' : hiding ? 'Head start' : `${left} runner${left === 1 ? '' : 's'} left`}</small>
+              <small>{pause ? 'Paused' : hiding ? 'Head start' : settling ? 'Settling a catch' : `${left} runner${left === 1 ? '' : 's'} left`}</small>
             </div>
             {/* Only whichever comes first. The map shows the zone closing. */}
             <div className={`next ${next - now < 10_000 ? 'soon' : ''}`}>

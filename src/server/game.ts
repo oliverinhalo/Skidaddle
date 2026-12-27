@@ -368,6 +368,10 @@ export class Game {
     return this.d.phase === 'hiding' || this.d.phase === 'active';
   }
 
+  private timeUp(now: number) {
+    return this.running && now >= this.d.endsAt;
+  }
+
   player(id: string) {
     return this.d.players.find((p) => p.id === id);
   }
@@ -583,8 +587,10 @@ export class Game {
       if (d.phase !== 'lobby') throw new Refused('The game has already started.');
     };
 
-    const playing = () => {
+    /** Once time is up there is nothing left to do but settle who was caught before it was. */
+    const playing = (settling = false) => {
       if (d.pause) throw new Refused('The game is paused.');
+      if (!settling && this.timeUp(now)) throw new Refused('Time is up.');
     };
 
     switch (m.t) {
@@ -722,11 +728,11 @@ export class Game {
         this.note({ kind: 'resumed' }, now);
         break;
       case 'catch':
-        playing();
+        playing(true);
         this.tryCatch(p, m.tag, now);
         break;
       case 'caught':
-        playing();
+        playing(!!this.claimOn(p));
         if (d.phase !== 'active' || p.role !== 'runner') return;
         if (now < p.safeUntil) throw new Refused(`You cannot be caught for another ${secondsTo(p.safeUntil, now)}.`);
         this.takeOut(p, this.player(this.claimOn(p)?.by ?? '') ?? this.nearestHunter(p, 150), 'tag', now, 'yes');
@@ -736,7 +742,7 @@ export class Game {
         this.claim(p, m.id, now);
         break;
       case 'answer': {
-        playing();
+        playing(true);
         const c = d.claims.find((q) => q.id === id && q.by === m.by && !q.judge);
         if (!c) return;
         if (m.yes === true) this.settle(c, 'yes', now);
@@ -744,7 +750,7 @@ export class Game {
         break;
       }
       case 'judge': {
-        playing();
+        playing(true);
         const c = d.claims.find((q) => q.id === m.id && q.by === m.by && q.judge === id);
         if (!c) return;
         this.settle(c, m.yes === true ? 'judge' : null, now);
@@ -893,7 +899,8 @@ export class Game {
   }
 
   private spend(p: Player, kind: 'ghost' | 'decoy') {
-    if (!this.running || p.role !== 'runner') throw new Refused('Only runners can use that.');
+    if (!this.running) throw new Refused('The game is over.');
+    if (p.role !== 'runner') throw new Refused('Only runners can use that.');
     if (p.armed) throw new Refused('You already have one ready for the next ping.');
     if (p.powerups[kind] < 1) throw new Refused('None left.');
     p.powerups[kind]--;
@@ -1161,8 +1168,13 @@ export class Game {
     }
     if (d.phase !== 'active') return;
 
-    // Runners who had a job to do have not done it.
-    if (now >= d.endsAt) return this.end(d.objectives ? 'hunters' : 'runners', now);
+    if (this.timeUp(now)) {
+      // Nobody gets away by leaving a hunter's question open until the clock runs out.
+      this.moveClaims(now);
+      // Runners who had a job to do have not done it.
+      if (!d.claims.length) this.end(d.objectives ? 'hunters' : 'runners', now);
+      return;
+    }
 
     for (const p of d.players) {
       const lost = p.role !== 'out' && (!p.fix || now - p.fix.at > LOST_AFTER);
@@ -1253,7 +1265,7 @@ export class Game {
 
   private tryLoot(p: Player, now: number) {
     const { d } = this;
-    if (!d.drop || !p.fix || p.role === 'out' || d.phase !== 'active') return;
+    if (!d.drop || !p.fix || p.role === 'out' || d.phase !== 'active' || this.timeUp(now)) return;
     // Allow for poor GPS, but only a little: this is a race.
     if (distance(p.fix, d.drop) > DROP_RANGE + Math.min(15, p.fix.acc / 2)) return;
     const what = p.role === 'hunter' ? 'scan' : this.random() < 0.5 ? 'ghost' : 'decoy';
@@ -1531,6 +1543,7 @@ export class Game {
   }
 
   private tagged(q: Player, by: Player, proof: Proof, now: number) {
+    if (this.timeUp(now) && !this.claimOn(q)) throw new Refused('Time is up.');
     if (now < q.safeUntil) throw new Refused(`${q.name} was only just set free. Wait ${secondsTo(q.safeUntil, now)}.`);
     this.takeOut(q, by, 'tag', now, proof);
   }
