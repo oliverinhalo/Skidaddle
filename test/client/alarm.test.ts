@@ -4,7 +4,7 @@ import type { StateMsg } from '../../src/shared/protocol';
 const world = vi.hoisted(() => ({ state: null as unknown, link: 'open', me: null as object | null, rung: [] as string[], quiet: 0, told: () => {} }));
 vi.mock('../../src/client/fx', () => ({ ring: (title: string) => void world.rung.push(title), stopRinging: () => void world.quiet++ }));
 vi.mock('../../src/client/live', () => ({ liveView: () => ({ title: 'Get back', detail: '' }) }));
-vi.mock('../../src/client/location', () => ({ locator: { get: () => ({ me: world.me }) } }));
+vi.mock('../../src/client/location', () => ({ locator: { get: () => ({ me: world.me }), subscribe: () => () => {} } }));
 vi.mock('../../src/client/net', () => ({
   net: {
     get: () => ({ state: world.state, link: world.link }),

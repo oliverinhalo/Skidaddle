@@ -96,6 +96,9 @@ const FREEING_EVERY = 30_000;
 const FREED_KEPT = 200;
 /** Everything of a long evening with a full house, and still small enough to save every few seconds. */
 const LOG_KEPT = 500;
+/** Steps one phone may add to a round afterwards. A message counts as a few, however short it is. */
+const FILL_LIMIT = 8000;
+const FILL_LEAST = 40;
 /** Bluetooth comes and goes with every turn of a body, so what was heard stays true for this long. */
 const HEARD_FRESH = 10_000;
 /** Automatic catches: shorter than they take, so that nobody is caught who has already got away. Phones tell every 2 s. */
@@ -264,6 +267,8 @@ export class Game {
   /** Players who need a fresh state when nobody else does. */
   fresh = new Set<string>();
   tracks: Step[] = [];
+  /** How much each phone has sent of where it was without signal, so that nobody can fill the storage. */
+  private filled = new Map<string, number>();
   /** Something beyond live positions changed, so everyone needs a fresh state. */
   dirty = false;
   /** Somebody is not where they were. */
@@ -989,6 +994,7 @@ export class Game {
     d.freed = [];
     d.log = [];
     d.stops = [];
+    this.filled.clear();
     d.claims = [];
     this.clearTracks = true;
     this.tracks = [];
@@ -1853,6 +1859,9 @@ export class Game {
     const { d } = this;
     const p = this.player(id);
     if (!p || !Array.isArray(steps) || !this.tookPart(p) || (!this.running && d.phase !== 'ended')) return 0;
+    const sent = this.filled.get(id) ?? 0;
+    if (sent >= FILL_LIMIT) return 0;
+    this.filled.set(id, sent + Math.max(FILL_LEAST, steps.length));
     const end = (d.phase === 'ended' ? d.endedAt : d.pause?.at ?? now) - d.startedAt;
     const last = p.role === 'out' && p.caughtAt !== null ? Math.min(end, p.caughtAt - d.startedAt) : end;
     let used = 0;

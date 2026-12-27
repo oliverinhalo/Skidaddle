@@ -1832,4 +1832,14 @@ describe('steps taken without signal', () => {
     send(ada, { t: 'again' });
     expect(game.fillIn(cat.id, steps(over - 10 * T, 6), now)).toBe(0);
   });
+
+  it('cannot fill up the storage', () => {
+    begin();
+    wait(31);
+    const from = now - 20 * T;
+    for (let i = 0; i < 1000; i++) game.fillIn(bob.id, steps(from, 4), now);
+    expect(mine(bob).length).toBeLessThan(1000);
+    // Everyone has their own share.
+    expect(game.fillIn(cat.id, steps(from, 4), now)).toBe(4);
+  });
 });

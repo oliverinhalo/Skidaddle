@@ -45,11 +45,12 @@ export function followAlarm(): () => void {
     const view = liveView(net.get().state!, locator.get().me, net.live, now, 0);
     if (view) ring(view.title, view.detail);
   };
-  const stop = net.subscribe(step);
+  // Timers go slow behind a lock screen, and positions do not.
+  const stop = [net.subscribe(step), locator.subscribe(step)];
   const timer = setInterval(step, 1000);
   step();
   return () => {
-    stop();
+    stop.forEach((fn) => fn());
     clearInterval(timer);
     if (next) stopRinging();
   };
