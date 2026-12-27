@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Holding, controlPips, endCall, nearestOf, verdictOf } from '../../src/client/objectives';
-import { type Spotted, reach, sightsFrom } from '../../src/client/sights';
+import { type Spotted, liveFirst, reach, sightsFrom } from '../../src/client/sights';
 import { type LatLng, offset } from '../../src/shared/geo';
 import type { Objective, StateMsg } from '../../src/shared/protocol';
 import { edgeDistance } from '../../src/shared/zone';
@@ -77,6 +77,11 @@ describe('what the compass points at', () => {
     expect(mid).toBeLessThan(far);
     expect([0, 5000].map(reach)).toEqual([0, 1]);
   });
+});
+
+it('lists whoever is live before those last seen at a ping, however far off', () => {
+  const list = [seen('Bob', 'runner', 40, 0, false), seen('Cat', 'runner', 90, 0, false), seen('Dan', 'runner', 400, 0), seen('Eve', 'runner', 500, 0)];
+  expect(liveFirst(list).map(({ p }) => p.name)).toEqual(['Dan', 'Eve', 'Bob', 'Cat']);
 });
 
 describe('objectives', () => {

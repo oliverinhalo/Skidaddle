@@ -16,6 +16,7 @@ import { net } from '../net';
 import { controlPips } from '../objectives';
 import { isIOS, native } from '../platform';
 import { friendFirst, friendsWaiting, mySide, sideOf, waitingPips } from '../rescue';
+import { liveFirst } from '../sights';
 import { myTeam, withMe } from '../teams';
 import { clock, metres, useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
@@ -618,7 +619,7 @@ function HunterPanel({ state, me, now, targets, hiding, talk, bearingOf, onPick,
         : <>
           {last > 0 && <p className="caption">Last ping, {clock(now - last)} ago</p>}
           <ul className="targets">
-            {targets.map((t) => (
+            {liveFirst(targets).map((t) => (
               <li key={t.p.id}>
                 <button type="button" className={t.live ? 'exposed' : ''} onClick={() => onPick(t.at)}>
                   <b>{t.p.name}</b>
