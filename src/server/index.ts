@@ -12,10 +12,13 @@ import {
   isCode,
 } from '../shared/protocol';
 import { findPlaces } from './places';
-import { Game, type GameData, type Player, Refused, type Step, randomId } from './game';
+import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
+import { Scribe } from './scribe';
 
 interface Env {
   GAMES: DurableObjectNamespace<GameRoom>;
+  /** Turns speech into words. The game works without. */
+  AI?: Ai;
   ASSETS: Fetcher;
   LIMITER: RateLimit;
   /** Looser: a whole school can share one address. Tight enough to make guessing codes hopeless. */
@@ -154,6 +157,8 @@ interface Talk {
   /** The phones that know they are talking. */
   told: Set<WebSocket>;
   timer: ReturnType<typeof setTimeout>;
+  /** Writes down what those who hear it now are told. */
+  notes: { speech: Speech; scribe: Scribe } | null;
 }
 
 /** One of these per game code. Holds the sockets, the clock and the storage. */
@@ -346,7 +351,7 @@ export class GameRoom extends DurableObject<Env> {
       this.endTalk(p.id);
       ws.serializeAttachment({ id: p.id });
       this.send(ws, { t: 'welcome', id: p.id, token: p.token });
-      this.send(ws, { t: 'lines', lines: game.linesFor(p) });
+      this.sendLines(ws, p);
       this.apply(() => {
         game.setOnline(p.id, true, now);
         game.dirty = true;
@@ -356,9 +361,16 @@ export class GameRoom extends DurableObject<Env> {
         const p = game.join(m.name, m.hostKey, now);
         ws.serializeAttachment({ id: p.id });
         this.send(ws, { t: 'welcome', id: p.id, token: p.token });
-        this.send(ws, { t: 'lines', lines: game.linesFor(p) });
+        this.sendLines(ws, p);
       }, ws);
     }
+  }
+
+  private sendLines(ws: WebSocket, p: Player) {
+    const lines = this.game!.linesFor(p);
+    const said = lines.filter((l) => l.said);
+    this.send(ws, { t: 'lines', lines: lines.filter((l) => !l.said) });
+    if (said.length) this.send(ws, { t: 'said', lines: said });
   }
 
   // ---- talking ---------------------------------------------------------------
@@ -378,7 +390,7 @@ export class GameRoom extends DurableObject<Env> {
     let n = 0;
     while (taken.has(n)) n++;
     const timer = setTimeout(() => this.endTalk(id, true), VOICE.longest);
-    const talk: Talk = { ws, to, n, role: this.game!.side(p), told: new Set(), timer };
+    const talk: Talk = { ws, to, n, role: this.game!.side(p), told: new Set(), timer, notes: null };
     this.talks.set(id, talk);
     this.listeners(id, talk);
   }
@@ -389,6 +401,7 @@ export class GameRoom extends DurableObject<Env> {
     if (!talk) return;
     clearTimeout(talk.timer);
     this.talks.delete(id);
+    talk.notes?.scribe.end();
     for (const ws of cut ? [...talk.told, talk.ws] : talk.told) this.sayTalk(ws, id, talk, false);
   }
 
@@ -420,7 +433,7 @@ export class GameRoom extends DurableObject<Env> {
     return hear;
   }
 
-  /** Runs many times a second for each person talking, so it touches nothing but sockets. */
+  /** Runs many times a second for each person talking, so it never touches the storage. */
   private passOn(ws: WebSocket, raw: ArrayBuffer) {
     const id = this.idOf(ws);
     const talk = id && this.talks.get(id);
@@ -430,6 +443,27 @@ export class GameRoom extends DurableObject<Env> {
     frame[0] = talk.n;
     frame.set(new Uint8Array(raw), 1);
     for (const to of this.listeners(id, talk)) if (!(to.bufferedAmount > BACKED_UP)) this.push(to, frame);
+    if (this.env.AI) this.takeNotes(this.env.AI, id, talk, frame.subarray(1));
+  }
+
+  /** Has it written down for the people who hear it. When those change, what was said to the ones before ends there. */
+  private takeNotes(ai: Ai, id: string, talk: Talk, sound: Uint8Array) {
+    const game = this.game!;
+    const p = game.player(id)!;
+    if (talk.notes && !game.sameEars(talk.notes.speech, p)) {
+      talk.notes.scribe.end();
+      talk.notes = null;
+    }
+    if (!talk.notes) {
+      const speech = game.speech(p, talk.to, Date.now());
+      const scribe = new Scribe(ai, game.d, (words, over) => {
+        // Nothing to add, or the game is gone by now.
+        if (this.game === game && (words || speech.id)) this.apply(() => game.writeDown(speech, words, over));
+      });
+      talk.notes = { speech, scribe };
+    }
+    // Nobody has to read what nobody else could hear.
+    if (talk.notes.speech.for.length > 1) talk.notes.scribe.hear(sound);
   }
 
   private spendSound(ws: WebSocket, cost: number): boolean {
@@ -528,7 +562,7 @@ export class GameRoom extends DurableObject<Env> {
       const socket = byId.get(to);
       if (socket) this.send(socket, m);
     };
-    for (const { to, line } of post) say(to, { t: 'lines', lines: [line] });
+    for (const { to, line } of post) say(to, { t: line.said ? 'said' : 'lines', lines: [line] });
     for (const { to, event } of events) say(to, { t: 'event', e: event });
     // While a game is on it is saved every few seconds anyway, which is soon enough for a line.
     if (dirty || (post.length && !game.running)) this.saveSoon();

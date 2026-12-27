@@ -61,8 +61,11 @@ export class Room {
   kv = new Map<string, unknown>();
   private alarmAt = 0;
 
-  static async open(practice = false) {
-    const room = new Room();
+  /** `env` is whatever else Cloudflare lends it. */
+  constructor(private env: Record<string, unknown> = {}) {}
+
+  static async open(practice = false, env?: Record<string, unknown>) {
+    const room = new Room(env);
     await room.wake();
     room.hostKey = (await room.object.create('BCDFG', practice))!;
     return room;
@@ -122,7 +125,7 @@ export class Room {
         },
       },
     };
-    this.object = new Real(ctx as never, {} as never);
+    this.object = new Real(ctx as never, this.env as never);
     await ready;
   }
 

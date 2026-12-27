@@ -26,9 +26,12 @@ const changed = () => {
   subs.forEach((fn) => fn());
 };
 
+/** As far as it can tell. */
+export const turnedDown = () => !!readVolume && level !== null && level < LOW;
+
 export const hush = (): Hush =>
   !soundOn() ? 'off'
-    : readVolume ? (level !== null && level < LOW ? 'down' : null)
+    : readVolume ? (turnedDown() ? 'down' : null)
     : Date.now() - store.get(HEARD, 0) > LASTS ? 'unsure' : null;
 
 export async function look() {
