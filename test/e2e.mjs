@@ -665,6 +665,9 @@ async function vip() {
   await Promise.all([ada, bob, cat].map((page) => page.getByText(new RegExp(`^${name}, the VIP, was caught in `)).first().waitFor()));
   await ada.getByRole('heading', { name: 'Hunters win' }).waitFor();
   await ada.getByText('VIP. Caught at').waitFor();
+  await star.press('Leave');
+  await star.getByRole('button', { name: 'Start a game' }).waitFor();
+  assert.deepEqual(await star.locator('.toast').allTextContents(), [], 'news of the game followed somebody out of it');
   await ada.waitForTimeout(600);
   await ada.screenshot({ path: `${SHOTS}/vip-results.png` });
 }

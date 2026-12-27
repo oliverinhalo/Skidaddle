@@ -16,7 +16,7 @@ import { net, useNet } from '../net';
 import { SERVER, native } from '../platform';
 import { amWaiting, mySide } from '../rescue';
 import { standingLine, standings, withMe } from '../teams';
-import { toast } from '../ui/kit';
+import { clearToasts, toast } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { speak } from '../voice';
 import { followWitness } from '../witness';
@@ -118,6 +118,7 @@ export function Game({ state }: { state: StateMsg }) {
   useEffect(() => () => {
     locator.share(false);
     void keepAwake(false);
+    clearToasts();
   }, []);
 
   return (

@@ -28,6 +28,9 @@ export function toast(text: string, tone: Toast['tone'] = 'plain') {
   setTimeout(() => setToasts(toasts.filter((t) => t.id !== id)), 4200);
 }
 
+/** News of a game means nothing once you have left it. */
+export const clearToasts = () => setToasts([]);
+
 let inPlace: ((problem: string) => void) | null = null;
 /** For a screen that shows problems beside what caused them, so that they are not told as news as well. */
 export function useProblems(show: (problem: string) => void) {
