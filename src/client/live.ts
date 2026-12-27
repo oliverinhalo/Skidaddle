@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { type LatLng, bearing, distance } from '../shared/geo';
-import type { LivePositions, PublicPlayer, StateMsg } from '../shared/protocol';
+import type { GameView, LivePositions, PublicPlayer, StateMsg } from '../shared/protocol';
 import { wayBack } from '../shared/zone';
 import { locator } from './location';
 import { net } from './net';
@@ -44,6 +44,9 @@ export function nearest({ you, players, pings }: StateMsg, me: LatLng | null, li
   return best;
 }
 
+/** When the next ping is, or null when the game is over before it. */
+export const nextPingOf = ({ nextPing, endsAt }: Pick<GameView, 'nextPing' | 'endsAt'>) => (nextPing < endsAt ? nextPing : null);
+
 /** What to say about a running game, or null when there is none. `now` is server time, and `ahead` is how far it is ahead of this phone. */
 export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, now: number, ahead: number): LiveView | null {
   const { game, you, players } = s;
@@ -52,6 +55,7 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
   const hiding = game.phase === 'hiding';
   const at = pause?.at ?? now;
   const endsAt = hiding ? game.hideUntil : game.endsAt;
+  const nextPing = nextPingOf(game);
   const view: LiveView = {
     side: you.role,
     title: '',
@@ -59,7 +63,7 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
     clock: hiding ? 'Head start' : endsAt - at < 60_000 ? 'Last minute' : 'Time left',
     startedAt: (hiding ? game.startedAt : game.hideUntil) - ahead,
     endsAt: endsAt - ahead,
-    pingAt: game.nextPing < game.endsAt ? game.nextPing - ahead : 0,
+    pingAt: nextPing ? nextPing - ahead : 0,
     urgent: false,
     pausedAt: pause ? pause.at - ahead : 0,
   };

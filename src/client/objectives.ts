@@ -42,14 +42,39 @@ export const controlPips = (open: Objective[], me: LatLng | null, held: (o: Obje
     acc: me && distance(me, o) < APPROACH ? OBJECTIVE_RANGE : undefined,
   }));
 
-/** Why this side won, when the VIP or the objectives decided it. */
-export function verdictOf(
-  game: Pick<GameView, 'objectives' | 'vip' | 'winner' | 'startedAt' | 'endedAt'>, players: Pick<PublicPlayer, 'id' | 'name' | 'startRole' | 'caughtAt'>[],
-): string | null {
+type Ended = Pick<GameView, 'objectives' | 'vip' | 'winner' | 'startedAt' | 'endsAt' | 'endedAt'>;
+type Ran = Pick<PublicPlayer, 'id' | 'name' | 'startRole' | 'caughtAt' | 'caughtHow'>;
+
+/** The last runner was not caught, but went home. */
+function goneHome(game: Ended, players: Ran[]): boolean {
+  const runners = players.filter((p) => p.startRole === 'runner');
+  if (game.winner !== 'hunters' || !runners.length || runners.some((p) => p.caughtAt === null)) return false;
+  return runners.reduce((a, b) => (b.caughtAt! > a.caughtAt! ? b : a)).caughtHow === 'left';
+}
+
+/** Whoever the hunters needed longest for, once they have everybody. */
+export function lastOne(game: Ended, players: Ran[]): string | null {
+  const runners = players.filter((p) => p.startRole === 'runner' && p.caughtHow !== 'left');
+  if (game.winner !== 'hunters' || runners.length < 2 || runners.some((p) => p.caughtAt === null)) return null;
+  return runners.reduce((a, b) => (b.caughtAt! > a.caughtAt! ? b : a)).id;
+}
+
+/** Who won, for a phone in a pocket. */
+export function endCall(game: Ended, players: Ran[]): string {
+  if (game.winner === 'runners') return game.objectives || game.endedAt < game.endsAt ? 'Runners win!' : 'Time is up. Runners win!';
+  if (players.find((p) => p.id === game.vip)?.caughtAt) return 'The VIP is caught. Hunters win!';
+  if (goneHome(game, players)) return 'The last runner left. Hunters win!';
+  const free = players.some((p) => p.startRole === 'runner' && p.caughtAt === null);
+  return free ? 'Time is up. Hunters win!' : 'Everyone is caught. Hunters win!';
+}
+
+/** Why this side won, when it takes more than the usual words. */
+export function verdictOf(game: Ended, players: Ran[]): string | null {
   const o = game.objectives;
   const vip = players.find((p) => p.id === game.vip);
   if (vip && vip.caughtAt !== null) return `${vip.name}, the VIP, was caught in ${clock(vip.caughtAt - game.startedAt)}`;
   if (vip && game.winner === 'runners' && !o?.total) return `${vip.name}, the VIP, got away`;
+  if (goneHome(game, players)) return `The last runner left after ${clock(game.endedAt - game.startedAt)}`;
   if (!o?.total) return null;
   const left = o.total - o.taken;
   const took = clock(game.endedAt - game.startedAt);

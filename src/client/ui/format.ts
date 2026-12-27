@@ -47,3 +47,8 @@ export function useClock(every = 500): number {
   }, [every]);
   return now;
 }
+
+// Not every browser that can run the game has one.
+const letters = 'Segmenter' in Intl ? new Intl.Segmenter() : null;
+/** What stands for somebody on the map. A flag or a family is one picture, though it takes several characters to write. */
+export const initialOf = (name: string) => (letters ? [...letters.segment(name)][0]?.segment : [...name][0])?.toUpperCase() ?? '';

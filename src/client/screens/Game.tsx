@@ -9,14 +9,15 @@ import { followBackground, useBackground } from '../background';
 import { notify, nudge, play } from '../fx';
 import { followGame } from '../live';
 import { locator, useMe } from '../location';
-import { PRIZE } from '../log';
+import { PRIZE, SIDES } from '../log';
 import { MapEngine } from '../map/engine';
 import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
+import { endCall } from '../objectives';
 import { SERVER, native } from '../platform';
 import { amWaiting, mySide } from '../rescue';
 import { standingLine, standings, withMe } from '../teams';
-import { toast } from '../ui/kit';
+import { clearToasts, toast } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { speak } from '../voice';
 import { followWitness } from '../witness';
@@ -118,6 +119,7 @@ export function Game({ state }: { state: StateMsg }) {
   useEffect(() => () => {
     locator.share(false);
     void keepAwake(false);
+    clearToasts();
   }, []);
 
   return (
@@ -172,7 +174,7 @@ function announce(e: GameEvent, s: StateMsg) {
       return toast(`${name(e.id)} joined`);
     case 'left':
       play('leave');
-      return toast(`${name(e.id)} left`);
+      return toast(`${e.name} left`);
     case 'late':
       return toast(`${name(e.id)} joined late. Give them a side in the menu.`);
     case 'host':
@@ -196,7 +198,7 @@ function announce(e: GameEvent, s: StateMsg) {
       play('ping');
       // With only a compass to go by, the needle is the news.
       if (s.you.role === 'hunter' && s.game.settings.compassOnly) return;
-      return say(s.you.role === 'runner' ? 'Pinged! Hunters just got your position.' : 'New positions are in');
+      return say(e.decoy ? 'Pinged! Hunters see you at your decoy.' : s.you.role === 'runner' ? 'Pinged! Hunters just got your position.' : 'New positions are in');
     case 'ghosted':
       play('slip');
       return say(mine(e.id) ? 'You slipped that ping' : `${name(e.id)} slipped that ping`, 'runner');
@@ -295,6 +297,7 @@ function announce(e: GameEvent, s: StateMsg) {
       const caught = s.players.find((p) => p.id === e.id);
       if (e.how === 'left') return;
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
+      if (e.how === 'host') return say(`${who} ${SIDES[caught?.role ?? 'out']}`);
       return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}${e.vip === false && s.you.role === 'hunter' ? '. Not the VIP.' : ''}`, 'hunter');
     }
     case 'vip': {
@@ -315,11 +318,7 @@ function announce(e: GameEvent, s: StateMsg) {
       const side = me?.startRole === 'hunter' ? 'hunters' : 'runners';
       play(side === e.winner ? 'win' : 'lose');
       const line = s.game.teams ? ` ${standingLine(standings(s))}.` : '';
-      if (line.length > 2) return notify(`${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}`);
-      const vip = s.players.find((p) => p.id === s.game.vip);
-      if (vip?.caughtAt) return notify('The VIP is caught. Hunters win!');
-      if (s.game.settings.objectives) return notify(e.winner === 'runners' ? 'Runners win!' : 'Hunters win!');
-      return notify(e.winner === 'runners' ? 'Time is up. Runners win!' : 'Everyone is caught. Hunters win!');
+      return notify(line.length > 2 ? `${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}` : endCall(s.game, s.players));
     }
   }
 }

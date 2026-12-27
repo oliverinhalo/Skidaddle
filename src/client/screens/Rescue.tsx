@@ -4,7 +4,7 @@ import { RESCUE_HOLD, type StateMsg } from '../../shared/protocol';
 import type { Me } from '../location';
 import { Holding } from '../objectives';
 import { type Friend, beside } from '../rescue';
-import { clock, metres } from '../ui/format';
+import { clock, initialOf, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import './rescue.css';
 
@@ -25,7 +25,7 @@ export function RescueLine({ friends, me, now, up, safeUntil, rescues, onPick }:
   const [friend] = friends;
   if (!friend) return null;
   const { at, name } = friend;
-  const mark = <i className="goal-mark friend">{[...name][0]?.toUpperCase()}</i>;
+  const mark = <i className="goal-mark friend">{initialOf(name)}</i>;
   if (!at) return <div className="goal-line">{mark}<span><b>{name} is caught</b><small>Ask where they are. Their phone has not said.</small></span></div>;
   const done = rescues.held(friend);
   const here = !!me && beside(me, at);

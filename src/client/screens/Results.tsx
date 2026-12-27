@@ -8,7 +8,7 @@ import { fateOf, logLines } from '../log';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { type Moment, momentsOf, placeAt, waitingAt } from '../moments';
 import { net, useNet } from '../net';
-import { verdictOf } from '../objectives';
+import { lastOne, verdictOf } from '../objectives';
 import { useBest } from '../record';
 import { standingLine, standings } from '../teams';
 import { clock, metres } from '../ui/format';
@@ -47,7 +47,14 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   /** Closer each time half of the way is done. */
   const leg = home && Math.floor(Math.log2(home.far));
   useClearance(map, panel, 16, () => (home ? map.fit([home.me, home.start], { edge: 48 }) : map.fitZone({ pitch: 30 })));
-  useEffect(() => void net.send({ t: 'replay' }), []);
+  useEffect(() => {
+    net.send({ t: 'replay' });
+    // What the map last showed of the game is over, and the replay may be long in coming, or never.
+    map.setPips([]);
+    map.setTrails([]);
+    map.setZone(game.zone);
+    map.fitZone({ pitch: 30 });
+  }, []);
 
   useEffect(() => {
     if (!replay) return;
@@ -162,8 +169,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     const give = (id: string | null, badge: string) => id && (badges[id] ??= []).push(badge);
     give(top(played, (p) => p.catches), 'Most catches');
     give(top(played, (p) => p.distance), 'Furthest run');
-    const caught = played.filter((p) => p.startRole === 'runner' && p.caughtAt);
-    if (game.winner === 'hunters' && caught.length > 1) give(top(caught, survived), 'Last one standing');
+    give(lastOne(game, played), 'Last one standing');
     return {
       runners: played.filter((p) => p.startRole === 'runner').sort((a, b) => survived(b) - survived(a)),
       hunters: played.filter((p) => p.startRole === 'hunter').sort((a, b) => b.catches - a.catches),
@@ -225,7 +231,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
               <button key={m.kind} type="button" onClick={() => watch(m)}>
                 <small>{m.kind === 'shave' ? 'Closest shave' : m.kind === 'first' ? 'First caught' : 'Last caught'}, {clock(m.at - game.startedAt)}</small>
                 <b>{called(m.runner)}</b>
-                <small>{m.kind === 'shave' ? `${metres(m.metres!)} from ${called(m.hunter)}` : m.hunter ? `by ${called(m.hunter)}` : m.zone ? 'by the zone' : 'gave up'}</small>
+                <small>{m.kind === 'shave' ? `${metres(m.metres!)} from ${called(m.hunter)}` : m.hunter ? `by ${called(m.hunter)}` : m.zone ? 'by the zone' : players.find((p) => p.id === m.runner)?.caughtHow === 'host' ? 'moved by the host' : 'gave up'}</small>
               </button>
             ))}
           </div>
@@ -234,7 +240,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           setPlaying(false);
           setSharing(true);
         }}><Icon name="share" /> Share the result</button>
-      </> : <p className="aside latecomer">You joined after this game, so its map stays private. You are in for the next one.</p>}
+      </> : <p className="aside latecomer">You joined after this game began, so its map stays private. You are in for the next one.</p>}
       {lines.length > 0 && <section>
         <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
           What happened <Icon name="chevron" turn={listed ? 180 : 0} />

@@ -30,6 +30,7 @@ describe('how the teams stand', () => {
     expect(line([1, 1], [4, 1], [0, 1])).toBe('Winners: B, with 4 points');
     expect(line([4, 1], [4, 1], [1, 1])).toBe('A draw at 4 points: A and B');
     expect(line([1, 1], [1, 0], [0, 0])).toBe('Level at 1 point: A and B');
+    expect(line([1, 1], [1, 0], [1, 0])).toBe('Level at 1 point: A, B and C');
     expect(line([0, 1], [0, 0], [0, 0])).toBe('');
   });
 

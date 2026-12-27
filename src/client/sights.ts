@@ -68,3 +68,6 @@ export function sightsFrom({ game, you, players, marks }: StateMsg, seen: Spotte
 
 /** How far out on the dial something sits, from 0 to 1. Each doubling is the same step, so near things have room. */
 export const reach = (metres: number) => Math.max(0, Math.min(1, Math.log(Math.max(metres, 1) / 10) / Math.log(80)));
+
+/** For a list that runs off the side of the screen: whoever can be seen this moment, and then the nearest, as they came. */
+export const liveFirst = <T extends { live: boolean }>(seen: T[]): T[] => [...seen].sort((a, b) => Number(b.live) - Number(a.live));

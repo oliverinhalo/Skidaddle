@@ -60,6 +60,9 @@ export function announce(text: string) {
   show([...toasts, { id, text, tone: 'plain', unseen: true }], id, 4200);
 }
 
+/** News of a game means nothing once you have left it. */
+export const clearToasts = () => setToasts([]);
+
 let inPlace: ((problem: string) => void) | null = null;
 /** For a screen that shows problems beside what caused them, so that they are not told as news as well. */
 export function useProblems(show: (problem: string) => void) {
@@ -212,13 +215,16 @@ export function Sheet({ title, onClose, children, className = '' }: {
   title: string; onClose: () => void; children: ReactNode; className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  /** Where the press began. One that slides off a button or out of a text is not meant to close anything. */
+  const pressed = useRef<EventTarget>(null);
   const id = useId();
   useDialog(ref);
   useBack(onClose);
   return (
     <dialog ref={ref} className={`sheet ${className}`} aria-labelledby={id}
       onCancel={(e) => { e.preventDefault(); if (e.target === ref.current) onClose(); }}
-      onClick={(e) => e.target === ref.current && onClose()}>
+      onPointerDown={(e) => void (pressed.current = e.target)}
+      onClick={(e) => e.target === ref.current && pressed.current === ref.current && onClose()}>
       <div className="sheet-body">
         <header>
           <h2 id={id} tabIndex={-1}>{title}</h2>

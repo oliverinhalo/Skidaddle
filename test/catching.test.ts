@@ -189,6 +189,40 @@ describe('a hunter says who they caught', () => {
     expect(game.d.claims).toEqual([]);
     expect(caught()).toHaveLength(1);
   });
+
+  it('is settled first when time runs out, so that nobody gets away by not answering', () => {
+    wait(game.d.endsAt - now - 5000);
+    send(ada, { t: 'claim', id: bob.id });
+    wait(10_000);
+    expect(game.d.phase).toBe('active');
+    // Nothing new counts by then.
+    expect(() => send(ada, { t: 'catch', tag: cat.tag })).toThrow('Time is up.');
+    expect(() => send(cat, { t: 'caught' })).toThrow('Time is up.');
+    expect(() => send(cat, { t: 'ghost' })).toThrow('Time is up.');
+    send(bob, { t: 'answer', by: ada.id, yes: false });
+    send(dan, { t: 'judge', by: ada.id, id: bob.id, yes: true });
+    wait(1000);
+    expect(game.d).toMatchObject({ phase: 'ended', winner: 'runners' });
+    expect(bob).toMatchObject({ caughtBy: ada.id, caughtProof: 'judge' });
+    expect(ada.catches).toBe(1);
+  });
+
+  it('does not hold the game up for longer than it takes to decide', () => {
+    wait(game.d.endsAt - now - 1000);
+    send(ada, { t: 'claim', id: bob.id });
+    wait(1000 + CLAIM_ASK + CLAIM_JUDGE);
+    expect(game.d).toMatchObject({ phase: 'ended', winner: 'runners' });
+    expect(bob.caughtAt).toBeNull();
+  });
+
+  it('can win the game for the hunters after time is up', () => {
+    for (const p of [cat, dan]) send(ada, { t: 'catch', tag: p.tag });
+    wait(game.d.endsAt - now - 2000);
+    send(ada, { t: 'claim', id: bob.id });
+    wait(4000);
+    send(bob, { t: 'answer', by: ada.id, yes: true });
+    expect(game.d).toMatchObject({ phase: 'ended', winner: 'hunters' });
+  });
 });
 
 describe('Bluetooth', () => {
