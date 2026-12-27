@@ -171,8 +171,10 @@ async function play() {
   sh(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
 
   await part('volume', async () => {
-    const level = () => Number(sh('cmd media_session volume --stream 3 --get').match(/volume is (\d+)/)[1]);
-    sh('cmd media_session volume --stream 3 --set 0');
+    const level = () => Number(sh('dumpsys audio').match(/^- STREAM_MUSIC:[^]*?streamVolume:(\d+)/m)[1]);
+    // The button on the side, all 15 steps of it. Android takes no notice of a command that sets the volume.
+    sh(`input keyevent${' VOLUME_DOWN'.repeat(16)}`);
+    await until('the phone is turned down', () => level() === 0);
     await ada.shows('*', 'Your phone is turned down');
     shot('quiet');
     await ada.press('Turn it up');
