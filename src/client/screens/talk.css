@@ -45,8 +45,8 @@
 /* It sits in the middle of the page here, so it leaves no room for the edge of the phone. */
 .talk-line .talk-row { margin: 0 calc(var(--gap) * -1); padding-bottom: 0; border-bottom: 1px solid var(--line); }
 /* No gaps in a stack of rows. */
-.lobby .zone-cards + .talk-line > *, .lobby .asks + .talk-row { margin-top: calc(var(--s6) * -1); border-top: 0; }
-.results .poster-button + .talk-line > *, .results .asks + .talk-row { margin-top: calc(var(--s5) * -1); border-top: 0; }
+.lobby .zone-cards + .talk-line > :not(dialog), .lobby .asks + .talk-row { margin-top: calc(var(--s6) * -1); border-top: 0; }
+.results .poster-button + .talk-line > :not(dialog), .results .asks + .talk-row { margin-top: calc(var(--s5) * -1); border-top: 0; }
 .talk-line .talk { touch-action: manipulation; }
 /* Stays in view wherever the host has scrolled to. */
 .talk-line .asks { position: sticky; top: 0; z-index: 3; margin: 0 calc(var(--gap) * -1); }

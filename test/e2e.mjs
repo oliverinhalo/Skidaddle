@@ -1447,8 +1447,18 @@ async function talk() {
   // Before a game there are no sides, so there is only everyone.
   await ada.press('Talk to everyone');
   await ada.getByLabel('Write to everyone').fill('Meet at the bandstand after');
+  const [sheet] = await ada.still('dialog[open]');
+  assert.deepEqual([sheet.top > 0, sheet.bottom], [true, 844], 'the sheet is not at the bottom of the screen');
+  // Marking the words with a mouse, and letting go outside the sheet, leaves them where they are. A press outside closes it.
+  await ada.getByLabel('Write to everyone').hover();
+  await ada.mouse.down();
+  await ada.mouse.move(20, sheet.top / 2, { steps: 4 });
+  await ada.mouse.up();
+  assert.equal(await ada.getByLabel('Write to everyone').inputValue(), 'Meet at the bandstand after');
   await ada.press('Send');
-  await ada.press('Close');
+  await ada.getByRole('log').getByText('Meet at the bandstand after').waitFor();
+  await ada.mouse.click(20, sheet.top / 2);
+  await ada.getByRole('dialog').waitFor({ state: 'detached' });
   for (const page of [bob, cat]) await page.getByText('Ada to everyone: Meet at the bandstand after').first().waitFor();
 
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
