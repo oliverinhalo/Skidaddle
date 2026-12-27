@@ -525,7 +525,8 @@ export class MapEngine {
 
   // ---- players ---------------------------------------------------------------------
 
-  setPips(pips: Pip[]) {
+  /** With `glide` off everyone is put right where they are, for a replay that moves them many times a second itself. */
+  setPips(pips: Pip[], { glide = true } = {}) {
     if (this.sleeping) return void (this.missed.pips = pips);
     const keep = new Set(pips.map((p) => p.id));
     for (const [id, s] of this.pips) {
@@ -556,7 +557,7 @@ export class MapEngine {
       const before = s.pip;
       if (before.lat !== pip.lat || before.lng !== pip.lng) {
         // Live players glide. A ping, or a leap no one could run, lands where it is.
-        const jump = pip.kind === 'ping' || pip.kind === 'drop' || pip.kind === 'mark' || pip.kind === 'control' || pip.kind === 'waiting' || distance(s.at, pip) > 150;
+        const jump = !glide || pip.kind === 'ping' || pip.kind === 'drop' || pip.kind === 'mark' || pip.kind === 'control' || pip.kind === 'waiting' || distance(s.at, pip) > 150;
         s.from = jump ? pip : s.at;
         s.far = distance(s.from, pip);
         s.since = t;

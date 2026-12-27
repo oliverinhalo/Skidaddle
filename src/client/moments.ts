@@ -1,5 +1,6 @@
 import { type LatLng, distance, lerpLatLng } from '../shared/geo';
 import type { Freed, GameView, PublicPlayer, Replay, Track } from '../shared/protocol';
+import { infectionOn } from '../shared/settings';
 
 /** Where someone was at a given time, from the points recorded along their route. */
 export function placeAt(track: Track, t: number): LatLng | null {
@@ -17,6 +18,47 @@ export function placeAt(track: Track, t: number): LatLng | null {
 
 /** Whether they were waiting to be set free at a given time, and so out of the chase. */
 export const waitingAt = (freed: Freed[], id: string, t: number) => freed.some((f) => f.id === id && t >= f.at && t < f.until);
+
+type Game = Pick<GameView, 'settings' | 'startedAt' | 'endedAt'>;
+
+/** Everyone who was in the chase at a given time, on the side they were on by then. */
+export function chaseAt(game: Pick<Game, 'settings'>, players: PublicPlayer[], { tracks, freed }: Pick<Replay, 'tracks' | 'freed'>, t: number) {
+  return players.flatMap((p) => {
+    if (!tracks[p.id] || p.startRole === 'out') return [];
+    const caught = p.caughtAt !== null && t >= p.caughtAt;
+    if (caught && (!infectionOn(game.settings) || p.caughtHow === 'left')) return [];
+    if (waitingAt(freed, p.id, t)) return [];
+    const here = placeAt(tracks[p.id], t);
+    const side: 'hunter' | 'runner' = p.startRole === 'hunter' || caught ? 'hunter' : 'runner';
+    return here ? [{ p, here, side }] : [];
+  });
+}
+
+/** The map looks this often for somebody who is about to leave the picture, and this many looks ahead. */
+const LOOKS = 240;
+const AHEAD = 20;
+/** There is a little room around the zone on the screen. */
+const ROOM = 1.1;
+
+/**
+ * How close the replay can look at a given time: the number of times the zone has shrunk by then, or fewer while
+ * somebody in the chase is still further out. It draws back before they get there, and not when they are gone.
+ */
+export function closeUp(game: Game, players: PublicPlayer[], replay: Pick<Replay, 'tracks' | 'freed' | 'plan'>): (t: number) => number {
+  const { circles, windows } = replay.plan;
+  const step = Math.max(1, game.endedAt - game.startedAt) / LOOKS;
+  const looks = Array.from({ length: LOOKS + 1 }, (_, i) => {
+    const t = game.startedAt + step * i;
+    let close = windows.filter((w) => w.end <= t).length;
+    const chase = close ? chaseAt(game, players, replay, t) : [];
+    while (close && chase.some(({ here }) => distance(here, circles[close].c) > circles[close].r * ROOM)) close--;
+    return close;
+  });
+  return (t) => {
+    const i = Math.min(LOOKS, Math.max(0, Math.floor((t - game.startedAt) / step)));
+    return Math.min(...looks.slice(i, i + AHEAD + 1));
+  };
+}
 
 export interface Moment {
   kind: 'first' | 'shave' | 'last';

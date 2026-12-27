@@ -1382,6 +1382,7 @@ async function recovery() {
 /** One phone against bots, until the first supply drop has landed. */
 async function practice() {
   const solo = await phone('solo', { colorScheme: 'dark' });
+  await retell(solo);
   await solo.goto(SITE);
   await solo.press('Play against bots');
   await solo.getByText(/^Zone set/).waitFor();
@@ -1420,13 +1421,67 @@ async function practice() {
   await solo.press('End game');
   await solo.press('End it for everyone');
   await solo.getByRole('heading', { name: 'Runners win' }).waitFor();
+  // The replay's map closes in with the zone, and draws back for somebody who is further out.
+  await solo.press('Pause replay');
+  const replay = solo.getByLabel('Replay position');
+  const apart = (a, b) => solo.evaluate((two) => {
+    const [p, q] = two.map((i) => document.querySelectorAll('.pip')[i].getBoundingClientRect());
+    return Math.hypot(p.x - q.x, p.y - q.y);
+  }, [a, b]);
+  const settles = async (at, ok, why) => {
+    await replay.fill(String(at));
+    let now = 0;
+    for (let i = 0; i < 50 && !ok(now); i++) {
+      await solo.waitForTimeout(100);
+      now = await apart(0, 1);
+    }
+    assert.ok(ok(now), `${why}: ${now}`);
+    return now;
+  };
+  await replay.fill('100');
+  await solo.waitForTimeout(1500);
+  const all = await apart(0, 1);
+  await settles(500, (d) => d > all * 1.6, `it stayed as far away as at the start, ${all}`);
+  await settles(800, (d) => d > 0 && d < all * 1.1, `somebody was left out of the picture, with ${all} at the start`);
+  await settles(900, (d) => d > all * 1.6, 'it did not close in again');
+  // Everyone is where they were at that moment, and not still on their way there.
+  await replay.fill('1000');
+  await solo.waitForTimeout(200);
+  const gap = await apart(1, 2);
+  assert.ok(gap < 3, `two players who met are ${gap} pixels apart`);
   await solo.goBack();
   await sheet('Leave this game?').waitFor();
   await solo.press('Leave game');
   await solo.getByRole('button', { name: 'Play against bots' }).waitFor();
 }
 
-/** The smallest phone we support, and a laptop: nothing may spill sideways. */
+/**
+ * Tells the replay of this phone's next game differently, so that everyone's place is known. The zone halves at 40%.
+ * The third player goes outside it for a while, and is right beside the second one from 95%.
+ */
+async function retell(page) {
+  let game;
+  await page.routeWebSocket(/\/api\//, (ws) => {
+    ws.connectToServer().onMessage((message) => {
+      const m = typeof message === 'string' && message.startsWith('{') ? JSON.parse(message) : null;
+      if (m?.t === 'state') game = m.game;
+      if (m?.t !== 'replay') return ws.send(message);
+      const { plan, tracks } = m.replay;
+      const { c, r } = plan.circles[0];
+      const when = (part) => game.startedAt + (game.endedAt - game.startedAt) * part;
+      const spot = (part, east) => [when(part), c.lat, c.lng + (r * east) / (111_320 * Math.cos((c.lat * Math.PI) / 180))];
+      plan.circles = [{ c, r }, { c, r: r / 2 }];
+      plan.windows = [{ reveal: when(0), start: when(0.2), end: when(0.4) }];
+      const [first, second, third, ...rest] = Object.keys(tracks);
+      tracks[first] = [spot(0, -0.2), spot(1, -0.2)];
+      tracks[second] = [spot(0, 0.2), spot(1, 0.2)];
+      tracks[third] = [spot(0, 0), spot(0.75, 0), spot(0.751, 0.9), spot(0.85, 0.9), spot(0.851, 0), spot(0.95, 0), spot(0.951, 0.2), spot(1, 0.2)];
+      for (const id of rest) tracks[id] = [];
+      ws.send(JSON.stringify(m));
+    });
+  });
+}
+
 /** Remembers what a phone does with sound: which frames reach it, how loud it plays them, and whether its microphone is on. */
 async function ears(page) {
   const got = [];
@@ -1679,6 +1734,7 @@ async function talk() {
   stranger.close();
 }
 
+/** The smallest phone we support, and a laptop: nothing may spill sideways. */
 async function layouts() {
   for (const viewport of [{ width: 320, height: 568 }, { width: 1280, height: 800 }]) {
     const page = await phone(`layout-${viewport.width}`, { viewport, isMobile: false });
