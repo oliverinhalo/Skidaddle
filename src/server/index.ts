@@ -444,7 +444,7 @@ export class GameRoom extends DurableObject<Env> {
     frame[0] = talk.n;
     frame.set(new Uint8Array(raw), 1);
     for (const to of this.listeners(id, talk)) if (!(to.bufferedAmount > BACKED_UP)) this.push(to, frame);
-    if (this.env.AI) this.takeNotes(this.env.AI, id, talk, frame.subarray(1));
+    if (this.env.AI && this.game!.d.settings.captions) this.takeNotes(this.env.AI, id, talk, frame.subarray(1));
   }
 
   /** Has it written down for the people who hear it. When those change, what was said to the ones before ends there. */

@@ -40,6 +40,8 @@ export interface Settings {
   compassOnly: boolean;
   /** Staying right next to a runner for a few seconds catches them, with nobody pressing anything. */
   autoCatch: boolean;
+  /** What people say out loud goes to a speech model, and comes up as text for whoever could hear it. */
+  captions: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -63,6 +65,7 @@ export const DEFAULTS: Settings = {
   objectives: 0,
   compassOnly: false,
   autoCatch: false,
+  captions: true,
 };
 
 export const RANGES = {
