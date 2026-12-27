@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { locator } from './location';
 import { type BackgroundUse, Shell, shellCan, store } from './platform';
 
 /**
@@ -22,6 +23,7 @@ let playsOn = false;
 const subs = new Set<() => void>();
 
 function see(use: BackgroundUse) {
+  if (now.use?.restricted && !use.restricted) void locator.renew();
   const ask = use.restricted ? !playsOn : !use.allowed && !store.get(NO, false);
   now = { use, ask };
   subs.forEach((fn) => fn());

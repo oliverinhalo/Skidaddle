@@ -6,9 +6,10 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { _android } from 'playwright';
+import { Webview } from './webview.mjs';
 
 const PORT = 8792;
+const PAGE = 8793;
 const SITE = `http://localhost:${PORT}`;
 const APP = 'app.skiddadle';
 const SHOTS = 'test-results';
@@ -91,120 +92,147 @@ async function hostGame() {
   return bob;
 }
 
+/** A phone that was only just set up starts its own screens again once, as soon as it is off the charger. */
+async function settle() {
+  sh('dumpsys battery unplug');
+  let screens;
+  let since;
+  await until('the phone has settled', () => {
+    const now = sh('pidof com.android.systemui');
+    if (now !== screens) [screens, since] = [now, Date.now()];
+    return Date.now() - since > 15_000;
+  }, 120_000);
+}
+/** What Android runs for the app while its screen is off. Without it, the game stops a minute later. */
+const serves = () => /isForeground=true/.test(sh(`dumpsys activity services ${APP}`));
+/** When something happened, in the way that Android writes it down. */
+const clock = () => sh("date '+%m-%d %H:%M:%S.000'").trim();
+
 async function play() {
   await until('the site is up', async () => (await fetch(`${SITE}/api/where`)).ok);
   adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`);
   // With every permission that Android would ask for, because those questions are not what this is about.
   adb('install', '-r', '-g', process.argv[2]);
-  sh('settings put secure location_mode 3; cmd notification allow_listener none 2>/dev/null; input keyevent 82');
+  sh('settings put secure location_mode 3; input keyevent 82');
   stand(0, 0);
+  await settle();
   const bob = await hostGame();
 
   sh(`am start -W -n ${APP}/.MainActivity`);
-  const [device] = await _android.devices();
-  const open = async () => {
-    const page = await (await device.webView({ pkg: APP }, { timeout: 60_000 })).page();
-    page.setDefaultTimeout(45_000);
-    return page;
-  };
-  const ada = await open();
-  ada.on('pageerror', (e) => console.error(`Error on the page: ${e.message}`));
-  await ada.goto(`${SITE}/${bob.code}`);
-  await ada.getByLabel('Your name').fill('Ada');
-  await ada.getByRole('button', { name: 'Join game' }).click();
-  await ada.locator('.waiting-line').waitFor();
-  await ada.getByRole('button', { name: 'Turn on location' }).click();
+  let ada;
+  await until('the app opens', async () => {
+    adb('forward', `tcp:${PAGE}`, `localabstract:webview_devtools_remote_${sh(`pidof ${APP}`).trim()}`);
+    ada = new Webview(PAGE);
+    return ada.sees('.home');
+  });
+  const state = () => ada.run(() => `${document.visibilityState}, ${document.querySelector('.alarm') ? 'with' : 'without'} an alarm, at ${location.pathname}`);
+  await ada.send('Page.navigate', { url: `${SITE}/${bob.code}` });
+  await ada.type('input', 'Ada');
+  await ada.press('Join game');
+  await ada.shows('.waiting-line');
+  await ada.press('Turn on location');
   await until('the app knows where it is', () => bob.player('Ada')?.gps === 'ok');
+  await until('Android keeps the location going', serves);
 
   await part('background', async () => {
-    const asks = ada.getByText('Keep playing with the screen off');
+    const asks = ['*', 'Keep playing with the screen off'];
     const allowed = () => sh('dumpsys deviceidle whitelist').includes(APP);
-    await asks.waitFor();
+    await ada.shows(...asks);
     assert.ok(!allowed());
     shot('background');
-    await ada.getByRole('button', { name: 'Allow', exact: true }).click();
+    await ada.press('Allow');
     await sleep(1500);
     shot('question');
     await tap('Allow');
     await until('Android lets it run in the background', allowed);
-    await asks.waitFor({ state: 'detached' });
+    await ada.hides(...asks);
   });
 
   await part('restricted', async () => {
-    const off = ada.getByText('Background use is turned off');
+    const off = ['*', 'Background use is turned off'];
     await away(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND ignore`);
-    console.log(`     Android says ${sh(`cmd appops get ${APP} RUN_ANY_IN_BACKGROUND`).trim()}`);
-    console.log(`     the app says ${await ada.evaluate(async () => JSON.stringify(await window.Capacitor.Plugins.Shell.background()))}`);
-    await off.waitFor({ timeout: 15_000 });
+    await ada.shows(...off, 15_000);
     await until('everyone sees that this phone would stop', () => bob.player('Ada').stops);
     shot('restricted');
-    console.log('ok   it says when background use is turned off');
+    console.log(`ok   it says when background use is turned off (${serves() ? 'still' : 'no longer'} served)`);
     await away(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
-    await off.waitFor({ state: 'detached', timeout: 15_000 });
+    await ada.hides(...off, 15_000);
     await until('and that it would not any more', () => !bob.player('Ada').stops);
+    await until('and the location goes on with it', serves, 15_000);
   });
   sh(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
 
   await part('battery', async () => {
-    sh('dumpsys battery unplug; dumpsys battery set level 14');
+    sh('dumpsys battery set level 14');
     await until('everyone sees the battery is low', () => bob.player('Ada').battery === 14);
     shot('lobby');
     sh('dumpsys battery set level 80');
     await until('and that it is not any more', () => bob.player('Ada').battery === null);
   });
-  // Not on a charger, or the phone would never be as sleepy as one in a pocket.
-  sh('dumpsys battery unplug; dumpsys battery set level 80');
+  sh('dumpsys battery set level 80');
 
   bob.send({ t: 'pin', id: bob.player('Bob').id, pin: 'hunter' });
   bob.send({ t: 'pin', id: bob.player('Ada').id, pin: 'runner' });
   bob.send({ t: 'start' });
-  await ada.locator('.side-chip.side-runner').waitFor();
+  await ada.shows('.side-chip.side-runner');
   await part('awake', async () => {
     await until('the screen is held on', () => /mHoldScreenWindow=.*app\.skiddadle/.test(sh('dumpsys window')));
     await until('the phone is kept awake', () => /PARTIAL_WAKE_LOCK\s+'skiddadle:game'/.test(sh('dumpsys power')));
   });
-  await ada.locator('.reveal').waitFor({ state: 'detached' });
+  await ada.hides('.reveal');
+  await sleep(1000);
   shot('game');
 
   const awake = () => sh('dumpsys power').includes('mWakefulness=Awake');
   await part('pocket', async () => {
     sh('input keyevent 223');
     await until('the screen is off', () => !awake());
-    // Long enough for Android to have stopped an app that it does not want to run.
+    await sleep(3000);
+    // What Android does by itself after a minute, to an app that has nothing left to run for.
+    sh(`cmd activity make-uid-idle ${APP}`);
     await sleep(20_000);
+    console.log(`     the page is ${await state()}`);
     assert.ok(!awake(), 'the screen came on by itself');
+    assert.ok(serves(), 'Android no longer keeps the location going');
+    assert.ok(!/'skiddadle:game' DISABLED/.test(sh('dumpsys power')), 'Android no longer keeps the phone awake');
     assert.ok(!bob.player('Ada').lost && bob.player('Ada').online, 'the game lost sight of her with the screen off');
     console.log('ok   the game goes on with the screen off');
   });
+  const out = clock();
   await part('alarm', async () => {
     stand(0, 900);
-    await until('the alarm lights up the screen', awake);
+    try {
+      await until('the alarm lights up the screen', awake);
+    } finally {
+      console.log(`     the page is ${await state()}`);
+    }
     await sleep(1500);
     shot('alarm');
     await until('the game shows on top of the lock screen', () => /mCurrentFocus=.*app\.skiddadle/.test(sh('dumpsys window')));
-    await ada.locator('.alarm').waitFor();
+    await ada.shows('.alarm');
   });
-  await part('siren', () => until('the siren sounds as an alarm', () => sh('dumpsys audio').split('\n').some((line) => /AudioPlaybackConfiguration/.test(line) && /USAGE_ALARM/.test(line)), 20_000));
-  await part('buzz', () => until('it buzzes as an alarm', () => sh('dumpsys vibrator_manager').split('\n').some((line) => line.includes(APP) && /ALARM/.test(line)), 20_000));
-  for (const what of ['audio', 'vibrator_manager', 'window', 'power']) writeFileSync(`${SHOTS}/android-${what}.txt`, sh(`dumpsys ${what}`));
+  const lines = (what) => sh(`dumpsys ${what}`).split('\n').map((line) => line.trim());
+  await part('siren', () => until('the siren sounds as an alarm', () => lines('audio').some((line) => /^AudioPlaybackConfiguration.*state:started.*USAGE_ALARM/.test(line)), 30_000));
+  await part('buzz', () => until('it buzzes as an alarm', () => lines('vibrator_manager').some((line) => line.includes(APP) && /ALARM/.test(line) && line > out), 20_000));
+  for (const what of ['audio', 'vibrator_manager', 'window', 'power', `activity services ${APP}`]) writeFileSync(`${SHOTS}/android-${what.split(' ')[0]}.txt`, sh(`dumpsys ${what}`));
 
   // The rest takes a screen that is on.
   sh('input keyevent 224');
   stand(0, 0);
-  await ada.locator('.alarm').waitFor({ state: 'detached' });
+  await until('the alarm stops back inside', async () => !(await ada.sees('.alarm')));
   bob.send({ t: 'end' });
-  await ada.getByRole('button', { name: /^What happened/ }).waitFor();
+  await until('the game is over', () => ada.sees('button', 'What happened', true));
   await part('sleep', () => until('the phone may sleep again', () => !sh('dumpsys power').match(/Wake Locks:[\s\S]*?\n\n/)?.[0].includes('skiddadle:game')));
   shot('results');
 
-  await ada.getByRole('button', { name: 'Share the result' }).click();
-  await ada.locator('video.poster').waitFor({ timeout: 90_000 });
-  console.log(`     the video is ${await ada.locator('video.poster').evaluate(async (v) => {
-    const { size, type } = await (await fetch(v.src)).blob();
+  await ada.press('Share the result');
+  await ada.shows('video.poster', undefined, 90_000);
+  console.log(`     the video is ${await ada.run(async () => {
+    const { size, type } = await (await fetch(document.querySelector('video.poster').src)).blob();
     return `${size} bytes of ${type}`;
   })}`);
   shot('video');
-  await ada.getByRole('button', { name: 'Share', exact: true }).click();
+  await ada.press('Share');
   await until('Android asks which app to send it with', () => /mCurrentFocus=.*(chooser|resolver)/i.test(sh('dumpsys window')));
   await sleep(1500);
   shot('share');

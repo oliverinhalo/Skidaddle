@@ -6,14 +6,19 @@ let line: { open: boolean; lively: boolean };
 const post = vi.fn(async (_: { data: object }) => {});
 const send = vi.fn(() => line.open);
 const beat = vi.fn();
+/** Who is watching where the phone is, by number. */
+let watching: string[];
+let watches = 0;
 
 vi.mock('@capacitor/core', () => ({
   CapacitorHttp: { post: (o: { data: object }) => post(o) },
   registerPlugin: () => ({
     addWatcher: async (_: object, fn: (p: object) => void) => {
       fix = fn;
-      return 'id';
+      watching.push(String(++watches));
+      return String(watches);
     },
+    removeWatcher: async ({ id }: { id: string }) => void (watching = watching.filter((w) => w !== id)),
   }),
 }));
 vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: { requestPermissions: async () => {} } }));
@@ -39,6 +44,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   line = { open: true, lively: true };
+  watching = [];
   vi.stubGlobal('document', { hidden: true });
   vi.stubGlobal('window', { setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms), setInterval: () => 0 });
   ({ locator } = await import('../../src/client/location'));
@@ -87,4 +93,26 @@ it('does not wait for its turn when asked to hurry, but only says where we are w
   locator.share(false);
   locator.detour();
   expect(post.mock.calls.length).toBe(before + 1);
+});
+
+it('has the location service start again without a moment in between, and stays off when it was off', async () => {
+  const [first] = watching;
+  const renewed = locator.renew();
+  expect(watching).toContain(first);
+  await renewed;
+  expect(watching).toHaveLength(1);
+  expect(watching).not.toContain(first);
+  await walk(6);
+  expect(send).toHaveBeenCalled();
+  locator.stop();
+  expect(watching).toHaveLength(0);
+  await locator.renew();
+  expect(watching).toHaveLength(0);
+});
+
+it('is off when it was turned off while the service was starting again', async () => {
+  const renewed = locator.renew();
+  locator.stop();
+  await renewed;
+  expect(watching).toHaveLength(0);
 });

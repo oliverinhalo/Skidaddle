@@ -3,7 +3,7 @@ name: Apps
 # requests that touch the native projects use it to prove they still build.
 on:
   pull_request:
-    paths: ['android/**', 'ios/**', 'app-shell/**', 'capacitor.config.ts', 'package-lock.json', 'scripts/sync.mjs', 'scripts/shell.ts', 'src/client/platform.ts', 'test/android.mjs', '.github/workflows/apps.yml']
+    paths: ['android/**', 'ios/**', 'app-shell/**', 'capacitor.config.ts', 'package-lock.json', 'scripts/sync.mjs', 'scripts/shell.ts', 'src/client/platform.ts', 'test/android.mjs', 'test/webview.mjs', '.github/workflows/apps.yml']
   workflow_call:
     inputs:
       server_url: { type: string, required: true }
@@ -56,14 +56,8 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
-      - run: npm ci
-      - run: npm run build
-      - name: Build an app that opens the website on this computer
-        run: |
-          node scripts/sync.mjs android
-          sed -i "s#$SERVER_URL#http://localhost:8792#" android/app/src/main/assets/capacitor.config.json
-          (cd android && ./gradlew assembleDebug)
       - name: Start the phone
+        # First of all, so that it has got over its first start by the time the app is built.
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
@@ -77,10 +71,19 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n phone -k "$IMAGE" -d pixel_6
           nohup emulator -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio -camera-back none -memory 4096 > emulator.log 2>&1 &
-          phone=$!
-          for i in $(seq 200); do
-            kill -0 $phone || { cat emulator.log; exit 1; }
+          echo "PHONE=$!" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm run build
+      - name: Build an app that opens the website on this computer
+        run: |
+          node scripts/sync.mjs android
+          sed -i "s#$SERVER_URL#http://localhost:8792#" android/app/src/main/assets/capacitor.config.json
+          (cd android && ./gradlew assembleDebug)
+      - name: Wait for the phone
+        run: |
+          for i in $(seq 100); do
             [ "$(timeout 10 adb shell getprop sys.boot_completed 2> /dev/null)" = 1 ] && exit 0
+            kill -0 "$PHONE" || break
             sleep 3
           done
           tail -50 emulator.log

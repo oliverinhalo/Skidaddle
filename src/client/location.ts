@@ -108,28 +108,46 @@ class Locator {
     const { LocalNotifications } = await import('@capacitor/local-notifications');
     await LocalNotifications.requestPermissions().catch(() => {});
     try {
-      const id = await Background.addWatcher(
-        {
-          backgroundTitle: 'Skiddadle',
-          // It is up in the lobby too, where nobody is told yet.
-          backgroundMessage: 'Your location is only shared while you play.',
-          requestPermissions: true,
-          stale: false,
-          distanceFilter: 0,
-        },
-        (p, error) => {
-          if (error) {
-            this.stop();
-            this.update({ gps: 'denied' });
-          } else if (p) {
-            this.fix(p.latitude, p.longitude, p.accuracy, p.bearing);
-          }
-        },
-      );
-      this.stopWatch = () => void Background.removeWatcher({ id });
+      this.stopWatch = await this.watchNative();
     } catch {
       this.update({ gps: 'denied' });
     }
+  }
+
+  private async watchNative(): Promise<() => void> {
+    const id = await Background.addWatcher(
+      {
+        backgroundTitle: 'Skiddadle',
+        // It is up in the lobby too, where nobody is told yet.
+        backgroundMessage: 'Your location is only shared while you play.',
+        requestPermissions: true,
+        stale: false,
+        distanceFilter: 0,
+      },
+      (p, error) => {
+        if (error) {
+          this.stop();
+          this.update({ gps: 'denied' });
+        } else if (p) {
+          this.fix(p.latitude, p.longitude, p.accuracy, p.bearing);
+        }
+      },
+    );
+    return () => void Background.removeWatcher({ id });
+  }
+
+  /**
+   * Turning background use off takes away what keeps the location going with the screen off, and turning it on again does
+   * not bring that back. So ask for it anew, and only then let go of the old one.
+   */
+  async renew() {
+    const old = this.stopWatch;
+    if (!native || !old) return;
+    const stop = await this.watchNative().catch(() => null);
+    if (!stop) return;
+    if (this.stopWatch !== old) return stop();
+    this.stopWatch = stop;
+    old();
   }
 
   openSettings() {
