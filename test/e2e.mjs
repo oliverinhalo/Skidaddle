@@ -389,6 +389,11 @@ async function friends() {
   await poster.waitFor();
   assert.deepEqual(await poster.evaluate((img) => img.decode().then(() => [img.naturalWidth, img.naturalHeight])), [1080, 1350]);
   await ada.screenshot({ path: `${SHOTS}/poster.png` });
+  // As tall as Safari on an iPhone leaves it, with its bars showing. The way to send it on is there without looking for it.
+  await ada.setViewportSize({ width: 390, height: 664 });
+  const send = await ada.locator('.poster-sheet .slab').boundingBox();
+  assert.ok(send.y + send.height <= 664, `the button to share it ends at ${send.y + send.height} of 664`);
+  await ada.setViewportSize({ width: 390, height: 844 });
   await ada.press('Close');
   await ada.press('Play again');
   await bob.locator('.waiting-line').waitFor();
@@ -397,6 +402,17 @@ async function friends() {
 /** Two phones, two rounds: stop for someone who needs help, keep score, and set up the same game again. */
 async function rounds() {
   const ada = await phone('rounds-ada');
+  // Ada's phone can be told that the zone has shrunk to this much of what it is.
+  let shrunk = 1;
+  await ada.routeWebSocket(/\/api\//, (ws) => {
+    ws.connectToServer().onMessage((message) => {
+      if (shrunk === 1 || typeof message !== 'string' || !message.startsWith('{"t":"state"')) return ws.send(message);
+      const m = JSON.parse(message);
+      const { c, r } = m.game.live.from;
+      m.game.live.from = m.game.live.to = { c, r: r * shrunk };
+      ws.send(JSON.stringify(m));
+    });
+  });
   await ada.goto(SITE);
   await ada.press('Start a game');
   await ada.getByLabel('Your name').fill('Ada');
@@ -545,6 +561,28 @@ async function rounds() {
   await ada.locator('.pip-runner').first().waitFor({ state: 'detached' });
   await ada.waitForTimeout(1300);
   assert.ok(Math.abs(await close() - usual) < 3, `the map stayed where the help was: ${await close()} and not ${usual}`);
+
+  // It closes in with the zone, and is left alone once it has been moved by hand.
+  const ask = async () => {
+    await bob.press('Messages');
+    await bob.press('Ask to talk to everyone');
+    await bob.press('Close');
+    await ada.press('No', { exact: true });
+  };
+  shrunk = 0.5;
+  await ask();
+  await ada.waitForTimeout(6000);
+  const halved = await close();
+  // Not quite twice as far apart, because the words stay the same size.
+  assert.ok(halved > usual * 1.4, `the map did not close in with the zone: ${halved} after ${usual}`);
+  await ada.mouse.move(60, 300);
+  await ada.mouse.down();
+  await ada.mouse.move(90, 330, { steps: 5 });
+  await ada.mouse.up();
+  shrunk = 1;
+  await ask();
+  await ada.waitForTimeout(2500);
+  assert.ok(Math.abs(await close() - halved) < 3, `the map did not stay where it was put: ${await close()} after ${halved}`);
 
   // A record from an older version, with a part of it broken. It is put in now because a best is told only once.
   const remembered = (free) => bob.evaluate((free) => localStorage.setItem('skiddadle.record', JSON.stringify({ games: 3, far: 'broken', free })), free);

@@ -146,6 +146,10 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     return () => statusBarOn(null);
   }, [you.role, theme]);
   useClearance(map, panel, 76, () => map.fitZone({ pitch: PITCH }));
+  // It closes in with the zone, and makes way for the panel. Not while somebody is about to tap a spot on it.
+  useEffect(() => {
+    if (!placing && !mini) map.keepZone();
+  }, [map, tick, !placing, mini]);
 
   // Everyone this player may see, freshest knowledge first.
   const targets: Target[] = players
