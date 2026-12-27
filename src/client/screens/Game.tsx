@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { followAlarm } from '../alarm';
 import { keepAwake } from '../awake';
-import { type GameEvent, type Proof, SAYINGS, type StateMsg } from '../../shared/protocol';
+import { useLowBattery } from '../battery';
+import { type GameEvent, LOW_BATTERY, type Proof, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
 import { followBackground } from '../background';
@@ -64,6 +65,23 @@ export function Game({ state }: { state: StateMsg }) {
     const mine = state.players.find((p) => p.id === you.id);
     if (mine && mine.gps !== status) net.send({ t: 'gps', gps: status });
   }, [gps, link, game.practice]);
+  const battery = useLowBattery();
+  useEffect(() => {
+    if (game.practice || link !== 'open') return;
+    if (state.players.some((p) => p.id === you.id && p.battery !== battery)) net.send({ t: 'battery', low: battery });
+  }, [battery, link, game.practice]);
+  // Once when it gets low or the game starts, while the tip can still help, and once more when there is hardly any left.
+  const warned = useRef(Infinity);
+  useEffect(() => {
+    if (!running || !playing || game.practice) return void (warned.current = Infinity);
+    if (battery === null || battery > (warned.current === Infinity ? LOW_BATTERY : LOW_BATTERY / 2) || warned.current <= LOW_BATTERY / 2) return;
+    // Not while the screen is telling them who they are.
+    const id = setTimeout(() => {
+      warned.current = battery;
+      toast(`Your battery is at ${battery}%. The pocket screen uses the least.`, 'warn');
+    }, 6000);
+    return () => clearTimeout(id);
+  }, [battery, running, playing]);
   useEffect(() => {
     if (running && game.practice && game.zone && !locator.walking) {
       const mid = zoneCenter(game.zone);

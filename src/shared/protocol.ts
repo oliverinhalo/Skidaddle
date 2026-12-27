@@ -47,7 +47,12 @@ export interface PublicPlayer {
   wears: boolean;
   /** Which of `GameView.teams` they are in, if there are any. */
   team: number | null;
+  /** How much is left in their phone, once that is little. During a game only their own side is told. */
+  battery: number | null;
 }
+
+/** Percent. A phone with more than this gets through a game. */
+export const LOW_BATTERY = 20;
 
 /** What a round is worth. An objective or a rescue counts for every runner who was there for it. */
 export const POINTS = { away: 3, catch: 1, objective: 1, rescue: 1 };
@@ -291,6 +296,8 @@ export type Happening =
   /** The host gave someone a side in the middle of the round, or took them out. */
   | { kind: 'side'; id: string; role: Role }
   | { kind: 'left' | 'scan' | 'ghost' | 'decoy'; id: string }
+  /** Nothing was heard from their phone for a while, and then it was back. */
+  | { kind: 'quiet' | 'heard'; id: string }
   | { kind: 'exposed'; id: string; off?: true }
   | { kind: 'looted'; id: string; what: PowerUp }
   | { kind: 'paused'; id: string; help: boolean }
@@ -331,6 +338,8 @@ export type ClientMsg =
   | { t: 'leave' }
   | { t: 'name'; name: string }
   | { t: 'gps'; gps: Gps }
+  /** Percent, or null while there is enough left. */
+  | { t: 'battery'; low: number | null }
   | { t: 'loc'; lat: number; lng: number; acc: number }
   /** Where this phone was while it had no signal, by server time. Only the replay and the distance use it. */
   | { t: 'trail'; steps: Track }

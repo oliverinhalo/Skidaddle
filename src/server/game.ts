@@ -30,6 +30,7 @@ import {
   type Mark,
   NAME_LENGTH,
   NEAR_DBM,
+  LOW_BATTERY,
   OBJECTIVES_OPEN,
   OBJECTIVE_HOLD,
   OBJECTIVE_RANGE,
@@ -127,6 +128,7 @@ export interface Player {
   online: boolean;
   offlineAt: number;
   gps: Gps;
+  battery?: number | null;
   bot: boolean;
   fix: Fix | null;
   /** Last point counted towards distance, so GPS jitter does not add up. */
@@ -401,6 +403,25 @@ export class Game {
     // A pause is no time at all.
     if (d.log.length < LOG_KEPT) d.log.push({ ...what, at: (d.pause?.at ?? now) - d.startedAt });
   }
+  /** Signal can come and go all game long, and must not crowd out what people look for. */
+  private noteSignal(p: Player, lost: boolean, now: number) {
+    const { log } = this.d;
+    if (!p.fix || p.bot || p.role === 'out' || log.length >= LOG_KEPT / 2) return;
+    if (!lost) {
+      const last = log.findLast((e) => (e.kind === 'quiet' || e.kind === 'heard') && e.id === p.id);
+      if (last?.kind === 'quiet') this.note({ kind: 'heard', id: p.id }, now);
+      return;
+    }
+    // It takes a while to be sure, and other things may have happened since they were last heard.
+    const at = Math.max(0, this.played(p.fix.at));
+    log.splice(log.findLastIndex((e) => e.at <= at) + 1, 0, { kind: 'quiet', id: p.id, at });
+  }
+  /** How far into the round a moment was. A pause is no time at all, so all of it is the moment it began. */
+  private played(when: number): number {
+    const { startedAt, stops } = this.d;
+    const at = stops.find(([at, by]) => when >= at && when < at + by)?.[0] ?? when;
+    return at - startedAt + stops.reduce((sum, [from, by]) => (from >= at ? sum + by : sum), 0);
+  }
 
   // ---- joining and leaving -------------------------------------------------
 
@@ -578,6 +599,12 @@ export class Game {
         if (p.gps === m.gps) return;
         p.gps = m.gps;
         break;
+      case 'battery': {
+        const low = Number.isInteger(m.low) && m.low! >= 0 && m.low! <= LOW_BATTERY ? m.low : null;
+        if (low === (p.battery ?? null)) return;
+        p.battery = low;
+        break;
+      }
       case 'name': {
         lobby();
         const name = cleanName(m.name);
@@ -1135,6 +1162,7 @@ export class Game {
       if (lost === !!p.lost) continue;
       p.lost = lost;
       this.dirty = true;
+      this.noteSignal(p, lost, now);
     }
 
     if (now >= d.nextPing) {
@@ -1870,7 +1898,7 @@ export class Game {
       const [when, lat, lng] = step as [number, number, number];
       if (!(Math.abs(lat) <= 85 && Math.abs(lng) <= 180)) continue;
       if (d.stops.some(([at, by]) => when >= at && when < at + by)) continue;
-      const at = when - d.startedAt + d.stops.reduce((sum, [from, by]) => (from >= when ? sum + by : sum), 0);
+      const at = this.played(when);
       if (at < 0 || at > last) continue;
       this.tracks.push([id, at, round(lat), round(lng)]);
       used++;
@@ -2145,6 +2173,7 @@ export class Game {
         witness: p.witness,
         wears: !!p.wears,
         team: d.settings.teams ? p.team : null,
+        battery: !this.running || p.id === viewer.id || this.together(p, viewer) ? p.battery ?? null : null,
       })),
       pings,
       marks,

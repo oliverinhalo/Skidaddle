@@ -43,10 +43,11 @@ export const Shell = registerPlugin<ShellPlugin>('Shell');
 /** Apps installed before it existed do not have it. */
 export const hasShell = native && Capacitor.isPluginAvailable('Shell');
 /** Whether the installed app is new enough to have a given ability. */
-export const shellCan = (what: keyof ShellPlugin): boolean => {
+const can = (plugin: string, what: string): boolean => {
   const { PluginHeaders } = Capacitor as { PluginHeaders?: { name: string; methods: { name: string }[] }[] };
-  return hasShell && !!PluginHeaders?.find((p) => p.name === 'Shell')?.methods.some((m) => m.name === what);
+  return native && !!PluginHeaders?.find((p) => p.name === plugin)?.methods.some((m) => m.name === what);
 };
+export const shellCan = (what: keyof ShellPlugin): boolean => can('Shell', what);
 
 /** What someone sees of the game while the app is not in front. */
 export interface LiveView {
@@ -71,17 +72,26 @@ export interface LiveView {
  * The game outside the app. On Android, LivePlugin.java: a live notification, and a small floating map when
  * the app is left. On iPhones, LivePlugin.swift: a Live Activity on the lock screen and Dynamic Island.
  */
+export interface Charge {
+  percent: number;
+  charging: boolean;
+}
+
 export interface LivePlugin {
   /** Starts it, or changes what it says. Times are this phone's own clock, in milliseconds. */
   show(view: LiveView): Promise<void>;
   end(): Promise<void>;
   /** Whether leaving the app should shrink it to a small floating map. Android only. Java will not have a method called float. */
   floating(o: { on: boolean }): Promise<void>;
+  /** iPhone only: an Android page can ask by itself. */
+  battery(): Promise<Charge>;
   /** The app has become a small floating window, or stopped being one. */
   addListener(event: 'mini', fn: (e: { on: boolean }) => void): Promise<PluginListenerHandle>;
 }
 export const Live = registerPlugin<LivePlugin>('Live');
 export const hasLive = native && Capacitor.isPluginAvailable('Live');
+/** Whether the iPhone app can say how full the battery is. Nowhere else on an iPhone can. */
+export const liveKnowsBattery = can('Live', 'battery');
 /** Apps from before the live view never asked for the microphone, so nothing in the phone's settings can allow it. */
 export const tooOldToTalk = native && !hasLive;
 

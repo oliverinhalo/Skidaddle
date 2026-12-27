@@ -247,6 +247,9 @@ async function rounds() {
   await ada.locator('.big-code').waitFor();
   const code = new URL(ada.url()).pathname.slice(1);
   const bob = await phone('rounds-bob', { at: metres(50, 20), colorScheme: 'dark' });
+  await bob.addInitScript(() => {
+    navigator.getBattery = async () => Object.assign(new EventTarget(), { level: 0.14, charging: false });
+  });
   await bob.goto(`${SITE}/${code}`);
   await bob.getByLabel('Your name').fill('Bob');
   await bob.press('Join game');
@@ -297,6 +300,9 @@ async function rounds() {
   await bob.getByText(/It ends at the spot on the map/).waitFor();
   await bob.locator('.ghost-tag').getByText(/^Ends here/).waitFor();
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  // Ada can still tell him to charge it.
+  await ada.getByText('Bob’s battery is at 14%.').waitFor();
+  await ada.locator('.players').getByText('Battery 14%').waitFor();
   // Nobody is told off during a head start, so there is none.
   await ada.getByRole('button', { name: /More rules/ }).click();
   const less = ada.getByRole('button', { name: 'Less: Head start for runners' });
@@ -304,6 +310,7 @@ async function rounds() {
   await ada.press('Start the game');
   await ada.locator('.reveal').waitFor();
   await bob.locator('.reveal').waitFor({ state: 'detached' });
+  await bob.getByText('Your battery is at 14%.', { exact: false }).waitFor();
 
   await bob.locator('.ghost-tag').getByText('Ends here', { exact: true }).waitFor();
 

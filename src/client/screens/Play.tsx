@@ -813,7 +813,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
         {you.host && <p className="hint">Tap a player to change their side or remove them.</p>}
         <ul className="players in-game">
           {[...players].sort((a, b) => order[a.role] - order[b.role] || (a.team ?? 0) - (b.team ?? 0)).map((p) => {
-            const about = [game.teams?.list[p.team!]?.name, p.bot ? 'Bot' : !p.online ? 'Offline' : p.lost ? 'Signal lost' : p.catches ? `${p.catches} caught` : ''].filter(Boolean).join(' · ');
+            const about = [game.teams?.list[p.team!]?.name, p.bot ? 'Bot' : !p.online ? 'Offline' : p.lost ? 'Signal lost' : p.catches ? `${p.catches} caught` : '', p.battery !== null && `Battery ${p.battery}%`].filter(Boolean).join(' · ');
             const row = <>
               <i className={`mark ${p.role}`} />
               <span className="who"><b>{p.name}{p.id === you.id && ' (you)'}</b>{about && <small>{about}</small>}</span>

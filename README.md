@@ -30,8 +30,8 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Rounds**: play again with the same code and points add up: 3 for getting away, 1 for each catch and 1 for each objective. Random hunters are picked from whoever has hunted least.
 - **Afterwards**, watch the whole game replay on the map, jump to the first catch or the closest shave, and share a poster of the chase with no streets or place names on it.
 - **Back to the start**: when the game ends, an arrow and a distance lead you back to where you all set off.
-- **What happened** is a log of the whole game, minute by minute: every catch, who set whom free, scans, ghosts, objectives and pauses. Tap a line to watch it on the map.
-- **Past games**, on the first screen, keeps that log for your last 100 games, with the result, the zone and your own route. It also adds up your games, catches and distance, and tells you when you beat your own best. It is all kept only on your phone, and you can remove one game or clear everything.
+- **What happened** is a log of the whole game, minute by minute: every catch, who set whom free, scans, ghosts, objectives, pauses, and who lost their signal. Tap a line to watch it on the map.
+- **Past games**, on the first screen, keeps that log for your last 100 games, with the result, the zone and your own route. It also adds up your games, catches and distance, tells you when you beat your own best, and shows who you play with most and which of you catches the other. It is all kept only on your phone, and you can remove one game or clear everything.
 
 The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
 
@@ -109,6 +109,8 @@ The website works everywhere. The apps add three things: they keep sharing your 
 
 **Staying awake.** The screen stays on from the lobby until the game is over, on the website and in the apps, and if the phone lets go of it the game takes hold again. Nothing can stop the power button. If you press it, the Android app keeps the phone running and shows the game on top of the lock screen when you press it again. If a browser refuses to keep the screen on, the game tells you. **Pocket screen** is black, so it hardly uses the battery.
 
+**Low batteries.** Under 20% a phone says so: everyone sees it in the lobby, and the start bar names whoever should charge first. During the game only their own side sees it. Safari does not tell a website how full the battery is, so on an iPhone this needs the app.
+
 **In your pocket.** To save battery, Android stops apps it thinks nobody is using. So once your location is on, the Android app asks to be allowed to run in the background. Say no and the game still works, and **Background use** in the lobby and the game's menu brings the question back. iPhones ask by themselves, together with the location.
 
 **Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out the updater in `ShellPlugin.java` and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there. It is strict about `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` too.
@@ -131,7 +133,7 @@ Use `npm run android` the same way for Android Studio.
 | `src/client` | The website and apps: React, with MapLibre for the map |
 | `android`, `ios` | Capacitor shells that open the live website |
 | `.github/workflows/ship.yml` | Tests, deploys, checks the live site, then publishes the downloads |
-| `.github/workflows/apps.yml` | Builds the Android and iPhone apps |
+| `.github/workflows/apps.yml` | Builds the Android and iPhone apps, and plays a round in the Android one on a real Android before a change to it is merged |
 
 ```sh
 npm test            # rules, geometry, and a real server that gets killed mid-game

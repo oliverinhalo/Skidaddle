@@ -3,6 +3,7 @@ import { type LatLng, toXY } from '../../shared/geo';
 import { type Zone, zoneCenter } from '../../shared/zone';
 import { type PastGame, won } from '../history';
 import { type LogLine, fateOf, logLines } from '../log';
+import { rivals } from '../rivals';
 import { clock, metres, wide } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Sheet } from '../ui/kit';
@@ -16,6 +17,30 @@ function when(at: number): string {
   const day = new Date(at);
   const year = day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
   return day.toLocaleString(navigator.language, { weekday: year ? undefined : 'short', day: 'numeric', month: 'short', year, hour: 'numeric', minute: '2-digit' });
+}
+
+/** Enough to see at a glance. Who you met once is not what people look for. */
+const RIVALS = 5;
+
+/** Who you play with most, and who gets whom. */
+export function Rivals({ games }: { games: PastGame[] }) {
+  const all = useMemo(() => rivals(games), [games]);
+  const [more, setMore] = useState(false);
+  if (!all.length) return null;
+  return (
+    <section>
+      <table className="rivals">
+        <caption className="unseen">Who you play with, and how often you caught each other</caption>
+        <thead><tr><th scope="col">Playing with</th><th scope="col">You caught</th><th scope="col">Caught you</th></tr></thead>
+        <tbody>
+          {(more ? all : all.slice(0, RIVALS)).map((r) => (
+            <tr key={r.name}><th scope="row">{r.name}<small>{r.games} game{r.games === 1 ? '' : 's'}</small></th>{[r.yours, r.theirs].map((n, i) => <td key={i} className={n ? undefined : 'none'}>{n}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+      {!more && all.length > RIVALS && <button type="button" className="button past-more" onClick={() => setMore(true)}>Show all {all.length}</button>}
+    </section>
+  );
 }
 
 /** One row for each game. */

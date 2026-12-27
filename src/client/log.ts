@@ -53,6 +53,8 @@ export function logLines(round: {
       case 'taken': return { text: `${name(e.id)} took an objective, ${e.left ? `${e.left} to go` : 'the last one'}`, side: 'runner' };
       case 'side': return { text: `${name(e.id)} ${SIDES[e.role]}` };
       case 'left': return { text: `${name(e.id)} left` };
+      case 'quiet': return { text: `${name(e.id)} lost signal` };
+      case 'heard': return { text: `${name(e.id)} had signal again` };
       case 'scan': return { text: `${name(e.id)} used a scan`, side: 'hunter' };
       case 'ghost': return { text: `${name(e.id)} slipped a ping`, side: 'runner' };
       case 'decoy': return { text: `${name(e.id)} sent the hunters to a decoy`, side: 'runner' };
