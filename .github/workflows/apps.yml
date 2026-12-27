@@ -93,14 +93,22 @@ jobs:
             tail -50 emulator.log
             exit 1
           }
+          # Android takes the line down when it changes who is at this end of it, and for a moment after it has started.
+          as() {
+            for i in $(seq 20); do
+              [ "$(timeout 10 adb shell id -u 2> /dev/null)" = "$2" ] && return
+              timeout 10 adb "$1" || true
+              sleep 2
+            done
+            echo "The phone would not $1."
+            exit 1
+          }
           up
           # Android stops whatever does not answer within seconds, its own screens too. A computer this slow needs ten times as long.
-          adb root
-          adb wait-for-device
+          as root 0
           adb shell 'setprop ro.hw_timeout_multiplier 10; stop; setprop sys.boot_completed 0; start'
           up
-          adb unroot
-          adb wait-for-device
+          as unroot 2000
           adb shell getprop ro.hw_timeout_multiplier
       - run: node test/android.mjs android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
