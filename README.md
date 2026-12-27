@@ -21,6 +21,7 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Out of the zone** is the one thing that is loud: a siren, long hard buzzes and a flashing screen, every six seconds until you are back in. It also works without signal. In the apps it comes with a message on top of whatever else is there, and on Android it lights up the screen and sounds as loud as the alarm clock, even in silent mode. **Sound off** and **Buzz off** in the game's menu quiet it too.
 - **Voice** reads the hunt out loud, such as "Hunter, 70 metres, behind you". Turn it on in the menu, and use earphones if you are hiding. It works on iPhones too.
 - **Hold to talk.** Hunters talk to hunters and runners to runners, live, like a walkie-talkie. A separate button reaches everyone: the host has it, and anyone else can ask the host for it.
+- **Written out as well.** A few seconds later, what somebody said comes up as text for everyone who could hear it, and it stays in the messages. On a phone with its radio or sound off it is bigger, and with the phone in a pocket the apps send it as a notification.
 - **Messages** go to the same people as the two talk buttons, for when you have to keep quiet. **Team calls** send a ready-made one, and holding a finger on the map marks a spot for your side.
 - **Compass** turns the map with you and points to the nearest player, the zone or an objective.
 - **Outside the app**, the Android app shrinks to a small floating map when you leave it, and the game counts down on the lock screen. The iPhone app does the same on the lock screen and in the Dynamic Island.
@@ -59,7 +60,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. Browsers only share location with `localhost` or `https` pages, so to test on real phones, put it online.
+Open http://localhost:5173. Talk is not written out here, because the speech model only runs at Cloudflare. Browsers only share location with `localhost` or `https` pages, so to test on real phones, put it online.
 
 ## Set it up once
 
@@ -78,6 +79,8 @@ Two optional extras, in the same place:
 | `SERVER_URL` | Variable | Your own domain, such as `https://play.example.com`, once you have added it to the Worker in Cloudflare |
 
 If your token can reach more than one Cloudflare account, also add the secret `CLOUDFLARE_ACCOUNT_ID`.
+
+**Speech to text** needs no setup. It uses [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/), which every Cloudflare account has, with 10,000 free units a day. That is about 214 minutes of talk, for all your games together, and one game can use at most 40. When they run out, people still hear each other and only the text stops, until midnight UTC. On Cloudflare's paid plan it carries on, for about 3 cents an hour of talk.
 
 ## What updates by itself
 
@@ -118,6 +121,7 @@ Use `npm run android` the same way for Android Studio.
 | `src/shared` | Rules, geometry and message types used by both sides |
 | `src/server/game.ts` | The whole game as plain code, with no networking. `canSeeLive` and `canSeePings` decide who sees whom |
 | `src/server/index.ts` | The Cloudflare Worker, with one Durable Object per game code |
+| `src/server/scribe.ts` | Turns what people say into text, with Cloudflare's speech model |
 | `src/client` | The website and apps: React, with MapLibre for the map |
 | `android`, `ios` | Capacitor shells that open the live website |
 | `.github/workflows/ship.yml` | Tests, deploys, checks the live site, then publishes the downloads |
@@ -135,8 +139,9 @@ npm run build && npm run e2e   # whole games in real browsers
 - The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed, or has asked for help. It is not hidden in the app: it is not there.
 - Bluetooth is only for the apps, only during a game, and only if you allow it. Hunters' phones send out a number that is new in every round and says nothing about who they are. Runners' phones only listen, so nobody can find a runner this way, and only the runner's own phone can say that a hunter was right beside it.
 - If a runner says they were not caught, whoever decides is told about how far apart the two phones were, and nobody else is.
-- What you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button. Messages are kept with the game, so that somebody who reconnects can read them.
-- Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound.
+- The sound of what you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button.
+- Your server also sends that sound to a speech model at Cloudflare, [Whisper](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/), which turns it into text. It holds a few seconds at a time in memory for that, then lets them go. The text is kept with the game, as messages are, so that somebody who reconnects can read it.
+- Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound. The text goes to the people who could hear it, and nobody else.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
 - **Past games** stay on the phone of whoever played, and nowhere else: who won, what happened when, and that person's own route. Nobody else's route is kept.
 - **Same as last time** and **Your zones** keep the host's last game, and the last 8 zones they played in, on their own phone. A zone goes to your server only when the host picks it.
