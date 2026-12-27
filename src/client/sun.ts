@@ -19,9 +19,11 @@ export function sunHeight(when: number, { lat, lng }: LatLng): number {
 /** The sun is this far down when the last of the light goes, about half an hour after it sets. */
 const DARK = -6;
 
+export const isDark = (when: number, at: LatLng) => sunHeight(when, at) < DARK;
+
 /** When it gets dark there, if that is between these two times. Null as well if it is dark already. */
 export function darkBetween(from: number, to: number, at: LatLng): number | null {
-  if (sunHeight(from, at) < DARK) return null;
-  for (let when = from; when <= to; when += 60_000) if (sunHeight(when, at) < DARK) return when;
+  if (isDark(from, at)) return null;
+  for (let when = from; when <= to; when += 60_000) if (isDark(when, at)) return when;
   return null;
 }

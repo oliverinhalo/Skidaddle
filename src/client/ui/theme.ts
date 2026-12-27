@@ -4,9 +4,11 @@ import { native, store } from '../platform';
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
 let choice = store.get<Theme | null>('theme', null);
+/** Whether it is dark where the game is. */
+let outside = false;
 const subs = new Set<() => void>();
 
-const current = (): Theme => choice ?? (dark.matches ? 'night' : 'day');
+const current = (): Theme => choice ?? (dark.matches || outside ? 'night' : 'day');
 
 /** What the clock and battery sit on in the apps, when it is not the plain background. */
 let under: 'light' | 'dark' | null = null;
@@ -29,6 +31,15 @@ function apply() {
 }
 dark.addEventListener('change', apply);
 apply();
+
+/** A bright screen gives a runner away in the dark. Says whether this changed the colours, which it never does for someone who chose them. */
+export function darkOutside(now: boolean): boolean {
+  const was = current();
+  outside = now;
+  if (current() === was) return false;
+  apply();
+  return true;
+}
 
 export function toggleTheme() {
   choice = current() === 'night' ? 'day' : 'night';

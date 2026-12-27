@@ -18,7 +18,8 @@ import { SERVER, native } from '../platform';
 import { amWaiting, isNews, mySide } from '../rescue';
 import { standingLine, standings, withMe } from '../teams';
 import { clearNews, clearToasts, toast } from '../ui/kit';
-import { useTheme } from '../ui/theme';
+import { isDark } from '../sun';
+import { darkOutside, useTheme } from '../ui/theme';
 import { speak } from '../voice';
 import { followWitness } from '../witness';
 import { Lobby } from './Lobby';
@@ -47,6 +48,20 @@ export function Game({ state }: { state: StateMsg }) {
     return () => engine.destroy();
   }, []);
   useEffect(() => map?.setTheme(theme), [map, theme]);
+  useEffect(() => {
+    if (!running || game.practice) return;
+    const look = () => {
+      const zone = net.get().state?.game.zone;
+      const dark = !!zone && isDark(net.now(), zoneCenter(zone));
+      if (darkOutside(dark) && dark) toast('It is dark outside, so night colours are on.');
+    };
+    // Not while the screen is telling them who they are.
+    const first = setTimeout(look, 6000), every = setInterval(look, 60_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(every);
+    };
+  }, [running, game.practice]);
   // The map of the zone, for places with no signal. Practice is played from one spot.
   const toKeep = game.zone && game.phase !== 'ended' && !game.practice && link === 'open' ? JSON.stringify(game.zone) : '';
   useEffect(() => (map && toKeep ? keepMap(JSON.parse(toKeep) as Zone, map.askAgain) : undefined), [map, toKeep]);

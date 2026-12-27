@@ -1905,6 +1905,7 @@ async function layouts() {
   const lng = Array.from({ length: 720 }, (_, i) => i / 2 - 180).find((lng) => Math.abs((darkBetween(Date.now(), soon + 3_600_000, { lat: 40, lng }) ?? 0) - soon) < 2 * 60_000);
   const ada = await phone('layout-mouse', { at: { latitude: 40, longitude: lng, accuracy: 6 }, viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
   const bob = await phone('layout-hunter', { at: { latitude: 40, longitude: lng + 0.0024, accuracy: 6 } });
+  await bob.clock.install();
   await ada.goto(SITE);
   await ada.press('Start a game');
   await ada.getByLabel('Your name').fill('Ada');
@@ -1923,6 +1924,8 @@ async function layouts() {
   // A short game is over before that.
   await ada.getByRole('button', { name: /^Blitz/ }).click();
   await Promise.all([ada, bob].map((p) => p.getByText(/^Dark by/).waitFor({ state: 'detached' })));
+  // For Bob it is dark by the time they play, and that phone was never told which colours to use.
+  await bob.clock.setSystemTime(soon + 10 * 60_000);
   await ada.getByRole('button', { name: /More rules/ }).click();
   for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
   await ada.press('Start the game');
@@ -1937,6 +1940,13 @@ async function layouts() {
   const at = await looks();
   await button.hover();
   assert.deepEqual(await looks(), { on: true, veil: true, ink: at.ink }, 'a button under the mouse');
+  const colours = (page) => page.evaluate(() => document.documentElement.dataset.theme);
+  await bob.waitForFunction(() => document.documentElement.dataset.theme === 'night');
+  await bob.screenshot({ path: `${SHOTS}/dark-outside.png` });
+  assert.equal(await colours(ada), 'day', 'night colours in daylight');
+  await bob.press('Menu');
+  await bob.press('Night');
+  assert.equal(await colours(bob), 'day', 'nobody can have it bright in the dark');
 }
 
 /** An open page moves to a new version by itself, but never in the middle of a game. */
