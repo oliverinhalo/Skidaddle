@@ -514,7 +514,7 @@ export class Game {
     const taken = new Set(this.d.players.filter((p) => !p.left).map((p) => p.name.toLowerCase()));
     if (!taken.has(name.toLowerCase())) return name;
     for (let i = 2; ; i++) {
-      const next = `${[...name].slice(0, NAME_LENGTH - 3).join('')} ${i}`;
+      const next = `${cut(name, NAME_LENGTH - 3)} ${i}`;
       if (!taken.has(next.toLowerCase())) return next;
     }
   }
@@ -2214,9 +2214,24 @@ const secondsTo = (at: number, now: number) => {
 
 export function cleanName(name: unknown): string {
   const s = typeof name === 'string' ? name : '';
-  // The odd ones out are letters that draw nothing, so they make names nobody can see.
-  const clean = s.replace(/[\p{C}\s\u115F\u1160\u2800\u3164\uFFA0]+/gu, ' ').trim();
-  return [...clean].slice(0, NAME_LENGTH).join('').trim() || 'Player';
+  // The odd ones out are letters that draw nothing, so they make names nobody can see. The joiners in a Persian name or
+  // in a family of emoji draw nothing either, but without them it falls apart.
+  const clean = s.replace(
+    /((?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{M}\p{Script=Arabic}])[\u200C\u200D](?=[\p{Extended_Pictographic}\p{L}]))|[\p{C}\s\u115F\u1160\u2800\u3164\uFFA0]+/gu,
+    (_, joiner?: string) => joiner ?? ' ',
+  ).trim();
+  return cut(clean, NAME_LENGTH) || 'Player';
+}
+
+/** Never through the middle of what people see as one character. */
+function cut(name: string, length: number): string {
+  let out = '';
+  for (const { segment } of new Intl.Segmenter().segment(name)) {
+    if ([...out, ...segment].length > length) break;
+    out += segment;
+  }
+  // One character made of more than that is somebody being clever.
+  return (out || [...name].slice(0, length).join('')).trim();
 }
 
 /** How far off the distance between two phones can be, in metres. */

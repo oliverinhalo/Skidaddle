@@ -8,7 +8,7 @@ import { turnBetween } from '../heading';
 import { nextPingOf } from '../live';
 import type { Me } from '../location';
 import { type Sight, type Spotted, reach, sightsFrom } from '../sights';
-import { clock, metres } from '../ui/format';
+import { clock, initialOf, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import './compass.css';
 
@@ -100,7 +100,7 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
               style={{ '--to': `${s.way}deg`, '--out': out(s.metres) } as React.CSSProperties}
               aria-label={`${s.name}, ${metres(s.metres)}, ${wayWords(s.way, facing)}`} aria-pressed={s === main}
               onClick={() => setPick(s.id === pick ? null : s.id)}>
-              <b>{s.kind === 'control' ? s.number : s.kind === 'hunter' || s.kind === 'runner' || s.kind === 'waiting' ? [...s.name][0]?.toUpperCase() : ''}</b>
+              <b>{s.kind === 'control' ? s.number : s.kind === 'hunter' || s.kind === 'runner' || s.kind === 'waiting' ? initialOf(s.name) : ''}</b>
             </button>
           ))}
           {main && <Needle sight={main} />}

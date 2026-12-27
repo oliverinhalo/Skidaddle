@@ -151,6 +151,15 @@ describe('lobby', () => {
     expect(second).not.toMatch(/\p{Cs}/u);
     // Letters that draw nothing, sold online as invisible names.
     expect(game.join('\u3164\u2800\uFFA0', undefined, now).name).toBe('Player');
+    expect(game.join('\u3164\u200D\u3164', undefined, now).name).toBe('Player 2');
+    expect(game.join('B\u200Do\u200Db', undefined, now).name).toBe('B o b');
+  });
+
+  it('does not take a name apart', () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}', persian = '\u0639\u0644\u06CC\u200C\u0631\u0636\u0627';
+    expect(game.join(persian, undefined, now).name).toBe(persian);
+    expect(game.join(`${family} ${family} ${family}`, undefined, now).name).toBe(`${family} ${family}`);
+    expect(game.join(`${family} ${family}`, undefined, now).name).toBe(`${family} 2`);
   });
 });
 
