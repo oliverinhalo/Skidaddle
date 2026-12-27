@@ -1,30 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { POINTS, type Proof, type PublicPlayer, type StateMsg } from '../../shared/protocol';
-import { rescueOn } from '../../shared/settings';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { LAST_TEAM, POINTS, type PublicPlayer, type StateMsg } from '../../shared/protocol';
+import { infectionOn, rescueOn } from '../../shared/settings';
 import { zoneStateAt } from '../../shared/zone';
 import { useBack } from '../back';
+import { useKept } from '../history';
+import { fateOf, logLines } from '../log';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { type Moment, momentsOf, placeAt, waitingAt } from '../moments';
 import { net, useNet } from '../net';
 import { objectiveVerdict } from '../objectives';
 import { native } from '../platform';
 import { useBest } from '../record';
+import { standingLine, standings } from '../teams';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet, toast, useClearance } from '../ui/kit';
 import { placeNames } from '../ui/labels';
+import { LogList } from './PastGames';
 import { drawPoster } from './poster';
 import { TalkLine } from './Talk';
+import { TeamTable, teamColour } from './Teams';
 import { WayBackLine, useWayBack } from './WayBack';
 
 /** However long the game was, its replay takes about this long. */
 const REPLAY_SECONDS = 30;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
-
-/** How a catch was settled, unless the runner simply agreed or showed their code. */
-const SETTLED: Partial<Record<Proof, string>> = {
-  phones: ', phones side by side', touch: ', by their tag', near: ', who stayed close', judge: ', after a ruling',
-};
 
 export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
@@ -38,8 +38,9 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const [playing, setPlaying] = useState(!still.matches);
   const head = useRef(game.startedAt);
   const span = Math.max(1000, game.endedAt - game.startedAt);
-  const infection = game.settings.infection;
+  const infection = infectionOn(game.settings);
   const best = useBest(state, replay);
+  useKept(state, replay);
 
   const { way, back } = useWayBack(replay, game.startedAt, game.practice);
   const [homing, setHoming] = useState(false);
@@ -145,6 +146,16 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     setPlaying(true);
     if (m.place) map.goTo(m.place, 17);
   };
+  const lines = useMemo(() => (replay?.log ? logLines({ ...game, log: replay.log, players, teams: game.teams?.list ?? null }) : []), [replay]);
+  const [listed, setListed] = useState(false);
+  /** Shows the map a little before something in the log, and plays on from there. */
+  const goTo = (at: number) => {
+    stopHoming();
+    panel.current?.scrollTo({ top: 0 });
+    map.fitZone({ pitch: 30 });
+    setAt(Math.max(0, at / span - 0.03));
+    setPlaying(true);
+  };
   const called = (id: string | null) => players.find((p) => p.id === id)?.name ?? 'someone';
 
   const survived = (p: PublicPlayer) => (p.caughtAt ?? game.endedAt) - game.startedAt;
@@ -168,13 +179,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   }, [players]);
 
   const row = (p: PublicPlayer) => {
-    const by = players.find((q) => q.id === p.caughtBy)?.name;
-    const fate =
-      p.startRole === 'hunter' ? `${p.catches} caught`
-        : p.caughtAt === null ? (game.winner === 'runners' ? 'Got away' : 'Not caught')
-        : p.caughtHow === 'left' ? `Left after ${clock(survived(p))}`
-        : p.caughtHow === 'zone' ? `Zone got them at ${clock(survived(p))}`
-        : `Caught at ${clock(survived(p))}${by ? ` by ${by}` : ''}${(!game.practice && p.caughtProof && SETTLED[p.caughtProof]) || ''}`;
+    const fate = fateOf(p, { ...game, players });
     const freed = replay?.freed.filter((f) => f.id === p.id).length ?? 0;
     return (
       <li key={p.id}>
@@ -189,11 +194,14 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     );
   };
 
+  const points = `${POINTS.away} points for getting away${game.settings.objectives > 0 ? ' with every objective taken' : ''}, ${POINTS.catch} for each catch${game.settings.objectives > 0 ? `, ${POINTS.objective} for each objective` : ''}${rescueOn(game.settings) ? `, ${POINTS.rescue} for each friend set free` : ''}`;
+
   return (
     <div ref={panel} className="panel results">
       <header className={`verdict side-${game.winner === 'hunters' ? 'hunter' : 'runner'}`}>
         <h1>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
         <p>{objectiveVerdict(game, players) ?? (game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`)}</p>
+        {game.teams && <p>{standingLine(standings(state))}</p>}
         {best && <p className="best">{best}</p>}
       </header>
       {way && (
@@ -231,10 +239,17 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         )}
         <button type="button" className="button poster-button" disabled={!replay} onClick={makePoster}><Icon name="share" /> Share the result</button>
       </> : <p className="aside latecomer">You joined after this game, so its map stays private. You are in for the next one.</p>}
+      {lines.length > 0 && <section>
+        <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
+          What happened <Icon name="chevron" turn={listed ? 180 : 0} />
+        </button>
+        {listed && <LogList lines={lines} onPick={goTo} />}
+      </section>}
       <TalkLine state={state} />
+      {game.teams && <TeamTable state={state}>{points}, and {LAST_TEAM} for the last team standing when nobody gets away.</TeamTable>}
       {game.rounds > 1 && !game.practice && (
         <section>
-          <h2>After {game.rounds} rounds</h2>
+          <h2>{game.teams ? 'Each player' : `After ${game.rounds} rounds`}</h2>
           <ol className="table">
             {[...players].filter((p) => p.online || p.points).sort((a, b) => b.points - a.points).map((p, _, all) => (
               <li key={p.id} className={p.id === you.id ? 'mine' : ''}>
@@ -243,16 +258,24 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
               </li>
             ))}
           </ol>
-          <p className="aside">{POINTS.away} points for getting away{game.settings.objectives > 0 && ' with every objective taken'}, {POINTS.catch} for each catch{game.settings.objectives > 0 && `, ${POINTS.objective} for each objective`}{rescueOn(game.settings) && `, ${POINTS.rescue} for each friend set free`}.</p>
+          {!game.teams && <p className="aside">{points}.</p>}
         </section>
       )}
       <section>
-        <h2>Runners</h2>
-        <ul className="players scores">{runners.map(row)}</ul>
-        <h2>Hunters</h2>
-        <ul className="players scores">{hunters.map(row)}</ul>
+        {game.teams ? standings(state).map((t) => {
+          const members = [...hunters, ...runners].filter((p) => p.team === t.id);
+          return members.length > 0 && <Fragment key={t.id}>
+            <h2 className="team-name" style={teamColour(t.id)}><i className="bib" />{t.name}</h2>
+            <ul className="players scores">{members.map(row)}</ul>
+          </Fragment>;
+        }) : <>
+          <h2>Runners</h2>
+          <ul className="players scores">{runners.map(row)}</ul>
+          <h2>Hunters</h2>
+          <ul className="players scores">{hunters.map(row)}</ul>
+        </>}
       </section>
-      <p className="hint">Locations from this game are deleted within 6 hours.</p>
+      <p className="hint">Everyone's locations are deleted within 6 hours. What happened stays on this phone, with your own route.</p>
       <footer className="start-bar">
         {you.host ? <button type="button" className="slab go" onClick={() => net.send({ t: 'again' })}>Play again</button>
           : <p>Stay here to play again when the host is ready.</p>}
@@ -261,7 +284,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
       {poster && <PosterSheet {...poster} onClose={() => setPoster(null)} />}
       {leaving && (
         <Sheet title="Leave this game?" onClose={() => setLeaving(false)}>
-          <p className="aside">You cannot watch it again after you leave.</p>
+          <p className="aside">You cannot watch the replay again after you leave. What happened stays under Past games.</p>
           <button type="button" className="slab course" onClick={() => net.leave()}>Leave game</button>
         </Sheet>
       )}

@@ -18,11 +18,14 @@ import {
   GRAB_RANGE,
   type GameEvent,
   type Gps,
+  type Happening,
+  LAST_TEAM,
   LINES_KEPT,
   LINE_LENGTH,
   type Lead,
   type Line,
   type LivePositions,
+  type LogEntry,
   MAX_PLAYERS,
   type Mark,
   NAME_LENGTH,
@@ -47,10 +50,12 @@ import {
   type Side,
   type StateMsg,
   TOUCH_DBM,
+  TRAIL_PART,
   type Waiting,
   isKey,
 } from '../shared/protocol';
-import { DEFAULTS, type Settings, huntersFor, mergeSettings, objectivesFor, rescueOn } from '../shared/settings';
+import { DEFAULTS, type Settings, huntersFor, infectionOn, mergeSettings, objectivesFor, rescueOn } from '../shared/settings';
+import { TEAM_NAMES, type Team, newTeams } from '../shared/teams';
 import {
   type Zone,
   type ZonePlan,
@@ -89,6 +94,11 @@ const RUN = 4;
 /** Runners hear that the same rescue has begun no more often than this. */
 const FREEING_EVERY = 30_000;
 const FREED_KEPT = 200;
+/** Everything of a long evening with a full house, and still small enough to save every few seconds. */
+const LOG_KEPT = 500;
+/** Steps one phone may add to a round afterwards. A message counts as a few, however short it is. */
+const FILL_LIMIT = 8000;
+const FILL_LEAST = 40;
 /** Bluetooth comes and goes with every turn of a body, so what was heard stays true for this long. */
 const HEARD_FRESH = 10_000;
 /** Automatic catches: shorter than they take, so that nobody is caught who has already got away. Phones tell every 2 s. */
@@ -171,6 +181,8 @@ export interface Player {
   claimAfter: number;
   /** Automatic catches: the hunter who is right next to this runner, and when that is a catch. */
   grab: { by: string; at: number } | null;
+  /** Kept when teams are off, so that turning them on again changes nothing. -1 has never been in one. */
+  team: number;
 }
 
 /** `held` is in milliseconds here. */
@@ -184,7 +196,7 @@ interface Spot extends LatLng {
 type Kept = Line & { for: string[] | null };
 
 /** What is kept of someone whose phone was asleep when the next round was set up. */
-type Away = Pick<Player, 'id' | 'token' | 'name' | 'points' | 'hunts'>;
+type Away = Pick<Player, 'id' | 'token' | 'name' | 'points' | 'hunts' | 'team'>;
 
 export interface GameData {
   code: string;
@@ -219,9 +231,17 @@ export interface GameData {
   lineId: number;
   /** Timed from the start of the round, like the routes. */
   freed: Freed[];
+  /** What happened in this round, timed from its start. */
+  log: LogEntry[];
+  /** When the clock stood still, and for how long, by the time on the wall. */
+  stops: [at: number, by: number][];
   claims: Claim[];
   /** What every hunter's beacon in this round starts with. */
   beacons: string;
+  /** As many as there can be. The first `settings.teams` of them play. */
+  teams: Team[];
+  /** The team that hunts. Until the start, null unless the host picked one. */
+  hunting: number | null;
 }
 
 export interface Outgoing {
@@ -247,6 +267,8 @@ export class Game {
   /** Players who need a fresh state when nobody else does. */
   fresh = new Set<string>();
   tracks: Step[] = [];
+  /** How much each phone has sent of where it was without signal, so that nobody can fill the storage. */
+  private filled = new Map<string, number>();
   /** Something beyond live positions changed, so everyone needs a fresh state. */
   dirty = false;
   /** Somebody is not where they were. */
@@ -276,8 +298,12 @@ export class Game {
     d.lines ??= [];
     d.lineId ??= 0;
     d.freed ??= [];
+    d.log ??= [];
+    d.stops ??= [];
     d.claims ??= [];
     d.beacons ??= '';
+    d.teams ??= newTeams();
+    d.hunting ??= null;
     for (const p of d.players) {
       p.mark ??= null;
       p.lead ??= null;
@@ -291,6 +317,7 @@ export class Game {
       p.heard ??= {};
       p.wears ??= null;
       p.grab ??= null;
+      p.team ??= -1;
     }
   }
 
@@ -328,8 +355,12 @@ export class Game {
       lines: [],
       lineId: 0,
       freed: [],
+      log: [],
+      stops: [],
       claims: [],
       beacons: '',
+      teams: newTeams(),
+      hunting: null,
     };
   }
 
@@ -350,8 +381,25 @@ export class Game {
     return p.wait ? 'runner' : p.role;
   }
 
+  /** Whether they have nothing to hide from each other. Two teams of runners are after the same prize. */
+  private together(a: Player, b: Player): boolean {
+    const side = this.side(a);
+    return side === this.side(b) && (side === 'out' || this.mates(a, b));
+  }
+
+  private mates(a: Player, b: Player): boolean {
+    return !this.d.settings.teams || a.team === b.team;
+  }
+
   private tell(event: GameEvent, who: (p: Player) => boolean = () => true) {
     for (const p of this.d.players) if (!p.bot && who(p)) this.outbox.push({ to: p.id, event });
+  }
+
+  /** Writes it down for afterwards. Nobody gets to see it before the round is over. */
+  private note(what: Happening, now: number) {
+    const { d } = this;
+    // A pause is no time at all.
+    if (d.log.length < LOG_KEPT) d.log.push({ ...what, at: (d.pause?.at ?? now) - d.startedAt });
   }
 
   // ---- joining and leaving -------------------------------------------------
@@ -379,6 +427,7 @@ export class Game {
     }
     if (!this.player(d.hostId) || (hostKey && hostKey === d.hostKey)) this.setHost(p.id);
     d.players.push(p);
+    this.seat();
     if (d.practice && d.players.length === 1) this.setBots(4);
     this.tell({ kind: 'joined', id: p.id }, (q) => q.id !== p.id);
     if (this.running) this.tell({ kind: 'late', id: p.id }, (q) => q.id === d.hostId);
@@ -434,6 +483,7 @@ export class Game {
       wears: null,
       claimAfter: 0,
       grab: null,
+      team: -1,
     };
   }
 
@@ -475,6 +525,7 @@ export class Game {
       // The old key would let someone who was removed watch the rest of the game.
       p.token = randomId(24);
       if (this.running) {
+        if (p.role !== 'out' || p.wait) this.note({ kind: 'left', id }, now);
         if (p.role === 'runner') this.takeOut(p, null, 'left', now, null, 'out');
         else p.role = 'out';
         p.wait = null;
@@ -540,7 +591,7 @@ export class Game {
       case 'settings':
         host();
         lobby();
-        d.settings = mergeSettings(d.settings, m.patch);
+        this.change(m.patch);
         break;
       case 'zone': {
         host();
@@ -556,6 +607,35 @@ export class Game {
         const q = this.player(m.id);
         if (!q || !['auto', 'hunter', 'runner'].includes(m.pin)) return;
         q.pin = m.pin;
+        break;
+      }
+      case 'team': {
+        if (m.id !== id) host();
+        lobby();
+        const q = this.player(m.id);
+        if (!q || !this.isTeam(m.team)) return;
+        q.team = m.team;
+        break;
+      }
+      case 'shuffle':
+        host();
+        lobby();
+        if (!d.settings.teams) return;
+        this.shuffle();
+        break;
+      case 'hunting':
+        host();
+        lobby();
+        if (!this.isTeam(m.team)) return;
+        d.hunting = m.team;
+        break;
+      case 'teamName': {
+        lobby();
+        if (!this.isTeam(m.team)) return;
+        if (p.team !== m.team) host();
+        const name = typeof m.name === 'string' && m.name.trim() ? cleanName(m.name) : TEAM_NAMES[m.team];
+        if (this.teams.some((t, i) => i !== m.team && t.name.toLowerCase() === name.toLowerCase())) throw new Refused('There is already a team called that.');
+        d.teams[m.team].name = name;
         break;
       }
       case 'bots':
@@ -599,6 +679,7 @@ export class Game {
         d.pause ??= { at: now, by: id, help: [] };
         if (help) d.pause.help.push(id);
         this.tell({ kind: 'paused', id, help });
+        this.note({ kind: 'paused', id, help }, now);
         break;
       }
       case 'ok':
@@ -611,6 +692,7 @@ export class Game {
         if (!d.pause) return;
         this.unpause(now);
         this.tell({ kind: 'resumed' });
+        this.note({ kind: 'resumed' }, now);
         break;
       case 'catch':
         playing();
@@ -676,6 +758,7 @@ export class Game {
         if (p.powerups.scan < 1) throw new Refused('No scans left.');
         p.powerups.scan--;
         this.tell({ kind: 'scan', id });
+        this.note({ kind: 'scan', id }, now);
         this.ping(now);
         break;
       case 'say': {
@@ -685,7 +768,7 @@ export class Game {
         if (now - p.saidAt < SAY_EVERY) return;
         p.saidAt = now;
         const what: Saying = m.what;
-        return this.tell({ kind: 'said', id, what }, (q) => this.side(q) === side && q.id !== id);
+        return this.tell({ kind: 'said', id, what }, (q) => this.together(p, q) && q.id !== id);
       }
       case 'mark': {
         playing();
@@ -700,7 +783,7 @@ export class Game {
         if (now - p.saidAt < SAY_EVERY) return;
         p.saidAt = now;
         p.mark = { lat: round(at.lat), lng: round(at.lng), at: now, until: now + MARK_LASTS };
-        this.tell({ kind: 'marked', id }, (q) => this.side(q) === side && q.id !== id);
+        this.tell({ kind: 'marked', id }, (q) => this.together(p, q) && q.id !== id);
         break;
       }
       case 'text':
@@ -752,7 +835,7 @@ export class Game {
   reaches(from: Player, to: Channel, q: Player): boolean {
     if (from.id === q.id || q.bot) return false;
     // Somebody who only has the code is on nobody's side.
-    return to === 'all' || (this.running && this.side(q) === this.side(from) && this.tookPart(q) === this.tookPart(from));
+    return to === 'all' || (this.running && this.together(from, q) && this.tookPart(q) === this.tookPart(from));
   }
 
   /** True if they were on it. */
@@ -797,6 +880,85 @@ export class Game {
     this.dirty = true;
   }
 
+  // ---- teams -------------------------------------------------------------------
+
+  /** The ones that play. None in a game without teams. */
+  private get teams(): Team[] {
+    return this.d.teams.slice(0, this.d.settings.teams);
+  }
+
+  private isTeam(n: unknown): n is number {
+    return Number.isInteger(n) && !!this.teams[n as number];
+  }
+
+  private members(team: number): Player[] {
+    return this.d.players.filter((p) => p.team === team && !p.left);
+  }
+
+  /** The smallest of these teams, and the first of those that are level. */
+  private smallest(from = this.teams.map((_, i) => i)): number {
+    const sizes = from.map((i) => this.members(i).length);
+    return from[sizes.indexOf(Math.min(...sizes))];
+  }
+
+  /** Nobody is ever without a team in a game that has them. */
+  private seat() {
+    if (!this.d.settings.teams) return;
+    for (const p of this.d.players) if (!this.isTeam(p.team)) p.team = this.smallest();
+  }
+
+  private change(patch: unknown) {
+    const { d } = this;
+    const before = d.settings.teams;
+    d.settings = mergeSettings(d.settings, patch);
+    if (d.settings.teams === before) return;
+    this.newScore();
+    this.seat();
+    // One more team has nobody in it yet. Whoever came last to the biggest moves, until they are level.
+    while (d.settings.teams) {
+      const teams = this.teams.map((_, i) => this.members(i));
+      const biggest = teams.reduce((a, b) => (b.length > a.length ? b : a));
+      const smallest = this.smallest();
+      if (biggest.length - teams[smallest].length < 2) break;
+      biggest.at(-1)!.team = smallest;
+    }
+  }
+
+  private shuffle() {
+    const pool = [...this.d.players];
+    for (let i = 0; pool.length; i++) {
+      const [p] = pool.splice(Math.floor(this.random() * pool.length), 1);
+      p.team = i % this.d.settings.teams;
+    }
+    this.newScore();
+  }
+
+  /** These are not the teams that earned the old one. */
+  private newScore() {
+    this.d.hunting = null;
+    for (const t of this.d.teams) t.points = t.hunts = 0;
+  }
+
+  /** The team whose turn it is: the one that has hunted least. An empty one, or one whose phones are all asleep, has to wait. */
+  private nextToHunt(): number {
+    const all = this.teams.map((_, i) => i);
+    const awake = all.filter((i) => this.members(i).some((p) => p.online));
+    const from = awake.length ? awake : all;
+    return from.reduce((best, i) => (this.d.teams[i].hunts < this.d.teams[best].hunts ? i : best));
+  }
+
+  /** What each earned in this round goes to their team, which hunted or did not. */
+  private scoreTeams(earned: Map<Player, number>) {
+    const { d } = this;
+    if (!d.settings.teams) return;
+    for (const [p, points] of earned) if (d.teams[p.team]) d.teams[p.team].points += points;
+    if (d.hunting !== null) d.teams[d.hunting].hunts++;
+    if (d.winner !== 'hunters') return;
+    const ran = d.players.filter((p) => p.startRole === 'runner' && p.caughtAt !== null);
+    if (new Set(ran.map((p) => p.team)).size < 2) return;
+    d.teams[ran.reduce((a, b) => (b.caughtAt! > a.caughtAt! ? b : a)).team].points += LAST_TEAM;
+  }
+
   // ---- match flow ------------------------------------------------------------
 
   start(now: number) {
@@ -804,21 +966,7 @@ export class Game {
     if (!d.zone) throw new Refused('Set the zone first.');
     if (d.players.length < 2) throw new Refused('You need at least 2 players.');
 
-    const hunters = new Set(d.players.filter((p) => p.pin === 'hunter').map((p) => p.id));
-    const pool = d.players.filter((p) => p.pin === 'auto');
-    const want = huntersFor(d.settings, d.players.length);
-    while (hunters.size < want && pool.length) {
-      // Nobody can play if the only hunter closed the page before the start.
-      const here = pool.filter((p) => p.online);
-      const from = here.length ? here : pool;
-      // Whoever has hunted least goes first, so nobody hunts twice before everyone has had a turn.
-      const least = Math.min(...from.map((p) => p.hunts));
-      const next = from.filter((p) => p.hunts === least);
-      const pick = next[Math.floor(this.random() * next.length)];
-      pool.splice(pool.indexOf(pick), 1);
-      hunters.add(pick.id);
-    }
-    if (!hunters.size) throw new Refused('Everyone is set as a runner. Pick a hunter.');
+    const hunters = d.settings.teams ? this.huntingTeam() : this.pickHunters();
     if (hunters.size === d.players.length) throw new Refused('Everyone is set as a hunter. Pick a runner.');
 
     const s = d.settings;
@@ -844,6 +992,9 @@ export class Game {
     d.objectives = total ? { total, taken: 0, made: 0, open: [] } : null;
     this.openObjectives(now);
     d.freed = [];
+    d.log = [];
+    d.stops = [];
+    this.filled.clear();
     d.claims = [];
     this.clearTracks = true;
     this.tracks = [];
@@ -863,6 +1014,37 @@ export class Game {
     this.changed(now);
   }
 
+  private huntingTeam(): Set<string> {
+    const { d } = this;
+    const team = d.hunting ?? this.nextToHunt();
+    const hunters = this.members(team);
+    const { name } = d.teams[team];
+    if (!hunters.length) throw new Refused(`Nobody is in ${name}. Pick another team to hunt.`);
+    if (hunters.length === d.players.length) throw new Refused(`Everyone is in ${name}. Someone has to run.`);
+    d.hunting = team;
+    return new Set(hunters.map((p) => p.id));
+  }
+
+  private pickHunters(): Set<string> {
+    const { d } = this;
+    const hunters = new Set(d.players.filter((p) => p.pin === 'hunter').map((p) => p.id));
+    const pool = d.players.filter((p) => p.pin === 'auto');
+    const want = huntersFor(d.settings, d.players.length);
+    while (hunters.size < want && pool.length) {
+      // Nobody can play if the only hunter closed the page before the start.
+      const here = pool.filter((p) => p.online);
+      const from = here.length ? here : pool;
+      // Whoever has hunted least goes first, so nobody hunts twice before everyone has had a turn.
+      const least = Math.min(...from.map((p) => p.hunts));
+      const next = from.filter((p) => p.hunts === least);
+      const pick = next[Math.floor(this.random() * next.length)];
+      pool.splice(pool.indexOf(pick), 1);
+      hunters.add(pick.id);
+    }
+    if (!hunters.size) throw new Refused('Everyone is set as a runner. Pick a hunter.');
+    return hunters;
+  }
+
   /** The same for everyone up to the last 8 digits, so that a phone can listen for all of them as one. */
   private newBeacon(p: Player) {
     return this.d.beacons + (this.d.players.indexOf(p) + 1).toString(16).padStart(8, '0');
@@ -880,12 +1062,13 @@ export class Game {
     for (const p of d.players) if (p.startRole === 'hunter') p.hunts++;
     d.away = [...d.players.filter((p) => !p.online && !p.bot && !p.left), ...d.away]
       .slice(0, MAX_PLAYERS)
-      .map(({ id, token, name, points, hunts }) => ({ id, token, name, points, hunts }));
+      .map(({ id, token, name, points, hunts, team }) => ({ id, token, name, points, hunts, team }));
     d.phase = 'lobby';
     d.plan = null;
     d.drop = null;
     d.objectives = null;
     d.claims = [];
+    d.hunting = null;
     // Sides are drawn again, so what was said to a side goes.
     d.lines = d.lines.filter((l) => !l.for);
     d.winner = null;
@@ -904,6 +1087,7 @@ export class Game {
         askedAt: p.askedAt,
         witness: p.witness,
         wears: p.wears,
+        team: p.team,
       }));
     this.clearTracks = true;
     this.tracks = [];
@@ -938,6 +1122,7 @@ export class Game {
     if (d.phase === 'hiding' && now >= d.hideUntil) {
       d.phase = 'active';
       this.tell({ kind: 'released' });
+      this.note({ kind: 'released' }, now);
       this.dirty = true;
     }
     if (d.phase !== 'active') return;
@@ -977,6 +1162,7 @@ export class Game {
     const { d } = this;
     if (!d.pause) return;
     const by = now - d.pause.at;
+    d.stops.push([d.pause.at, by]);
     d.pause = null;
     d.startedAt += by;
     d.hideUntil += by;
@@ -1030,7 +1216,7 @@ export class Game {
     this.dirty = true;
   }
 
-  private tryLoot(p: Player) {
+  private tryLoot(p: Player, now: number) {
     const { d } = this;
     if (!d.drop || !p.fix || p.role === 'out' || d.phase !== 'active') return;
     // Allow for poor GPS, but only a little: this is a race.
@@ -1039,8 +1225,10 @@ export class Game {
     const side = p.role === 'hunter' ? 'hunters' : 'runners';
     d.drop = null;
     p.powerups[what]++;
-    this.tell({ kind: 'looted', side, id: p.id, what }, (q) => q.role === p.role);
-    this.tell({ kind: 'looted', side, id: null, what: null }, (q) => q.role !== p.role);
+    const own = (q: Player) => q.role === p.role && this.mates(p, q);
+    this.tell({ kind: 'looted', side, id: p.id, what }, own);
+    this.tell({ kind: 'looted', side, id: null, what: null }, (q) => !own(q));
+    this.note({ kind: 'looted', id: p.id, what }, now);
     this.dirty = true;
   }
 
@@ -1104,8 +1292,11 @@ export class Game {
     o.open = o.open.filter((q) => q !== spot);
     for (const p of there) p.took++;
     const left = o.total - o.taken;
-    this.tell({ kind: 'taken', id: there[0].id, left }, (q) => q.role === 'runner');
-    this.tell({ kind: 'taken', id: null, left }, (q) => q.role !== 'runner');
+    // Everyone knows the spot, so a name would say where they are.
+    const friend = (q: Player) => q.role === 'runner' && this.mates(there[0], q);
+    this.tell({ kind: 'taken', id: there[0].id, left }, friend);
+    this.tell({ kind: 'taken', id: null, left }, (q) => !friend(q));
+    this.note({ kind: 'taken', id: there[0].id, left }, now);
     this.changed(now);
     if (left) this.openObjectives(now, [spot]);
     else this.end('runners', now);
@@ -1118,7 +1309,7 @@ export class Game {
       const { wait } = p;
       if (!wait?.spot) continue;
       // Not while nobody can catch them, or two friends could set each other free for ever.
-      const there = this.runnersAt(wait.spot, RESCUE_RANGE, now).filter((q) => now >= q.safeUntil);
+      const there = this.runnersAt(wait.spot, RESCUE_RANGE, now).filter((q) => now >= q.safeUntil && this.mates(p, q));
       const begun = !wait.held && there.length;
       const news = this.hold(wait, !!there.length, RESCUE_HOLD, ms);
       if (wait.held >= RESCUE_HOLD) {
@@ -1126,10 +1317,11 @@ export class Game {
         continue;
       }
       // Hunters must not learn that anything is happening here, so not even an empty update goes to them.
-      if (news) for (const q of [p, ...this.having('runner')]) this.fresh.add(q.id);
+      const friend = (q: Player) => q.role === 'runner' && this.mates(p, q);
+      if (news) for (const q of this.d.players) if (q === p || friend(q)) this.fresh.add(q.id);
       if (!begun || now - wait.toldAt < FREEING_EVERY) continue;
       wait.toldAt = now;
-      this.tell({ kind: 'freeing', id: p.id, by: there[0].id }, (q) => q.role === 'runner');
+      this.tell({ kind: 'freeing', id: p.id, by: there[0].id }, friend);
       // A hunter may be looking over their shoulder.
       this.tell({ kind: 'freeing', id: p.id, by: null }, (q) => q === p);
     }
@@ -1144,8 +1336,10 @@ export class Game {
     p.wait = p.caughtAt = p.caughtBy = p.caughtHow = p.caughtProof = null;
     p.tag = this.freeTag();
     p.safeUntil = now + RESCUE_SAFE;
-    this.tell({ kind: 'freed', id: p.id, by }, (q) => q.role === 'runner');
-    this.tell({ kind: 'freed', id: p.id, by: null }, (q) => q.role !== 'runner');
+    const friend = (q: Player) => q.role === 'runner' && this.mates(p, q);
+    this.tell({ kind: 'freed', id: p.id, by }, friend);
+    this.tell({ kind: 'freed', id: p.id, by: null }, (q) => !friend(q));
+    this.note({ kind: 'freed', id: p.id, by }, now);
     this.changed(now);
   }
 
@@ -1168,6 +1362,11 @@ export class Game {
     return freed.map((f) => ({ ...f, at: f.at + startedAt, until: f.until + startedAt }));
   }
 
+  /** What happened, for the replay and for whoever keeps it. */
+  log(): LogEntry[] {
+    return this.d.log.map((e) => ({ ...e, at: e.at + this.d.startedAt }));
+  }
+
   /** When those who were not a runner from the start became one, for the replay. */
   late(): Record<string, number> {
     return Object.fromEntries(this.d.players.filter((p) => p.late !== undefined).map((p) => [p.id, this.d.startedAt + p.late!]));
@@ -1185,6 +1384,7 @@ export class Game {
     if (now >= z.start && d.closingSeen !== z.stage) {
       d.closingSeen = z.stage;
       this.tell({ kind: 'closing' });
+      this.note({ kind: 'closing' }, now);
     }
   }
 
@@ -1213,6 +1413,7 @@ export class Game {
         } else {
           p.exposed = true;
           this.tell({ kind: 'exposed', id: p.id, ...why }, (q) => q.id === p.id || q.role !== 'runner');
+          this.note({ kind: 'exposed', id: p.id, ...why }, now);
         }
         this.dirty = true;
       }
@@ -1229,6 +1430,7 @@ export class Game {
       if (armed === 'ghost') {
         slipped.add(p.id);
         this.tell({ kind: 'ghosted', id: p.id }, (q) => q.role !== 'runner' || q.id === p.id);
+        this.note({ kind: 'ghost', id: p.id }, now);
         continue;
       }
       const at = armed === 'decoy' ? p.decoyAt : p.fix;
@@ -1236,7 +1438,9 @@ export class Game {
       // A decoy is rounded and aged like the real thing, or it would give itself away.
       const age = p.fix ? Math.round((now - p.fix.at) / 1000) : 0;
       p.pings = [{ lat: round(at.lat), lng: round(at.lng), at: now, age }, ...p.pings].slice(0, PING_HISTORY);
-      if (armed === 'decoy') p.decoyAt = null;
+      if (armed !== 'decoy') continue;
+      p.decoyAt = null;
+      this.note({ kind: 'decoy', id: p.id }, now);
     }
     if (d.settings.compassOnly) for (const p of this.having('hunter')) p.lead = this.leadFor(p, now);
     this.tell({ kind: 'pinged' }, (q) => !slipped.has(q.id));
@@ -1358,7 +1562,10 @@ export class Game {
     const fair = (p: Player | undefined) => p && p.online && !p.bot && p.id !== c.by && p.id !== c.id;
     const host = this.player(this.d.hostId);
     // Someone waiting to be set free is still a runner.
-    return fair(host) ? host! : (this.having('out').find((p) => fair(p) && this.tookPart(p) && !p.wait) ?? null);
+    const can = [host, ...this.having('out').filter((p) => this.tookPart(p) && !p.wait)].filter((p) => fair(p)) as Player[];
+    // Best of all is a team that neither of them is in.
+    const theirs = this.d.settings.teams ? [c.by, c.id].map((id) => this.player(id)?.team) : [];
+    return can.find((p) => !theirs.includes(p.team)) ?? can[0] ?? null;
   }
 
   private settle(c: Claim, proof: Proof | null, now: number) {
@@ -1481,7 +1688,7 @@ export class Game {
     return best;
   }
 
-  private takeOut(p: Player, by: Player | null, how: CatchHow, now: number, proof: Proof | null = null, to: Role = this.d.settings.infection ? 'hunter' : 'out') {
+  private takeOut(p: Player, by: Player | null, how: CatchHow, now: number, proof: Proof | null = null, to: Role = infectionOn(this.d.settings) ? 'hunter' : 'out') {
     // A pause is no time at all, so leaving during one counts from when it began.
     p.caughtAt = this.d.pause?.at ?? now;
     p.caughtBy = by?.id ?? null;
@@ -1491,11 +1698,22 @@ export class Game {
     const { powerups } = p;
     this.toSidelines(p, to);
     // Only a catch can be undone. Leaving, the zone and the host are for good.
-    if (how === 'tag' && rescueOn(this.d.settings)) {
+    const wiped = !!this.d.settings.teams && !this.having('runner').some((q) => this.mates(p, q));
+    if (how === 'tag' && rescueOn(this.d.settings) && !wiped) {
       p.wait = { spot: this.whereCaught(p, by, now), held: 0, toldAt: 0 };
       p.powerups = powerups;
     }
     this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how, waiting: !!p.wait, proof });
+    // Leaving and changing sides are written down where they happen, because hunters do that too.
+    if (how === 'tag' || how === 'zone') this.note({ kind: 'caught', id: p.id, by: p.caughtBy, how, proof }, now);
+    if (wiped) {
+      // Nobody is left who could set the others free.
+      for (const q of this.members(p.team)) q.wait = null;
+      if (this.having('runner').length) {
+        this.tell({ kind: 'wiped', team: p.team });
+        this.note({ kind: 'wiped', team: p.team }, now);
+      }
+    }
     this.checkWin(now);
     this.changed(now);
   }
@@ -1524,7 +1742,11 @@ export class Game {
   private assign(p: Player, role: Role, now: number) {
     const forGood = p.wait && role === 'out';
     if (p.role === role && !forGood) return;
-    if (p.role === 'runner' || forGood) return this.takeOut(p, null, 'host', now, null, role);
+    this.note({ kind: 'side', id: p.id, role }, now);
+    if (p.role === 'runner' || forGood) {
+      this.takeOut(p, null, 'host', now, null, role);
+      return this.follow(p);
+    }
     const neverPlayed = p.startRole === 'out';
     this.toSidelines(p, role);
     if (role === 'runner' && p.startRole !== 'runner') p.late = (this.d.pause?.at ?? now) - this.d.startedAt;
@@ -1538,7 +1760,15 @@ export class Game {
       p.tag = this.freeTag();
       if (p.startRole === 'hunter') p.startRole = 'runner';
     }
+    this.follow(p);
     this.checkWin(now);
+  }
+
+  /** A whole team hunts, and the others run. So changing sides is changing teams. */
+  private follow(p: Player) {
+    const { hunting, settings } = this.d;
+    if (!settings.teams || hunting === null || p.role === 'out' || (p.role === 'hunter') === (p.team === hunting)) return;
+    p.team = p.role === 'hunter' ? hunting : this.smallest(this.teams.flatMap((_, i) => (i === hunting ? [] : i)));
   }
 
   private checkWin(now: number) {
@@ -1556,6 +1786,7 @@ export class Game {
     d.winner = winner;
     d.endedAt = now;
     d.claims = [];
+    const earned = new Map<Player, number>();
     for (const p of d.players) {
       p.exposed = false;
       p.outsideSince = null;
@@ -1563,10 +1794,12 @@ export class Game {
       p.safeUntil = 0;
       p.grab = null;
       p.heard = {};
-      p.points += p.catches * POINTS.catch + p.took * POINTS.objective + p.rescues * POINTS.rescue;
       // Hiding until the end is not getting away if they left the objectives.
-      if (winner === 'runners' && p.startRole === 'runner' && p.caughtAt === null) p.points += POINTS.away;
+      const away = winner === 'runners' && p.startRole === 'runner' && p.caughtAt === null;
+      earned.set(p, p.catches * POINTS.catch + p.took * POINTS.objective + p.rescues * POINTS.rescue + (away ? POINTS.away : 0));
+      p.points += earned.get(p)!;
     }
+    this.scoreTeams(earned);
     this.tell({ kind: 'ended', winner });
     this.changed(now);
   }
@@ -1602,17 +1835,51 @@ export class Game {
 
   private record(p: Player, now: number) {
     const fix = p.fix!;
-    this.tryLoot(p);
-    if (!p.anchor) p.anchor = { lat: fix.lat, lng: fix.lng };
-    const moved = distance(p.anchor, fix);
-    if (moved > Math.max(8, Math.min(40, fix.acc))) {
-      p.distance += moved;
-      p.anchor = { lat: fix.lat, lng: fix.lng };
-    }
+    this.tryLoot(p, now);
+    this.walk(p, fix, fix.acc);
     if (now - p.trackedAt >= 5000) {
       p.trackedAt = now;
       this.tracks.push([p.id, now - this.d.startedAt, round(fix.lat), round(fix.lng)]);
     }
+  }
+
+  private walk(p: Player, { lat, lng }: LatLng, acc: number) {
+    p.anchor ??= { lat, lng };
+    const moved = distance(p.anchor, { lat, lng });
+    if (moved <= Math.max(8, Math.min(40, acc))) return;
+    p.distance += moved;
+    p.anchor = { lat, lng };
+  }
+
+  /**
+   * Adds where a phone was while it had no signal, and says how many of its steps were of any use. This is only for looking
+   * back: nobody is caught, seen or let off by it. The clock may have been stopped meanwhile, and the phone never knew.
+   */
+  fillIn(id: string, steps: unknown, now: number): number {
+    const { d } = this;
+    const p = this.player(id);
+    if (!p || !Array.isArray(steps) || !this.tookPart(p) || (!this.running && d.phase !== 'ended')) return 0;
+    const sent = this.filled.get(id) ?? 0;
+    if (sent >= FILL_LIMIT) return 0;
+    this.filled.set(id, sent + Math.max(FILL_LEAST, steps.length));
+    const end = (d.phase === 'ended' ? d.endedAt : d.pause?.at ?? now) - d.startedAt;
+    const last = p.role === 'out' && p.caughtAt !== null ? Math.min(end, p.caughtAt - d.startedAt) : end;
+    let used = 0;
+    for (const step of steps.slice(0, TRAIL_PART)) {
+      if (!Array.isArray(step) || !step.every(Number.isFinite)) continue;
+      const [when, lat, lng] = step as [number, number, number];
+      if (!(Math.abs(lat) <= 85 && Math.abs(lng) <= 180)) continue;
+      if (d.stops.some(([at, by]) => when >= at && when < at + by)) continue;
+      const at = when - d.startedAt + d.stops.reduce((sum, [from, by]) => (from >= when ? sum + by : sum), 0);
+      if (at < 0 || at > last) continue;
+      this.tracks.push([id, at, round(lat), round(lng)]);
+      used++;
+      // Anything older has been counted already.
+      if (d.startedAt + at <= p.trackedAt) continue;
+      p.trackedAt = d.startedAt + at;
+      this.walk(p, { lat, lng }, 0);
+    }
+    return used;
   }
 
   // ---- bots ------------------------------------------------------------------
@@ -1627,6 +1894,7 @@ export class Game {
       if (d.players.filter((p) => p.bot).length >= want) break;
       if (!d.players.some((p) => p.name === name)) d.players.push(this.newPlayer(name, true));
     }
+    this.seat();
   }
 
   private randomSpot(now: number): LatLng {
@@ -1654,7 +1922,7 @@ export class Game {
 
   private moveBots(dt: number, now: number) {
     const hunters = this.having('hunter').filter((p) => p.fix);
-    const wanted = [...(this.d.objectives?.open ?? []), ...this.waitingSpots()];
+    const open = this.d.objectives?.open ?? [];
     for (const b of this.d.players) {
       if (!b.bot || b.role === 'out' || !b.fix) continue;
       if (b.role === 'hunter' && this.d.phase === 'hiding') continue;
@@ -1666,7 +1934,7 @@ export class Game {
           speed = 2.9;
           const away = offset(b.fix, 40, bearing(threat.fix!, b.fix) + (this.random() - 0.5) * 60);
           b.target = insideZone(zoneStateAt(this.d.plan!, now), away, now) ? away : this.randomSpot(now);
-        } else if (wanted.some((spot) => distance(spot, b.fix!) < 10)) {
+        } else if ([...open, ...this.waitingSpots(b)].some((spot) => distance(spot, b.fix!) < 10)) {
           // Stay put until it is theirs, or their friend is free.
           b.fix.at = now;
           b.target = null;
@@ -1719,15 +1987,16 @@ export class Game {
     const { drop, objectives } = this.d;
     if (drop && this.random() < 0.3) return { lat: drop.lat, lng: drop.lng };
     // Hunters keep an eye on the people they caught, unless they only have a compass.
-    const waiting = b.role === 'runner' || !this.d.settings.compassOnly ? this.waitingSpots() : [];
+    const waiting = b.role === 'runner' || !this.d.settings.compassOnly ? this.waitingSpots(b) : [];
     if (waiting.length && this.random() < (b.role === 'runner' ? 0.6 : 0.2)) return waiting[Math.floor(this.random() * waiting.length)];
     if (!objectives?.open.length || this.random() < (b.role === 'runner' ? 0.3 : 0.7)) return null;
     const { lat, lng } = objectives.open[Math.floor(this.random() * objectives.open.length)];
     return { lat, lng };
   }
 
-  private waitingSpots(): LatLng[] {
-    return this.d.players.flatMap((p) => p.wait?.spot ?? []);
+  /** A runner can only help their own team. */
+  private waitingSpots(b: Player): LatLng[] {
+    return this.d.players.flatMap((p) => (b.role === 'hunter' || this.mates(b, p) ? (p.wait?.spot ?? []) : []));
   }
 
   // ---- what each player may see ------------------------------------------------
@@ -1751,7 +2020,7 @@ export class Game {
     if (this.needsHelp(target)) return true;
     if (target.role === 'out') return false;
     if (target.role === 'hunter') return this.side(viewer) !== 'runner' || this.d.settings.huntersLive;
-    if (viewer.role === 'runner') return this.d.settings.runnersTogether;
+    if (viewer.role === 'runner') return this.d.settings.runnersTogether && this.mates(viewer, target);
     return target.exposed && !viewer.wait;
   }
 
@@ -1783,7 +2052,7 @@ export class Game {
   private waitingFor(viewer: Player): Waiting[] {
     if (!this.tookPart(viewer) || (this.side(viewer) !== 'runner' && this.d.settings.compassOnly)) return [];
     return this.d.players.flatMap((p) => {
-      if (!p.wait?.spot) return [];
+      if (!p.wait?.spot || (this.side(viewer) === 'runner' && !this.mates(viewer, p))) return [];
       const told = viewer.role === 'runner' || viewer === p;
       return [{ id: p.id, ...p.wait.spot, held: told ? share(p.wait.held, RESCUE_HOLD) : 0 }];
     });
@@ -1810,7 +2079,7 @@ export class Game {
     for (const p of d.players) if (this.canSeePings(viewer, p)) pings[p.id] = p.pings;
     const side = this.side(viewer);
     if (this.running && side !== 'out') {
-      for (const p of d.players) if (p.mark && this.side(p) === side) marks[p.id] = p.mark;
+      for (const p of d.players) if (p.mark && this.together(p, viewer)) marks[p.id] = p.mark;
     }
     return {
       t: 'state',
@@ -1836,6 +2105,7 @@ export class Game {
         pause: d.pause,
         claims: this.claimsFor(viewer),
         rounds: d.rounds,
+        teams: d.settings.teams ? { list: this.teams, hunting: d.hunting ?? this.nextToHunt(), next: this.nextToHunt() } : null,
       },
       you: {
         id: viewer.id,
@@ -1874,6 +2144,7 @@ export class Game {
         points: p.points,
         witness: p.witness,
         wears: !!p.wears,
+        team: d.settings.teams ? p.team : null,
       })),
       pings,
       marks,

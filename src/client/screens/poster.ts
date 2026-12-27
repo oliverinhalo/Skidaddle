@@ -2,6 +2,7 @@ import { type LatLng, toXY } from '../../shared/geo';
 import type { Replay, StateMsg } from '../../shared/protocol';
 import { baseRing, zoneCenter, zoneRing } from '../../shared/zone';
 import { objectiveVerdict } from '../objectives';
+import { standings } from '../teams';
 import { clock, metres } from '../ui/format';
 
 const W = 1080;
@@ -14,7 +15,8 @@ const C = { paper: '#ffffff', ink: '#111111', hunter: '#ff5a1f', course: '#c4007
  * A picture of the game to send round afterwards. It shows the shape of the chase
  * and no streets or place names, so it does not say where anyone was.
  */
-export async function drawPoster({ game, players }: StateMsg, replay: Replay): Promise<Blob | null> {
+export async function drawPoster(state: StateMsg, replay: Replay): Promise<Blob | null> {
+  const { game, players } = state;
   await document.fonts.load(`900 100px ${FONT}`);
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -153,10 +155,18 @@ export async function drawPoster({ game, players }: StateMsg, replay: Replay): P
     [metres(Math.max(right - left, high - low)), 'wide'],
   ];
   if (best?.distance > 0) facts.push([metres(best.distance), `run by ${best.name}`]);
-  const cell = (W - EDGE * 2) / facts.length;
-  facts.forEach(([big, small], i) => {
-    write(big, EDGE + i * cell, 1200, 62, 850, C.ink, cell - 24);
-    write(small, EDGE + i * cell, 1238, 28, 500, C.soft, cell - 24);
+  // Between teams, the score is what people want to show.
+  const teams = standings(state);
+  const row = teams.length ? teams.map((t): [string, string] => [String(t.points), t.name]) : facts;
+  const inset = teams.length ? 24 : 0;
+  const cell = (W - EDGE * 2) / row.length;
+  row.forEach(([big, small], i) => {
+    const x = EDGE + i * cell;
+    write(big, x + inset, 1200, 62, 850, C.ink, cell - 24 - inset);
+    write(small, x + inset, 1238, 28, 500, C.soft, cell - 24 - inset);
+    if (!inset) return;
+    g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(`--team-${teams[i].id}`);
+    g.fillRect(x, 1152, 10, 92);
   });
   write('Skiddadle', EDGE, 1310, 38, 900, C.ink, 400);
   g.textAlign = 'right';

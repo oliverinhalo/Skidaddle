@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { type GameEvent, type Proof, type PowerUp, SAYINGS, type StateMsg } from '../../shared/protocol';
+import { followAlarm } from '../alarm';
+import { keepAwake } from '../awake';
+import { type GameEvent, type Proof, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
+import { followBackground } from '../background';
 import { notify, nudge, play } from '../fx';
 import { followGame } from '../live';
 import { locator, useMe } from '../location';
+import { PRIZE } from '../log';
 import { MapEngine } from '../map/engine';
 import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
-import { SERVER, keepAwake, native } from '../platform';
+import { SERVER, native } from '../platform';
 import { amWaiting, mySide } from '../rescue';
+import { standingLine, standings, withMe } from '../teams';
 import { toast } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { speak } from '../voice';
@@ -46,6 +51,8 @@ export function Game({ state }: { state: StateMsg }) {
   useEffect(() => net.onEvent(announce), []);
   useEffect(followGame, []);
   useEffect(followWitness, []);
+  useEffect(followBackground, []);
+  useEffect(followAlarm, []);
 
   // Location: asked for in the lobby, shared only while the game is running.
   useEffect(() => {
@@ -64,8 +71,16 @@ export function Game({ state }: { state: StateMsg }) {
       locator.beginWalk(inPlay(game.zone, spot, 5) ? spot : stepOut(game.zone, mid, 5) ?? mid);
     }
     locator.share(running && (playing || helping));
-    void keepAwake(running);
   }, [running, playing, helping]);
+  // The whole game, and while waiting for it to start. A phone left lying in a lobby may go to sleep after a while.
+  const waiting = game.phase === 'lobby' && !game.practice;
+  useEffect(() => {
+    void keepAwake(running || waiting, running && !game.practice
+      ? () => toast('Your browser lets the screen go to sleep, and then you are off the map. Touch it now and then.', 'warn') : undefined);
+    if (!waiting) return;
+    const id = setTimeout(() => void keepAwake(false), 30 * 60_000);
+    return () => clearTimeout(id);
+  }, [running, waiting, game.practice]);
   // A browser stops sharing location when the phone locks. Say so, or nobody would know why they were caught.
   useEffect(() => {
     if (!running || native || game.practice || you.role === 'out') return;
@@ -92,7 +107,7 @@ export function Game({ state }: { state: StateMsg }) {
       )}
       {map && <Mini map={map} state={state} />}
       {!game.practice && <TalkNews state={state} />}
-      {link === 'lost' && <div className="offline" role="alert">Reconnecting</div>}
+      {link === 'lost' && <div className="offline" role="alert">{running && playing && !game.practice && gps === 'ok' ? 'Reconnecting. Your route is kept for the replay.' : 'Reconnecting'}</div>}
     </main>
   );
 }
@@ -108,7 +123,6 @@ export async function roughly(): Promise<{ lat: number; lng: number } | null> {
   }
 }
 
-const PRIZE: Record<PowerUp, string> = { ghost: 'a ghost', decoy: 'a decoy', scan: 'a scan' };
 const CALLS: Record<string, string> = { ...SAYINGS.runner, ...SAYINGS.hunter };
 
 /** The hunter has the sheet open that says the same. */
@@ -179,7 +193,7 @@ function announce(e: GameEvent, s: StateMsg) {
       const go = e.left ? `${e.left} to go.` : 'That was the last one.';
       if (s.you.role === 'runner') {
         play('power');
-        return say(`${mine(e.id) ? 'You' : e.id ? name(e.id) : 'Your side'} took an objective. ${go}`, 'runner');
+        return say(`${mine(e.id) ? 'You' : e.id ? name(e.id) : s.game.teams ? 'Another team' : 'Your side'} took an objective. ${go}`, 'runner');
       }
       play('drop');
       return say(`The runners took an objective. ${go}`, 'warn');
@@ -196,13 +210,12 @@ function announce(e: GameEvent, s: StateMsg) {
       play('back');
       return say('The zone is closing', 'warn');
     case 'outside':
-      play('alert');
-      return notify(e.off ? 'This spot is off limits. Get out of the hatched area!' : 'You are outside the zone. Get back in!');
+      // See alarm.ts.
+      return;
     case 'back':
       play('back');
       return toast('Back in play');
     case 'exposed':
-      play('alert');
       if (mine(e.id)) {
         const text = `Hunters can see you live until you get ${e.off ? 'out' : 'back in'}`;
         // The alarm at the top says the same, unless there is something open on top of it.
@@ -210,6 +223,7 @@ function announce(e: GameEvent, s: StateMsg) {
         notify(text);
         return speak(text);
       }
+      play('alert');
       return say(`${name(e.id)} ${e.off ? 'went somewhere off limits' : 'is outside the zone'}. You can see them live.`, 'warn');
     case 'freeing':
       // A hunter may be standing right beside them, so nothing is said out loud on their phone.
@@ -255,14 +269,23 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'caught': {
       play(mine(e.by) ? 'gotcha' : 'caught');
       const who = mine(e.id) ? 'You were' : `${name(e.id)} was`;
+      const caught = s.players.find((p) => p.id === e.id);
       if (e.how === 'left') return;
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
-      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}`, 'hunter');
+      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}`, 'hunter');
+    }
+    case 'wiped': {
+      const team = s.game.teams?.list[e.team];
+      const left = new Set(s.players.filter((p) => p.role === 'runner' && p.team !== e.team).map((p) => p.team)).size;
+      if (!team) return;
+      return say(`${team.name}: all caught. ${left} team${left === 1 ? '' : 's'} left.`, 'warn');
     }
     case 'ended': {
       const me = s.players.find((p) => p.id === s.you.id);
       const side = me?.startRole === 'hunter' ? 'hunters' : 'runners';
       play(side === e.winner ? 'win' : 'lose');
+      const line = s.game.teams ? ` ${standingLine(standings(s))}.` : '';
+      if (line.length > 2) return notify(`${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}`);
       if (s.game.settings.objectives) return notify(e.winner === 'runners' ? 'Runners win!' : 'Hunters win!');
       return notify(e.winner === 'runners' ? 'Time is up. Runners win!' : 'Everyone is caught. Hunters win!');
     }

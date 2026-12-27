@@ -210,8 +210,8 @@ describe('your record', () => {
 
   it('puts it in a few words, and leaves out what is still nothing', () => {
     const tally = (more: object) => ({ ...readTally(), ...more });
-    expect(inShort(tally({ games: 7, catches: 12, total: 18_200 }))).toBe('7 games, 12 catches, 18 km');
-    expect(inShort(tally({ games: 1, catches: 1 }))).toBe('1 game, 1 catch');
+    expect(inShort(tally({ games: 7, catches: 12, total: 18_200 }))).toBe('7 played, 12 caught, 18 km');
+    expect(inShort(tally({ games: 1, catches: 1 }))).toBe('1 played, 1 caught');
     expect(inFull(tally({ games: 7, won: 4, away: 3, catches: 12, far: 3400, total: 18_200, free: 1_450_000, near: 6 }))).toEqual([
       ['Games', '7'], ['Won', '4'], ['Got away', '3'], ['Catches', '12'],
       ['Furthest in one game', '3.4 km'], ['Distance in all', '18 km'], ['Longest time free', '24:10'], ['Closest shave', '6 m'],

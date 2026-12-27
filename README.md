@@ -18,7 +18,8 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
   - With an [NFC tag](#nfc-tags) on the runner, a hunter only has to touch it with a phone.
 - **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
-- **Buzzes and sounds** let you play without looking: one buzz when somebody is near (150 m), two when they are close (70 m), three when they are right there (30 m), and others for pings, the zone edge and catches. iPhones cannot buzz from a web page.
+- **Buzzes and sounds** let you play without looking: one buzz when somebody is near (150 m), two when they are close (70 m), three when they are right there (30 m), and others for pings, the zone edge and catches. They are soft, and nothing buzzes just for being tapped. iPhones cannot buzz from a web page.
+- **Out of the zone** is the one thing that is loud: a siren, long hard buzzes and a flashing screen, every six seconds until you are back in. It also works without signal. In the apps it comes with a message on top of whatever else is there, and on Android it lights up the screen and sounds as loud as the alarm clock, even in silent mode. **Sound off** and **Buzz off** in the game's menu quiet it too.
 - **Voice** reads the hunt out loud, such as "Hunter, 70 metres, behind you". Turn it on in the menu, and use earphones if you are hiding. It works on iPhones too.
 - **Hold to talk.** Hunters talk to hunters and runners to runners, live, like a walkie-talkie. A separate button reaches everyone: the host has it, and anyone else can ask the host for it.
 - **Messages** go to the same people as the two talk buttons, for when you have to keep quiet. **Team calls** send a ready-made one, and holding a finger on the map marks a spot for your side.
@@ -29,9 +30,16 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Rounds**: play again with the same code and points add up: 3 for getting away, 1 for each catch and 1 for each objective. Random hunters are picked from whoever has hunted least.
 - **Afterwards**, watch the whole game replay on the map, jump to the first catch or the closest shave, and share a poster of the chase with no streets or place names on it.
 - **Back to the start**: when the game ends, an arrow and a distance lead you back to where you all set off.
-- **Your record** adds up your games, catches and distance, and tells you when you beat your own best. It is kept only on your phone, and you can clear it.
+- **What happened** is a log of the whole game, minute by minute: every catch, who set whom free, scans, ghosts, objectives and pauses. Tap a line to watch it on the map.
+- **Past games**, on the first screen, keeps that log for your last 100 games, with the result, the zone and your own route. It also adds up your games, catches and distance, and tells you when you beat your own best. It is all kept only on your phone, and you can remove one game or clear everything.
 
 The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
+
+**Teams.** Tap **Make teams** in the lobby for two to six of them, dealt out evenly. People can switch, the host can move or shuffle them, and each team can pick its own name.
+
+- One whole team hunts and the others run. The next round is another team's turn, or the host picks one.
+- Runners see, hear and set free only their own team. Nobody changes sides when they are caught.
+- Points count for the whole team, with 2 for the last team standing if nobody gets away. Once every team has hunted equally often, there is a winner.
 
 Four options change the game:
 
@@ -97,9 +105,13 @@ If a test fails, nothing is published and the old version stays up. A game in pr
 
 ## Phone apps
 
-The website works everywhere. The apps add three things: they keep sharing your location with the screen off, they show the game outside the app, and their phones can tell who is right next to whom when someone is caught. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
+The website works everywhere. The apps add three things: they keep sharing your location with the screen off, they show the game outside the app, and their phones can tell who is right next to whom when someone is caught. In a browser, sharing stops when the phone locks.
 
-**Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out the updater in `ShellPlugin.java` and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there.
+**Staying awake.** The screen stays on from the lobby until the game is over, on the website and in the apps, and if the phone lets go of it the game takes hold again. Nothing can stop the power button. If you press it, the Android app keeps the phone running and shows the game on top of the lock screen when you press it again. If a browser refuses to keep the screen on, the game tells you. **Pocket screen** is black, so it hardly uses the battery.
+
+**In your pocket.** To save battery, Android stops apps it thinks nobody is using. So once your location is on, the Android app asks to be allowed to run in the background. Say no and the game still works, and **Background use** in the lobby and the game's menu brings the question back. iPhones ask by themselves, together with the location.
+
+**Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out the updater in `ShellPlugin.java` and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there. It is strict about `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` too.
 
 **iPhone.** Use Safari, then **Share > Add to Home Screen**. Each release also has `skiddadle-iphone-unsigned.ipa`. Apple only lets it install once it is signed with an Apple account, which tools such as Sideloadly or AltStore can do. A hunter's iPhone can only be heard over Bluetooth while the app is open on it. A runner's goes on listening when it is locked. To build and sign it yourself, on a Mac with Xcode:
 
@@ -136,8 +148,10 @@ npm run build && npm run e2e   # whole games in real browsers
 - What you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button. Messages are kept with the game, so that somebody who reconnects can read them.
 - Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
+- **Past games** stay on the phone of whoever played, and nowhere else: who won, what happened when, and that person's own route. Nobody else's route is kept.
 - **Same as last time** and **Your zones** keep the host's last game, and the last 8 zones they played in, on their own phone. A zone goes to your server only when the host picks it.
 - For places with no signal, a phone keeps what it has drawn of the zone's map for a week, offers to save the rest of a large one, and the game as it last showed it until the game is over.
+- It also keeps where you went while there was no signal, even if the page is closed, and sends it once the signal is back. That fills the gap in the replay and in your distance, and nothing else: nobody is caught or shown to hunters by it afterwards.
 - There are no accounts, adverts or tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.
 
 Someone who only has the code sees no positions, pings or routes. They need to have been in the game from the start, or be given a side by the host.

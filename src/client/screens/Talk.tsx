@@ -8,6 +8,7 @@ import { net, useNet } from '../net';
 import { LATEST_APK, isIOS, native, store } from '../platform';
 import { type Cut, type Talker, type Trouble, radio, useRadio } from '../radio';
 import { mySide, sideOf } from '../rescue';
+import { myTeam, withMe } from '../teams';
 import { useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Segmented, Sheet, toast } from '../ui/kit';
@@ -19,6 +20,12 @@ const SIDES: Record<Role, { who: string; heard: string; tab: string }> = {
   runner: { who: 'runners', heard: 'Runners can hear you', tab: 'Runners' },
   out: { who: 'watchers', heard: 'Watchers can hear you', tab: 'Watchers' },
 };
+/** In a game with teams, those on the same side are not all on yours. */
+function sideFor(state: StateMsg) {
+  const role = mySide(state);
+  const team = role === 'out' ? null : myTeam(state);
+  return team ? { who: 'your team', heard: 'Your team can hear you', tab: team.name } : SIDES[role];
+}
 /** The button for everyone already says who is talking. */
 const NOBODY: Talker[] = [];
 const NO_SIGNAL = 'No signal. Try again in a moment.';
@@ -33,7 +40,7 @@ function mates(state: StateMsg) {
   const { you, players } = state;
   const mine = mySide(state);
   const watching = (id: string) => players.find((p) => p.id === id)?.startRole === 'out';
-  return players.filter((p) => !p.bot && p.id !== you.id && sideOf(p) === mine && watching(p.id) === watching(you.id));
+  return players.filter((p) => !p.bot && p.id !== you.id && sideOf(p) === mine && withMe(state, p) && watching(p.id) === watching(you.id));
 }
 
 // ---- what has been read ----------------------------------------------------------
@@ -333,7 +340,7 @@ export function TalkRow({ state, onOpen }: { state: StateMsg; onOpen: (to: Chann
   // What was meant for one side must not go on to the other.
   useEffect(() => () => radio.stop(), [role]);
   if (game.practice) return null;
-  const side = SIDES[role];
+  const side = sideFor(state);
   const messages = `Messages${n ? `, ${n} new` : ''}`;
   return (
     <>
@@ -450,7 +457,7 @@ export function TalkSheet({ state, start, onMark, onClose }: {
     if (!net.send({ t: 'text', to: 'team', text })) toast(NO_SIGNAL);
     onClose();
   };
-  const side = SIDES[role];
+  const side = sideFor(state);
   const tab = (name: string, n: number) => (n ? `${name}, ${n} new` : name);
   return (
     <Sheet title="Messages" onClose={onClose} className={`talk-sheet ${to === 'all' ? 'to-all' : `side-${role}`}`}>

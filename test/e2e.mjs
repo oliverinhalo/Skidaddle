@@ -52,6 +52,12 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
     // And everything said out loud.
     window.said = [];
     speechSynthesis.speak = (line) => void window.said.push(line.text);
+    // And whether the screen is being held on.
+    window.awake = 0;
+    if (navigator.wakeLock) navigator.wakeLock.request = async () => {
+      window.awake++;
+      return Object.assign(new EventTarget(), { released: false, release: async () => void window.awake-- });
+    };
   });
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
@@ -171,7 +177,7 @@ async function friends() {
   assert.equal(await ada.locator('.pip-mark, .mark-line').count(), 0, 'the hunter saw a runner\u2019s mark');
 
   // One buzz with a hunter near, two when close, three when right there, and one more to say they are gone.
-  await bob.felt('168');
+  await bob.felt('120');
   for (const page of [ada, bob]) {
     assert.deepEqual(await page.evaluate(() => window.said), [], 'a phone spoke before anyone asked it to');
     await page.press('Menu');
@@ -184,14 +190,14 @@ async function friends() {
   await bob.locator('.pocket').getByText('Hunter', { exact: false }).last().waitFor();
   await bob.forget();
   await bob.stand(35, 35);
-  await bob.felt('105,100,105');
+  await bob.felt('75,100,75');
   await bob.stand(15, 15);
-  await bob.felt('70,60,70,60,126');
+  await bob.felt('50,60,50,60,90');
   await bob.heard(/^Hunter, (\d+ metres, \w+|right next to you)/);
-  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '105,100,105').length), 1, 'the same warning came twice');
+  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '75,100,75').length), 1, 'the same warning came twice');
   await bob.screenshot({ path: `${SHOTS}/pocket.png` });
   await bob.stand(5000, 0);
-  await bob.felt('18');
+  await bob.felt('13');
   await bob.locator('.pocket').getByText('Get back in the zone').waitFor();
   await bob.heard(/^Outside the zone. Go \w+/);
   await bob.hold('Hold to open');
@@ -307,7 +313,11 @@ async function rounds() {
   await bob.press('Close');
   await bob.stand(130, 115);
   await bob.locator('.alarm').getByText('Off limits').waitFor();
+  // As hard as it gets, and again until he is out.
+  await bob.felt('400,100,400,100,700');
+  await bob.forget();
   await bob.heard(/^Off limits. Go south$/);
+  await bob.felt('400,100,400,100,700');
   await bob.getByText('Way out').waitFor();
   await bob.screenshot({ path: `${SHOTS}/off-limits-alarm.png` });
   await bob.stand(50, 20);
@@ -354,6 +364,9 @@ async function rounds() {
   assert.deepEqual(await bob.locator('.table li').allTextContents(), ['1Bob6', '2Ada0']);
   await bob.waitForTimeout(600);
   await bob.screenshot({ path: `${SHOTS}/rounds.png` });
+  await bob.press(/^What happened/);
+  assert.deepEqual(await bob.locator('.log li').allTextContents().then((all) => all.map((t) => t.replace(/^[\d:]+/, ''))),
+    ['The game began', 'The hunters set off', 'The runners won'], 'the log of the second round is not its own');
   // The second round ran for less time than the best Bob's phone knew of, and the first for more.
   assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
 
@@ -374,15 +387,31 @@ async function rounds() {
   await ada.reload();
   await ada.getByRole('heading', { name: 'After 2 rounds' }).waitFor();
   await ada.press('Leave');
-  await ada.press('Your record: 2 games');
+  await ada.press('Past games 2 played');
   assert.deepEqual(await ada.locator('.record div').allTextContents(), ['Games2']);
-  await ada.screenshot({ path: `${SHOTS}/record.png` });
-  await ada.press('Clear your record');
-  await ada.press('Keep it');
-  await ada.press('Clear your record');
-  await ada.press('Yes, clear it');
+  assert.equal(await ada.locator('.past-list li').count(), 2);
+  await ada.screenshot({ path: `${SHOTS}/past-games.png` });
+  // The first round is the second in the list. It has what happened to both of them, but only her own route.
+  await ada.locator('.past-list button').nth(1).click();
+  await ada.getByRole('heading', { name: 'Runners won' }).waitFor();
+  const happened = await ada.locator('.log li').allTextContents();
+  for (const [what, times] of [['Bob asked for help', 1], ['The game went on', 1], ['The runners won', 1]]) {
+    assert.equal(happened.filter((t) => t.endsWith(what)).length, times, `${what}: ${happened.join('; ')}`);
+  }
+  const kept = await ada.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('skiddadle.history.')).map(([, v]) => Object.keys(JSON.parse(v)).join()));
+  assert.equal(kept.length, 2);
+  assert.ok(kept.every((k) => k === 'id,practice,startedAt,endedAt,winner,me,zone,place,players,teams,log,route'), `more was kept than it should be: ${kept[0]}`);
+  await ada.screenshot({ path: `${SHOTS}/past-game.png` });
+  await ada.press('Remove this game');
+  await ada.press('Yes, remove it');
+  await ada.locator('.past-list li').first().waitFor();
+  assert.equal(await ada.locator('.past-list li').count(), 1, 'the game was not removed');
+  await ada.press('Clear past games');
+  await ada.press('Keep them');
+  await ada.press('Clear past games');
+  await ada.press('Yes, clear them');
   await ada.locator('.record').waitFor({ state: 'detached' });
-  assert.equal(await ada.getByRole('button', { name: /^Your record/ }).count(), 0, 'the record was not cleared');
+  assert.equal(await ada.getByRole('button', { name: /^Past games/ }).count(), 0, 'the games were not cleared');
   await ada.press('Start a game');
   await ada.locator('.big-code').waitFor();
   await ada.getByRole('button', { name: /^Same as last time/ }).waitFor();
@@ -627,7 +656,7 @@ async function rescue() {
   await bob.screenshot({ path: `${SHOTS}/being-freed.png` });
   assert.equal(await ada.locator('.pip-waiting').evaluate((e) => Number(e.style.getPropertyValue('--held'))), 0, 'the hunter saw a rescue under way');
   assert.deepEqual(await bob.evaluate(() => window.said), [], 'the phone beside the hunter spoke up');
-  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '42').length), 1, 'one short buzz and no more');
+  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '30').length), 1, 'one short buzz and no more');
 
   await bob.getByRole('heading', { name: 'You are free. Go!' }).waitFor();
   await ada.getByText('Bob was set free').waitFor();
@@ -665,6 +694,107 @@ async function rescue() {
   await ada.getByText(/set free once/).waitFor();
   await ada.getByRole('button', { name: /^First caught, .*Bob/ }).waitFor();
   await bob.screenshot({ path: `${SHOTS}/rescue-results.png` });
+}
+
+/** Three teams of one, one and two: who hunts, who sees whom, when a team is gone, the score, and whose turn is next. */
+async function teams() {
+  const ada = await phone('teams-ada');
+  const bob = await phone('teams-bob', { at: metres(120, 0) });
+  const cat = await phone('teams-cat', { at: metres(-120, 0), colorScheme: 'dark' });
+  const dan = await phone('teams-dan', { at: metres(0, 120) });
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const code = new URL(ada.url()).pathname.slice(1);
+  for (const [page, name] of [[bob, 'Bob'], [cat, 'Cat'], [dan, 'Dan']]) {
+    await page.goto(`${SITE}/${code}`);
+    await page.getByLabel('Your name').fill(name);
+    await page.press('Join game');
+    await page.locator('.waiting-line').waitFor();
+  }
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+
+  const team = (page, name) => page.getByRole('group', { name, exact: true });
+  await ada.press('Make teams');
+  await team(bob, 'Green').getByText('Bob (you)').waitFor();
+  await team(bob, 'Blue').getByText('Cat').waitFor();
+  await ada.press('More: Teams');
+  // Whoever came last to the biggest team moves, and nobody else.
+  await team(cat, 'Yellow').getByText('Cat (you)').waitFor();
+  await team(cat, 'Green').getByText('Dan').waitFor();
+  await cat.getByRole('button', { name: /^Yellow, 1 player/ }).click();
+  await cat.getByRole('textbox').fill('Badgers');
+  await cat.press('Save', { exact: true });
+  await team(ada, 'Badgers').waitFor();
+  assert.equal(await bob.getByRole('button', { name: /Change the name/ }).count(), 1, 'someone could name a team they are not in');
+  await dan.press('Switch to another team');
+  await dan.getByRole('dialog').getByRole('button', { name: /^Badgers/ }).click();
+  await team(ada, 'Badgers').getByText('Dan').waitFor();
+  await ada.press('Move Dan to another team');
+  await ada.getByRole('dialog').getByRole('button', { name: /^Green/ }).click();
+  await team(dan, 'Green').getByText('Dan (you)').waitFor();
+  await ada.screenshot({ path: `${SHOTS}/teams-lobby.png` });
+
+  await ada.getByRole('button', { name: /^Blitz/ }).click();
+  await ada.getByRole('button', { name: /^Rescue/ }).click();
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  assert.equal(await ada.getByText('Caught runners become hunters').count(), 0, 'nobody can hunt their own team');
+  for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
+  await dan.getByText(/^One team hunts and the others run/).waitFor();
+  await ada.press('Start the game');
+  await bob.locator('.reveal').getByText(/^You are with Green, up against Blue\./).waitFor();
+  await Promise.all([ada, bob, cat, dan].map((p) => p.locator('.reveal').waitFor({ state: 'detached' })));
+
+  // Green has two runners, who see each other. The Badger is on their own.
+  await bob.locator('.pip-runner').getByText('Dan').waitFor();
+  await dan.locator('.pip-runner').getByText('Bob').waitFor();
+  await cat.locator('.pip-hunter b').waitFor();
+  assert.equal(await bob.locator('.pip-runner').count(), 1, 'a runner was shown another team');
+  assert.equal(await cat.locator('.pip-runner').count(), 0, 'a runner was shown another team');
+  await bob.getByRole('button', { name: 'Hold to talk to your team' }).waitFor();
+  await bob.press('Messages');
+  await bob.getByRole('button', { name: 'Green', exact: true }).waitFor();
+  await bob.screenshot({ path: `${SHOTS}/teams-messages.png` });
+  await bob.press('Hunter near me');
+  await dan.getByText('Bob: Hunter near me').waitFor();
+  assert.equal(await cat.getByText('Bob: Hunter near me').count(), 0, 'another team heard it');
+
+  const grab = async (page) => {
+    await page.press('Caught?');
+    const tag = await page.locator('.tag-code').textContent();
+    await ada.press('Catch a runner');
+    await ada.press('Their code');
+    for (const digit of tag) await ada.locator('.keypad').getByRole('button', { name: digit, exact: true }).click();
+  };
+  // Nobody is left to set Cat free, but Dan can still help Bob.
+  await grab(cat);
+  await bob.getByText('Badgers: all caught. 1 team left.').waitFor();
+  await cat.locator('.side-chip').getByText('Watching').waitFor();
+  await grab(bob);
+  await bob.getByRole('heading', { name: 'Stay where you are' }).waitFor();
+  await dan.getByRole('button', { name: /^B Set Bob free/ }).waitFor();
+  await grab(dan);
+
+  await cat.getByRole('heading', { name: 'Hunters win' }).waitFor();
+  await cat.getByText('In the lead: Blue, with 3 points').waitFor();
+  assert.deepEqual(await cat.locator('.team-table li').evaluateAll((all) => all.map((li) => [li.querySelector('b').textContent, li.querySelector('span').textContent])),
+    [['Blue', '3'], ['Green', '2'], ['Badgers', '0']]);
+  await cat.getByText(/^Next to hunt: Green\./).waitFor();
+  await cat.locator('.team-table').scrollIntoViewIfNeeded();
+  await cat.screenshot({ path: `${SHOTS}/teams-results.png` });
+
+  await ada.press('Play again');
+  await team(bob, 'Green').getByText('Hunts').waitFor();
+  await ada.press('Badgers runs. Let them hunt.');
+  await team(bob, 'Badgers').getByText('Hunts').waitFor();
+  await team(bob, 'Blue').getByText('1 player · 3 points').waitFor();
+  await ada.press('Start the game');
+  await cat.locator('.side-chip').getByText('Hunter').waitFor();
+  await bob.locator('.side-chip').getByText('Runner').waitFor();
 }
 
 /** A catch without a code: the runner says no, the host decides, and then a runner says yes. After that, a round where staying close is enough. */
@@ -757,7 +887,7 @@ async function catching() {
 }
 
 /** Makes a phone believe that this is the Android app, with a stand-in for Bluetooth. `radio.be` is what it was last told to do. */
-const inTheApp = (page, can) => page.context().addInitScript((can) => {
+const inTheApp = (page, can, use = { allowed: true, restricted: false }) => page.context().addInitScript(({ can, use }) => {
   const listeners = {};
   const radio = (window.radio = {
     can,
@@ -769,6 +899,11 @@ const inTheApp = (page, can) => page.context().addInitScript((can) => {
       state: () => ({ ...radio.can }),
       allow: () => Object.assign(radio.can, { allowed: 'yes' }),
       be: (duty) => void (radio.be = duty),
+    },
+    Shell: {
+      background: () => ({ ...use }),
+      allowBackground: () => Object.assign(use, { allowed: true, restricted: false }),
+      buzz: () => {},
     },
     BackgroundGeolocation: { removeWatcher: () => {}, openSettings: () => {} },
   };
@@ -788,15 +923,15 @@ const inTheApp = (page, can) => page.context().addInitScript((can) => {
       return 'id';
     },
   };
-}, can);
+}, { can, use });
 
 /** Two phones in the app settle a catch by Bluetooth, although the runner does not answer. */
 async function bluetooth() {
   const ada = await phone('bluetooth-ada', { at: metres(0, 0) });
   const bob = await phone('bluetooth-bob', { at: metres(12, 0), colorScheme: 'dark' });
   const cat = await phone('bluetooth-cat', { at: metres(-150, 0) });
-  await inTheApp(ada, { allowed: 'ask', on: true, sends: true, listens: true });
-  await inTheApp(bob, { allowed: 'yes', on: false, sends: true, listens: true });
+  await inTheApp(ada, { allowed: 'ask', on: true, sends: true, listens: true }, { allowed: false, restricted: false });
+  await inTheApp(bob, { allowed: 'yes', on: false, sends: true, listens: true }, { allowed: false, restricted: true });
   await ada.goto(SITE);
   await ada.press('Start a game');
   await ada.getByLabel('Your name').fill('Ada');
@@ -813,18 +948,31 @@ async function bluetooth() {
   await ada.press('Use this zone');
   await ada.getByText(/^Zone set/).waitFor();
 
-  // One question at a time: first where they are, and only then this.
+  // One question at a time: first where they are, then whether the game may go on in a pocket, and only then Bluetooth.
+  const pocket = (page) => page.getByText('Keep playing with the screen off');
   assert.equal(await ada.locator('.witness-line').count(), 0, 'asked about Bluetooth before location');
+  assert.equal(await pocket(ada).count(), 0, 'asked about the background before location');
   await ada.press('Turn on location');
+  await pocket(ada).waitFor();
+  assert.equal(await ada.locator('.witness-line').count(), 0, 'asked two things at once');
+  await ada.screenshot({ path: `${SHOTS}/background-ask.png` });
+  await ada.press('Allow');
+  await pocket(ada).waitFor({ state: 'detached' });
+  assert.equal(await ada.getByRole('button', { name: /^Background use/ }).count(), 0, 'still listed although it is allowed');
   await ada.locator('.witness-line').waitFor();
   await ada.screenshot({ path: `${SHOTS}/bluetooth-ask.png` });
   await ada.press(/^Let phones settle catches/);
   await ada.locator('.witness-line').waitFor({ state: 'detached' });
   await bob.press('Turn on location');
+  await bob.getByText('Background use is turned off').waitFor();
+  await bob.screenshot({ path: `${SHOTS}/background-off.png` });
+  await bob.press('Not now');
   await bob.getByText('Bluetooth is off').waitFor();
+  await bob.getByRole('button', { name: /^Background use Off/ }).waitFor();
   await bob.screenshot({ path: `${SHOTS}/bluetooth-off.png` });
   await bob.evaluate(() => window.radio.turn({ on: true }));
   await bob.locator('.witness-line').waitFor({ state: 'detached' });
+  await cat.locator('.location-card').waitFor({ state: 'detached' });
   assert.equal(await cat.locator('.witness-line').count(), 0, 'the website was asked for something it cannot do');
 
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
@@ -842,6 +990,11 @@ async function bluetooth() {
 
   await bob.locator('.reveal').waitFor({ state: 'detached' });
   await ada.locator('.reveal').waitFor({ state: 'detached' });
+  // Thought again, in the middle of the game.
+  await bob.press('Menu');
+  await bob.press(/^Background use/);
+  await bob.getByRole('button', { name: /^Background use/ }).waitFor({ state: 'detached' });
+  await bob.press('Close');
   await ada.press('Catch a runner');
   await ada.press('Bob', { exact: true });
   await bob.getByRole('heading', { name: 'Did Ada catch you?' }).waitFor();
@@ -1231,10 +1384,10 @@ async function layouts() {
       assert.deepEqual(spill, [], `${where} spills at ${viewport.width}px`);
     };
     await page.goto(SITE);
-    assert.equal(await page.getByRole('button', { name: /^Your record/ }).count(), 0, 'someone new was shown a record');
+    assert.equal(await page.getByRole('button', { name: /^Past games/ }).count(), 0, 'someone new was shown past games');
     await page.evaluate(() => localStorage.setItem('skiddadle.record', JSON.stringify({ games: 104, catches: 212, total: 418_000 })));
     await page.reload();
-    await page.getByRole('button', { name: 'Your record: 104 games, 212 catches, 418 km' }).waitFor();
+    await page.getByRole('button', { name: 'Past games 104 played, 212 caught, 418 km' }).waitFor();
     await fits('home');
     assert.ok(await page.evaluate(() => document.querySelector('.home').scrollHeight <= innerHeight), `home has to scroll at ${viewport.width}px`);
     await page.screenshot({ path: `${SHOTS}/home-${viewport.width}.png` });
@@ -1380,6 +1533,10 @@ async function signal() {
   await bob.context().setOffline(false);
   await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
 
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  const less = ada.getByRole('button', { name: 'Less: Head start for runners' });
+  for (let i = 0; i < 12 && await less.isEnabled(); i++) await less.click();
   await ada.press('Start the game');
   await bob.locator('.side-chip').waitFor();
   await bob.locator('.reveal').waitFor({ state: 'detached' });
@@ -1387,8 +1544,32 @@ async function signal() {
   await bob.reload();
   await bob.locator('.side-chip').waitFor();
   await drawn('game', 0);
+  assert.equal(await bob.evaluate(() => window.awake), 1, 'the screen is not held on');
+
+  // Out of the zone and back in again, while nobody else can know. His own phone does.
+  await bob.getByText('Your route is kept for the replay').waitFor();
+  await bob.forget();
+  await bob.stand(0, 1100);
+  await bob.locator('.alarm').getByText('Get back in the zone').waitFor();
+  await bob.felt('400,100,400,100,700');
+  await bob.screenshot({ path: `${SHOTS}/alarm-no-signal.png` });
+  // A step is written down every five seconds.
+  await bob.waitForTimeout(5500);
+  await bob.stand(0, 1110);
+  await bob.waitForTimeout(500);
+  await bob.stand(60, 60);
+  await bob.locator('.alarm').waitFor({ state: 'detached' });
   await bob.context().setOffline(false);
   await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
+
+  // The replay has that walk in it, though it was told only afterwards.
+  await ada.press('Menu');
+  await ada.press('End game');
+  await ada.press('End it for everyone');
+  await bob.getByRole('button', { name: /^What happened/ }).waitFor();
+  const north = metres(0, 1000).latitude;
+  await bob.waitForFunction((north) => Object.entries(localStorage).some(([key, value]) =>
+    key.startsWith('skiddadle.history.') && JSON.parse(value).route.some(([lat]) => lat > north)), north);
 }
 
 let failed = false;
@@ -1409,7 +1590,7 @@ try {
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   // The longest first, so that every part of "2/4" gets one of those.
-  const runs = { rounds, compass, catching, signal, friends, rescue, practice, talk, tags, bluetooth, layouts, updates, recovery };
+  const runs = { rounds, compass, catching, signal, friends, rescue, teams, practice, talk, tags, bluetooth, layouts, updates, recovery };
   const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];
   const only = part ? Object.keys(runs).filter((_, i) => i % parts === part - 1) : process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {

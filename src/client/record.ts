@@ -120,10 +120,9 @@ export function useBest(state: StateMsg, replay: Replay | null): string | null {
   return best && YET[best];
 }
 
-/** Such as "7 games, 12 catches, 18 km". */
+/** Such as "7 played, 12 caught, 18 km". */
 export function inShort(t: Tally): string {
-  const some = (n: number, one: string, more: string) => (n ? `${n} ${n === 1 ? one : more}` : '');
-  return [some(t.games, 'game', 'games'), some(t.catches, 'catch', 'catches'), t.total && metres(t.total)].filter(Boolean).join(', ');
+  return [t.games && `${t.games} played`, t.catches && `${t.catches} caught`, t.total && metres(t.total)].filter(Boolean).join(', ');
 }
 
 /** Everything there is to tell so far. */

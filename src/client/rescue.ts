@@ -2,6 +2,7 @@ import { type LatLng, distance } from '../shared/geo';
 import { type PublicPlayer, RESCUE_RANGE, type Role, type StateMsg } from '../shared/protocol';
 import type { Pip } from './map/engine';
 import { nearestOf, onIt } from './objectives';
+import { withMe } from './teams';
 
 /** Near enough to want to see exactly how close is close enough. */
 const APPROACH = 80;
@@ -24,9 +25,10 @@ export interface Friend {
 }
 
 /** Everyone a free runner can set free, nearest first, and those nobody can find yet at the end. */
-export function friendsWaiting({ game, players }: Pick<StateMsg, 'game' | 'players'>, me: LatLng | null): Friend[] {
+export function friendsWaiting(state: Pick<StateMsg, 'game' | 'you' | 'players'>, me: LatLng | null): Friend[] {
+  const { game, players } = state;
   const away = (f: Friend) => (f.at ? (me ? distance(me, f.at) : 0) : Infinity);
-  return players.filter((p) => p.waiting).map((p): Friend => {
+  return players.filter((p) => p.waiting && withMe(state, p)).map((p): Friend => {
     const w = game.waiting.find((q) => q.id === p.id);
     return { id: p.id, name: p.name, at: w ? { lat: w.lat, lng: w.lng } : null, held: w?.held ?? 0 };
   }).sort((a, b) => (away(a) === away(b) ? 0 : away(a) - away(b)));

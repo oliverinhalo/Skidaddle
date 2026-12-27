@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { StateMsg } from '../../shared/protocol';
+import { useBackground } from '../background';
 import { locator, useMe } from '../location';
 import { isIOS } from '../platform';
 import { Icon } from '../ui/icons';
@@ -11,9 +12,10 @@ import './witness.css';
 export function WitnessLine({ state }: { state: StateMsg }) {
   const phone = useWitness();
   const { gps } = useMe();
+  const background = useBackground();
   const [asking, setAsking] = useState(false);
   // One thing at a time: without their location they cannot play at all.
-  if (!phone || (!phone.sends && !phone.listens) || state.game.practice || gps !== 'ok') return null;
+  if (background.ask || !phone || (!phone.sends && !phone.listens) || state.game.practice || gps !== 'ok') return null;
   if (phone.allowed === 'yes' && phone.on) return null;
 
   if (phone.allowed === 'yes') {

@@ -522,3 +522,33 @@ it('carries on with someone waiting to be set free after the server restarts', a
   }
   expect(bob.state.you.role).toBe('runner');
 });
+
+it('puts what a phone kept without signal into everyone\'s replay, also after the end', async () => {
+  await begin(3, { headStart: 0, drops: false });
+  await sleep(1);
+  const hunter = phones.find((p) => p.state.you.role === 'hunter')!;
+  const [bob, cat] = phones.filter((p) => p !== hunter);
+  const here = (east: number) => offset(CENTER, east, 90);
+  await bob.say({ t: 'loc', ...here(0), acc: 5 });
+  await sleep(10);
+  const from = Date.now();
+  await sleep(30);
+  const steps = [0, 1, 2, 3, 4].map((i): [number, number, number] => [from + i * 5000, here(i * 20).lat, here(i * 20).lng]);
+  await bob.say({ t: 'trail', steps });
+  expect(bob.last('kept')).toEqual({ t: 'kept', until: steps[4][0] });
+  // Nobody hears of it while the game is on.
+  expect(hunter.count('replay')).toBe(0);
+  await phones[0].say({ t: 'end' });
+  await sleep(1);
+  await hunter.say({ t: 'replay' });
+  const route = () => hunter.last('replay')!.replay.tracks[bob.id];
+  expect(route().map(([at]) => at)).toEqual([...route().map(([at]) => at)].sort((a, b) => a - b));
+  expect(route().filter(([at]) => at >= from).length).toBe(5);
+
+  // Hers come when the game is over, and one of them for the second time.
+  await cat.say({ t: 'trail', steps: [...steps, ...steps.slice(4)] });
+  expect(hunter.count('replay')).toBe(2);
+  expect(hunter.last('replay')!.replay.tracks[cat.id].length).toBe(5);
+  await cat.say({ t: 'trail', steps: 'nonsense' } as never);
+  expect(hunter.count('replay')).toBe(2);
+});

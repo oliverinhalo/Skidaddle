@@ -6,6 +6,7 @@ import type { Gps } from '../shared/protocol';
 import { net } from './net';
 import { SERVER, native } from './platform';
 import { Stillness } from './still';
+import { trail } from './trail';
 
 const Background = registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation');
 
@@ -165,6 +166,7 @@ class Locator {
   private push(force = false) {
     const { me } = this.snap;
     if (!this.sharing || !me) return;
+    if (!this.walking) trail.add(me);
     const now = Date.now();
     clearTimeout(this.later);
     const wait = this.sentAt + SEND_EVERY - now;

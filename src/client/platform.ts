@@ -14,15 +14,29 @@ export const LATEST_APK = (import.meta.env.VITE_APK_URL as string | undefined) |
 /** Offered only where it can be installed. */
 export const APK_URL = !native && /Android/.test(navigator.userAgent) ? LATEST_APK : null;
 
+export interface BackgroundUse {
+  allowed: boolean;
+  restricted: boolean;
+}
+
 /** The Android app's own abilities, in ShellPlugin.java. */
 export interface ShellPlugin {
   about(): Promise<{ version: number; shell: string; allowed: boolean; quiet: boolean }>;
   allow(): Promise<{ allowed: boolean }>;
   download(o: { url: string; version: number }): Promise<void>;
   install(o: { version: number }): Promise<void>;
-  buzz(o: { pattern: number[] }): Promise<void>;
+  /** `strength` is from 0 to 1. Apps from before it existed buzz at their strongest. */
+  buzz(o: { pattern: number[]; strength?: number }): Promise<void>;
+  /** Lights up the screen and, unless told not to, sounds a siren as loud as the phone's alarm clock. */
+  alarm(o: { sound: boolean }): Promise<void>;
+  /** Keeps the screen and the phone from going to sleep, and the game on top of the lock screen. */
+  awake(o: { on: boolean }): Promise<void>;
   /** No text means stop talking. */
   speak(o: { text: string; now: boolean }): Promise<void>;
+  /** Whether Android lets the app run for as long as it likes, and whether the person has turned that off altogether. */
+  background(): Promise<BackgroundUse>;
+  /** Asks them, or opens the settings where it was turned off. */
+  allowBackground(): Promise<BackgroundUse>;
   addListener(event: 'progress', fn: (e: { percent: number }) => void): Promise<PluginListenerHandle>;
 }
 export const Shell = registerPlugin<ShellPlugin>('Shell');
@@ -127,31 +141,6 @@ export async function shareGame(code: string): Promise<'shared' | 'copied' | 'fa
   }
 }
 
-let lock: WakeLockSentinel | null = null;
-let wantAwake = false;
-
-/** Browsers stop GPS when the screen sleeps, so hold it on while a game is running. */
-export async function keepAwake(on: boolean) {
-  wantAwake = on;
-  try {
-    if (native) {
-      const { KeepAwake } = await import('@capacitor-community/keep-awake');
-      await (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep());
-    } else if (on) {
-      if (!lock || lock.released) lock = await navigator.wakeLock?.request('screen');
-    } else {
-      await lock?.release();
-      lock = null;
-    }
-  } catch {
-    // Not supported, or refused in low-power mode. The game still works.
-  }
-}
-
-document.addEventListener('visibilitychange', () => {
-  if (wantAwake && document.visibilityState === 'visible') void keepAwake(true);
-});
-
 export const store = {
   get<T>(key: string, fallback: T): T {
     try {
@@ -161,11 +150,21 @@ export const store = {
       return fallback;
     }
   },
-  set(key: string, value: unknown) {
+  /** Whether there was room for it. */
+  set(key: string, value: unknown): boolean {
     try {
       localStorage.setItem(`skiddadle.${key}`, JSON.stringify(value));
+      return true;
     } catch {
       // Private browsing with storage off: nothing to remember, nothing to break.
+      return false;
+    }
+  },
+  drop(key: string) {
+    try {
+      localStorage.removeItem(`skiddadle.${key}`);
+    } catch {
+      // As above.
     }
   },
 };

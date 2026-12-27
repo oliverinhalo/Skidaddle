@@ -46,6 +46,8 @@ export class Socket {
     return this.state.you.id;
   }
   count = (t: ServerMsg['t']) => this.got.filter((m) => m.t === t).length;
+  /** The newest message of a kind. */
+  last = <T extends ServerMsg['t']>(t: T) => this.got.findLast((m): m is Extract<ServerMsg, { t: T }> => m.t === t);
 }
 
 /** The real Durable Object on pretend storage that counts what Cloudflare would charge for. Needs fake timers. */
