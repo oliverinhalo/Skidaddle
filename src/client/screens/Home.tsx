@@ -1,9 +1,10 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { CODE_LENGTH, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
+import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
 import { net, useNet } from '../net';
 import { APK_URL, Shell, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
+import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet, toast } from '../ui/kit';
 import { toggleTheme, useTheme } from '../ui/theme';
@@ -231,9 +232,13 @@ function JoinForm({ code }: { code: string }) {
   const { link } = useNet();
   const [name, setName] = useState(savedName);
   const [problem, setProblem] = useState('');
+  const [game, setGame] = useState<GameInfo | null>(null);
   useEffect(() => {
-    net.exists(code).then(
-      (ok) => !ok && setProblem(`There is no game with the code ${code}. Check it with the host.`),
+    net.find(code).then(
+      (found) => {
+        setGame(found);
+        if (!found) setProblem(`There is no game with the code ${code}. Check it with the host.`);
+      },
       () => {},
     );
   }, [code]);
@@ -248,7 +253,12 @@ function JoinForm({ code }: { code: string }) {
     <form onSubmit={join}>
       <AppLine code={code} />
       <div className="home-join">
-        <p className="joining">You are joining <b className="code">{code}</b></p>
+        <div className="joining">
+          <p>{game?.host ? `${game.host}’s game` : 'You are joining'}</p>
+          <b className="code">{code}</b>
+          {/* It has its place before the answer comes, so that nothing moves under a finger. */}
+          <small>{game ? aboutGame(game) : '\u00A0'}</small>
+        </div>
         <NameField value={name} onChange={setName} autoFocus={!name} />
         {problem && <p className="problem" role="alert">{problem}</p>}
       </div>
@@ -275,7 +285,7 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
     setProblem('');
     setBusy(true);
     try {
-      if (!(await net.exists(code))) throw new Error(`There is no game with the code ${code}.`);
+      if (!(await net.find(code))) throw new Error(`There is no game with the code ${code}.`);
       net.visit(code);
       if (!net.token(code)) net.join(name);
     } catch (err) {
