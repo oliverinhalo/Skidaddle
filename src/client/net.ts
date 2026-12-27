@@ -2,12 +2,12 @@ import { useSyncExternalStore } from 'react';
 import {
   type ClientMsg,
   type GameEvent,
-  LINES_KEPT,
   type Line,
   type LivePositions,
   type Replay,
   type ServerMsg,
   type StateMsg,
+  newest,
 } from '../shared/protocol';
 import { SERVER, store } from './platform';
 
@@ -19,7 +19,7 @@ export interface Snapshot {
   link: 'idle' | 'connecting' | 'open' | 'lost';
   state: StateMsg | null;
   replay: Replay | null;
-  /** Everything written to me in this game, oldest first. */
+  /** Everything written or said to me in this game, in the order it got here. */
   lines: Line[];
   /** Why we were sent back to the start, if we were. */
   bye: string | null;
@@ -316,10 +316,11 @@ class Net {
       case 'kept':
         this.onKept(m.until);
         break;
-      case 'lines': {
-        // All of them come again after a break in the signal.
+      case 'lines':
+      case 'said': {
+        // All of them come again after a break in the signal, and one that grows comes again each time.
         const known = new Map([...this.snap.lines, ...m.lines].map((l) => [l.id, l]));
-        this.update({ lines: [...known.values()].sort((a, b) => a.id - b.id).slice(-LINES_KEPT) });
+        this.update({ lines: newest([...known.values()].sort((a, b) => a.id - b.id)) });
         break;
       }
       case 'talk':

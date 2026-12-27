@@ -25,6 +25,7 @@
 .on-air em { flex: none; margin-left: -5px; font-style: normal; }
 .on-air span:not(.meter), .last-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .last-line { display: block; }
+.last-line .icon { display: inline-block; margin-left: 2px; vertical-align: -2px; }
 .talk-tool { position: relative; min-width: 76px; padding: 0 var(--s2); display: grid; place-items: center; align-content: center; gap: 1px; border-left: 1px solid var(--line); }
 .talk-tool small { color: inherit; font-weight: 640; font-stretch: 86%; line-height: 1.2; }
 .talk-tool[aria-pressed='false'] { background: var(--well); color: var(--soft); }
@@ -78,7 +79,9 @@
 .talk-sheet .sheet-body > .line-box { flex: 1; min-height: 0; margin: 0 calc(var(--gap) * -1); padding: var(--s4) var(--gap) var(--s5); overflow-y: auto; overscroll-behavior: contain; }
 .line-box ol { display: grid; gap: var(--s4); }
 .line-box li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: var(--s3); align-items: center; }
-.line-box li b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 740; line-height: 1.3; }
+.line-box li b { display: flex; align-items: center; gap: var(--s1); min-width: 0; font-weight: 740; line-height: 1.3; }
+.line-box li b > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line-box li b .icon { color: var(--soft); }
 .line-box time { color: var(--soft); font-size: var(--t-small); }
 .line-box li > p:last-child { grid-column: 2 / -1; font-size: var(--t-lead); font-weight: 520; line-height: 1.3; overflow-wrap: anywhere; }
 .line-box .mark { width: 14px; height: 14px; }
@@ -108,6 +111,12 @@
 .floor-row .button.yes { background: var(--course); color: var(--on-course); }
 
 .toast.tone-all { background: var(--course); color: var(--on-course); }
+/* What somebody says, as the words come in. Once it is long only the end shows, in whole lines, and the buttons stay free. */
+.toast.said { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px var(--s1); font-weight: 520; }
+.toast.said b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-small); font-weight: 740; font-stretch: 100%; line-height: inherit; letter-spacing: 0; }
+.toast.said p { grid-column: 1 / -1; display: flex; flex-direction: column; justify-content: flex-end; max-height: 6.25em; max-height: min(5lh, round(down, 30dvh, 1lh)); overflow: hidden; overflow-wrap: anywhere; }
+.toast.said.big p { font-size: var(--t-lead); font-weight: 640; }
+.toast.said.small p { max-height: 3.75em; font-size: var(--t-small); }
 
 /* On its side. */
 @media (max-height: 480px) {

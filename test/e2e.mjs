@@ -2,10 +2,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { runnerImport } from 'vite';
+import { experimental_readRawConfig as readConfig } from 'wrangler';
 
 const PORT = Number(process.env.PORT ?? 8792);
 const SITE = `http://localhost:${PORT}`;
@@ -18,17 +20,61 @@ const metres = (east, north) => ({
 });
 
 mkdirSync(SHOTS, { recursive: true });
+/** The speech model, which only Cloudflare has. This one is told what to hear, and keeps what it was sent. No words, and it fails. */
+const model = { words: null, sent: [] };
+const listener = createServer(async (req, res) => {
+  model.sent.push(JSON.parse(Buffer.concat(await req.toArray()).toString()));
+  res.statusCode = model.words === null ? 500 : 200;
+  res.end(JSON.stringify({ text: model.words }));
+});
+await new Promise((done) => listener.listen(0, '127.0.0.1', done));
+const scratch = mkdtempSync(join(tmpdir(), 'skiddadle-'));
+const { ai, ...config } = readConfig({ config: 'wrangler.jsonc' }).rawConfig;
+writeFileSync(join(scratch, 'wrangler.json'), JSON.stringify({
+  ...config,
+  main: resolve('test/model.ts'),
+  assets: { ...config.assets, directory: resolve(config.assets.directory) },
+  services: [{ binding: ai.binding, service: config.name, entrypoint: 'Model' }],
+  vars: { WORDS: `http://127.0.0.1:${listener.address().port}` },
+}));
 const server = spawn(
   process.execPath,
-  ['node_modules/wrangler/bin/wrangler.js', 'dev', '--port', String(PORT), '--inspector-port', '0',
-    '--persist-to', mkdtempSync(join(tmpdir(), 'skiddadle-')), '--show-interactive-dev-session=false'],
+  ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--config', join(scratch, 'wrangler.json'), '--port', String(PORT), '--inspector-port', '0',
+    '--persist-to', scratch, '--show-interactive-dev-session=false'],
   { stdio: 'ignore', detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } },
 );
 const proxy = process.env.HTTPS_PROXY && { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' };
+/**
+ * What the microphone hears: something like syllables, five a second and each at its own height. The browser's own stand-in
+ * beeps once a second, so how much of it was sent before a button was let go came down to luck.
+ */
+function babble() {
+  const [rate, seconds] = [16_000, 10];
+  const file = Buffer.alloc(44 + rate * seconds * 2);
+  file.write('RIFF', 0);
+  file.writeUInt32LE(file.length - 8, 4);
+  file.write('WAVEfmt ', 8);
+  file.writeUInt32LE(16, 16);
+  file.writeUInt16LE(1, 20);
+  file.writeUInt16LE(1, 22);
+  file.writeUInt32LE(rate, 24);
+  file.writeUInt32LE(rate * 2, 28);
+  file.writeUInt16LE(2, 32);
+  file.writeUInt16LE(16, 34);
+  file.write('data', 36);
+  file.writeUInt32LE(file.length - 44, 40);
+  for (let i = 0; i < rate * seconds; i++) {
+    const [t, syllable] = [i / rate, Math.floor((i / rate) * 5)];
+    const loud = Math.sin(Math.PI * ((t * 5) % 1)) ** 2;
+    file.writeInt16LE(Math.round(12_000 * loud * Math.sin(2 * Math.PI * (180 + ((syllable * 67) % 400)) * t)), 44 + i * 2);
+  }
+  const path = join(scratch, 'babble.wav');
+  writeFileSync(path, file);
+  return path;
+}
 const browser = await chromium.launch({
   ...(proxy ? { proxy } : {}),
-  // The microphone is a stand-in that beeps.
-  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${babble()}`],
 });
 const pages = [];
 const broken = [];
@@ -1297,13 +1343,15 @@ async function ears(page) {
       window.tracks.push(...stream.getTracks());
       return stream;
     };
-    window.loudest = 0;
+    window.loudest = window.heard = 0;
     const { start } = AudioBufferSourceNode.prototype;
     AudioBufferSourceNode.prototype.start = function (...when) {
       // Frames of speech, and not the clicks around them.
       if (this.context.state === 'running' && this.buffer.duration > 0.15) {
         const samples = this.buffer.getChannelData(0);
-        window.loudest = Math.max(window.loudest, Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length));
+        const loud = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
+        window.loudest = Math.max(window.loudest, loud);
+        if (loud > 0.01) window.heard++;
       }
       return start.apply(this, when);
     };
@@ -1311,10 +1359,10 @@ async function ears(page) {
   return Object.assign(page, {
     /** Frames of somebody's voice since the last time this was asked. */
     voices: () => got.splice(0).filter((m) => typeof m !== 'string').length,
-    /** Not just that a voice came, but that it was played, and was more than silence. */
+    /** Not just that a voice came, but that it was played, and was more than silence. Long enough for a word. */
     hears: async () => {
-      await page.evaluate(() => void (window.loudest = 0));
-      await page.waitForFunction(() => window.loudest > 0.01);
+      await page.evaluate(() => void (window.heard = 0));
+      await page.waitForFunction(() => window.heard >= 3);
     },
     quiet: () => page.waitForFunction(() => !document.querySelector('.on-air')),
     micOn: () => page.evaluate(() => window.tracks.some((t) => t.readyState === 'live')),
@@ -1378,6 +1426,7 @@ async function talk() {
   // Bob talks to Cat. Not one frame of it goes to the hunter.
   assert.deepEqual(await bob.evaluate(() => window.tracks), [], 'the microphone was opened before anyone pressed to talk');
   for (const page of [ada, bob, cat]) page.voices();
+  model.words = ' I am behind the old oak. ';
   await bob.talk('Hold to talk to runners', 'Runners can hear you');
   await cat.hears();
   await cat.locator('.on-air').getByText('Bob').waitFor();
@@ -1392,9 +1441,19 @@ async function talk() {
   assert.equal(ada.voices(), 0, 'the hunter was sent a runner\u2019s voice');
   assert.equal(bob.voices(), 0, 'Bob was sent his own voice');
   assert.equal(await ada.getByRole('button', { name: /^Hold to talk/ }).count(), 0, 'a hunter with no other hunters has a button to talk to them');
+  // The same goes for the words, which come by themselves.
+  await cat.locator('.toast.said.body', { hasText: /^BobI am behind the old oak\.$/ }).waitFor();
+  await bob.locator('.toast.said.small', { hasText: /^YouI am behind the old oak\.$/ }).waitFor();
+  await cat.getByRole('status').getByText('Bob: I am behind the old oak.').waitFor();
+  assert.equal(await ada.getByText('old oak').count(), 0, 'the hunter can read what a runner said');
+  assert.equal(await cat.getByRole('button', { name: 'Messages, 1 new' }).count(), 1, 'what Cat has heard counts as a new message');
+  const [first] = model.sent;
+  assert.equal(first.model, '@cf/openai/whisper-large-v3-turbo');
+  assert.equal(Buffer.from(first.audio, 'base64').toString('latin1', 0, 4), 'RIFF', 'the model was not sent a sound file');
   await bob.waitForFunction(() => window.tracks.every((t) => t.readyState === 'ended'), null, { timeout: 6000 });
 
-  // Going back, with a finger still on the button, ends the talk and nothing else.
+  // Going back, with a finger still on the button, ends the talk and nothing else. The model fails, and nobody notices.
+  model.words = null;
   await bob.talk('Hold to talk to runners', 'Runners can hear you');
   await cat.hears();
   await bob.evaluate(() => history.back());
@@ -1414,6 +1473,25 @@ async function talk() {
   await cat.press('Send');
   await bob.getByRole('log').getByText('On my way').waitFor();
   await bob.screenshot({ path: `${SHOTS}/messages.png` });
+  // What was said is there as well, marked as said, and a long talk grows where it is.
+  const oak = cat.getByRole('listitem').filter({ hasText: 'old oak' });
+  await oak.locator('.icon').waitFor();
+  assert.equal(await cat.getByRole('listitem').filter({ hasText: 'On my way' }).locator('.icon').count(), 0, 'a written message is marked as said');
+  assert.equal(await oak.count(), 1);
+  model.words = 'Two of them went past the bandstand,';
+  await bob.press('Close');
+  await bob.talk('Hold to talk to runners', 'Runners can hear you');
+  const long = cat.getByRole('listitem').filter({ hasText: 'Two of them' });
+  await long.waitFor();
+  assert.equal(await bob.getByRole('button', { name: 'Runners can hear you', pressed: true }).count(), 1, 'there were no words until the talk was over');
+  model.words = 'and one is coming your way.';
+  await cat.hears();
+  await bob.mouse.up();
+  await long.getByText('Two of them went past the bandstand, and one is coming your way.').waitFor();
+  assert.equal(await long.count(), 1, 'one talk became more than one line');
+  assert.equal(await cat.locator('.toast.said').count(), 0, 'the words are on the screen twice');
+  await cat.screenshot({ path: `${SHOTS}/said.png` });
+  await bob.press(/^Messages/);
   // What the runners wrote never shows under everyone.
   await cat.press(/^Everyone/);
   await cat.getByRole('log').getByText('Meet at the bandstand after').waitFor();
@@ -1423,7 +1501,7 @@ async function talk() {
   await cat.press('Close');
   await ada.press(/^Messages/);
   await ada.getByRole('log').getByText('Meet at the bandstand after').waitFor();
-  assert.equal(await ada.getByText(/boat house|On my way/).count(), 0, 'the hunter can read what the runners wrote');
+  assert.equal(await ada.getByText(/boat house|On my way|old oak|Two of them/).count(), 0, 'the hunter can read what the runners wrote or said');
   await ada.press('Close');
 
   // Bob asks for everyone. Ada lets him, and both sides hear him, until she takes it back in the middle of a word.
@@ -1434,6 +1512,7 @@ async function talk() {
   await ada.screenshot({ path: `${SHOTS}/asked.png` });
   await ada.press('Allow', { exact: true });
   for (const page of [ada, bob, cat]) page.voices();
+  model.words = 'The hunt is off, come back';
   await bob.talk('Hold to talk to everyone', 'Everyone can hear you');
   await Promise.all([ada.hears(), cat.hears()]);
   await ada.locator('.on-air.all').getByText('to everyone').waitFor();
@@ -1443,20 +1522,39 @@ async function talk() {
   assert.equal(await bob.micOn(), false, 'the microphone stayed on after the host took it back');
   await bob.mouse.up();
   await Promise.all([ada, cat].map((page) => page.quiet()));
+  await ada.getByRole('log').getByText('The hunt is off, come back').waitFor();
+  await cat.locator('.toast.said', { hasText: 'Bob to everyoneThe hunt is off, come back' }).waitFor();
   await ada.press('Close');
 
-  // With the radio off nothing comes out loud, and Cat can still see who is talking.
+  // With the radio off nothing comes out loud, and Cat can still see who is talking, and read it.
   await cat.press('Radio on');
   await bob.press('Close');
   await cat.evaluate(() => void (window.loudest = 0));
+  model.words = 'Stay down, she is right behind you';
   await bob.talk('Hold to talk to runners', 'Runners can hear you');
   await cat.locator('.on-air').getByText('Bob').waitFor();
   await cat.waitForTimeout(700);
-  assert.equal(await cat.evaluate(() => window.loudest), 0, 'a voice came out with the radio off');
   await bob.mouse.up();
+  await cat.locator('.toast.said.big', { hasText: 'BobStay down, she is right behind you' }).waitFor();
+  await cat.screenshot({ path: `${SHOTS}/radio-off.png` });
+  await cat.getByRole('button', { name: /^Messages, \d new$/ }).waitFor();
+  assert.equal(await cat.evaluate(() => window.loudest), 0, 'a voice came out with the radio off');
+  assert.equal(await ada.getByText('Stay down').count(), 0, 'the hunter can read what a runner said');
+
+  // What she missed still counts with the radio on again. With only the game's own sound off she hears Bob, and the words are big.
+  await cat.press('Radio off');
+  await cat.getByRole('button', { name: /^Messages, \d new$/ }).waitFor();
+  await cat.press('Menu');
+  await cat.press('Sound on');
+  await cat.press('Close');
+  model.words = 'Now run for the gate';
+  await bob.talk('Hold to talk to runners', 'Runners can hear you');
+  await cat.hears();
+  await bob.mouse.up();
+  await cat.locator('.toast.said.big', { hasText: 'BobNow run for the gate' }).waitFor();
 
   assert.equal(overheard.filter((m) => typeof m !== 'string').length, 0, 'someone who only has the code was sent a voice');
-  assert.doesNotMatch(overheard.join('\n'), /bandstand|boat house|On my way|"t":"(talk|lines)"/, 'someone who only has the code was sent messages');
+  assert.doesNotMatch(overheard.join('\n'), /bandstand|boat house|On my way|old oak|hunt is off|"t":"(talk|lines|said)"/, 'someone who only has the code was sent messages');
   assert.equal(await ada.getByText('Let me in').count(), 0, 'someone who has not joined wrote to everyone');
   stranger.close();
 }

@@ -93,17 +93,30 @@ export class Webview {
   shows = (css, words, ms = 45_000) => this.#wait(`showed ${css} ${words ?? ''}`, () => this.sees(css, words), ms);
   hides = (css, words, ms = 45_000) => this.#wait(`took away ${css} ${words ?? ''}`, async () => !(await this.sees(css, words)), ms);
 
-  /** Waits until it lies still with nothing on top of it. */
+  /**
+   * Waits until it lies still with nothing on top of it, and taps it as a finger does. A mouse takes the focus from a field
+   * on the way down. Then the keyboard goes, the button moves, and the way up is somewhere else.
+   */
   async press(words, { css = 'button', start = false, ms = 45_000 } = {}) {
-    let at = null;
-    await this.#wait(`had "${words}" to press`, async () => {
-      const last = at;
-      at = await this.run(seek, css, words, start);
-      return at?.ready && last && at.x === last.x && at.y === last.y;
-    }, ms);
-    const { x, y } = at;
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-      await this.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+    for (let tries = 1; ; tries++) {
+      let at = null;
+      await this.#wait(`had "${words}" to press`, async () => {
+        const last = at;
+        at = await this.run(seek, css, words, start);
+        return at?.ready && last && at.x === last.x && at.y === last.y;
+      }, ms);
+      const { x, y } = at;
+      await this.run((css, x, y) => {
+        const wanted = document.elementFromPoint(x, y)?.closest(css);
+        window.tapped = false;
+        document.addEventListener('click', ({ target }) => void (window.tapped = !!wanted?.contains(target)), { capture: true, once: true });
+      }, css, x, y);
+      await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // A page that was opened afresh by the tap knows nothing of it.
+      for (const end = Date.now() + 2000; Date.now() < end; await sleep(100)) if ((await this.run(() => window.tapped ?? true)) === true) return;
+      if (tries === 3) throw new Error(`"${words}" took no tap`);
+      console.log(`     "${words}" had moved, and is tapped again`);
     }
   }
 
