@@ -123,15 +123,16 @@ async function play() {
   await settle();
   const bob = await hostGame();
 
-  sh(`am start -W -n ${APP}/.MainActivity`);
+  // The same link as "Open in the app" on the website, for somebody who scanned the code.
+  sh(`am start -W 'intent://${process.env.SERVER_URL.replace('https://', '')}/${bob.code}#Intent;scheme=https;package=${APP};end'`);
   let ada;
-  await until('the app opens', async () => {
+  await until('a link opens the app', async () => {
     adb('forward', `tcp:${PAGE}`, `localabstract:webview_devtools_remote_${sh(`pidof ${APP}`).trim()}`);
     ada = new Webview(PAGE);
     return ada.sees('.home');
   });
   const state = () => ada.run(() => `${document.visibilityState}, ${document.querySelector('.alarm') ? 'with' : 'without'} an alarm, at ${location.pathname}`);
-  await ada.send('Page.navigate', { url: `${SITE}/${bob.code}` });
+  await ada.shows('.joining .code', bob.code);
   await ada.type('input', 'Ada');
   await ada.press('Join game');
   await ada.shows('.waiting-line');
@@ -169,6 +170,15 @@ async function play() {
   });
   sh(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
 
+  await part('volume', async () => {
+    const level = () => Number(sh('cmd media_session volume --stream 3 --get').match(/volume is (\d+)/)[1]);
+    sh('cmd media_session volume --stream 3 --set 0');
+    await ada.shows('*', 'Your phone is turned down');
+    shot('quiet');
+    await ada.press('Turn it up');
+    await until('the volume goes up', () => level() >= 9);
+    await ada.hides('*', 'Your phone is turned down');
+  });
   shot('lobby');
 
   bob.send({ t: 'pin', id: bob.player('Bob').id, pin: 'hunter' });

@@ -29,6 +29,7 @@ import { CatchSheet, ClaimSheets, GrabAlarm } from './Catching';
 import { Compass, LeadReadout, NO_PING } from './Compass';
 import { ObjectiveLine, useHeld } from './objectives';
 import { CaughtScreen, FreeScreen, RescueLine, useRescues } from './Rescue';
+import { useSoundWarning } from './Sound';
 import { PocketTalk, RadioTools, TalkRow, TalkSheet, mayAll, useTalking } from './Talk';
 
 const PITCH = 30;
@@ -49,6 +50,7 @@ interface Target {
 export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players, pings, marks } = state;
   const { me, gps } = useMe();
+  useSoundWarning(state);
   const theme = useTheme();
   const tick = useClock(500);
   // While the game is paused, so is every clock on the screen.
