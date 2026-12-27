@@ -142,11 +142,14 @@ const RING = isIOS ? { sound: 'default' } : {};
 /** Without this, Android first opens its settings to ask about exact alarms, and holds the message back until they return. */
 const NOW = { isExactNotification: false };
 
-/** In the apps, news still arrives with the phone in a pocket, or while the game is too small to read it. */
-export function notify(body: string, { ring = false }: { ring?: boolean } = {}) {
+/**
+ * In the apps, news still arrives with the phone in a pocket, or while the game is too small to read it.
+ * With the same `as`, it takes the place of what came before.
+ */
+export function notify(body: string, { ring = false, as }: { ring?: boolean; as?: number } = {}) {
   if (!unseen()) return;
   void import('@capacitor/local-notifications').then(({ LocalNotifications }) =>
-    LocalNotifications.schedule({ notifications: [{ id: noteId++, title: 'Skiddadle', body, ...NOW, ...(ring && RING) }] }),
+    LocalNotifications.schedule({ notifications: [{ id: as ?? noteId++, title: 'Skiddadle', body, ...NOW, ...(ring && RING) }] }),
   ).catch(() => {});
 }
 

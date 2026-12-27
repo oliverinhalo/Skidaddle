@@ -13,6 +13,10 @@ export interface Toast {
   id: number;
   text: string;
   tone: 'plain' | 'hunter' | 'runner' | 'warn' | 'all';
+  /** Somebody said it out loud. It can still grow, so screen readers are told of it only once it is whole. */
+  said?: { who: string; size: 'big' | 'body' | 'small' };
+  /** Only for people who listen to the screen. */
+  unseen?: boolean;
 }
 let toasts: Toast[] = [];
 let toastId = 0;
@@ -22,10 +26,38 @@ const setToasts = (next: Toast[]) => {
   toastSubs.forEach((fn) => fn());
 };
 
+const lasting = (t: Toast) => t.said || t.unseen;
+const ends = new Map<number, number>();
+function show(next: Toast[], id: number, ms: number) {
+  setToasts(next);
+  clearTimeout(ends.get(id));
+  ends.set(id, window.setTimeout(() => {
+    ends.delete(id);
+    setToasts(toasts.filter((t) => t.id !== id));
+  }, ms));
+}
+
 export function toast(text: string, tone: Toast['tone'] = 'plain') {
   const id = ++toastId;
-  setToasts([...toasts.filter((t) => t.text !== text).slice(-1), { id, text, tone }]);
-  setTimeout(() => setToasts(toasts.filter((t) => t.id !== id)), 4200);
+  const old = toasts.filter((t) => !lasting(t) && t.text !== text).slice(-1);
+  show([...toasts.filter(lasting), ...old, { id, text, tone }], id, 4200);
+}
+
+/** What somebody says, with whatever is new of it on the end. Above the news, so that nothing moves it while it is being read. */
+export function caption(line: number, text: string, tone: Toast['tone'], said: Toast['said'], ms: number) {
+  const id = -line;
+  const now: Toast = { id, text, tone, said };
+  const others = toasts.filter((t) => t.said && t.id !== id);
+  show(toasts.some((t) => t.id === id) ? toasts.map((t) => (t.id === id ? now : t)) : [...others.slice(-1), now, ...toasts.filter((t) => !t.said)], id, ms);
+}
+
+/** The words are on the screen in another place now. */
+export const uncaption = (lines: number[]) => setToasts(toasts.filter((t) => !t.said || !lines.includes(-t.id)));
+
+/** For people who listen to the screen, about something it shows in another way. */
+export function announce(text: string) {
+  const id = ++toastId;
+  show([...toasts, { id, text, tone: 'plain', unseen: true }], id, 4200);
 }
 
 let inPlace: ((problem: string) => void) | null = null;
@@ -48,7 +80,11 @@ export function Toasts() {
   }, () => toasts);
   return (
     <div className="toasts" role="status" aria-live="polite">
-      {list.map((t) => <div key={t.id} className={`toast tone-${t.tone}`}>{t.text}</div>)}
+      {list.map((t) => (t.unseen ? <div key={t.id} className="unseen">{t.text}</div> : t.said ? (
+        <div key={t.id} className={`toast tone-${t.tone} said ${t.said.size}`} aria-hidden="true">
+          <Icon name="mic" size={16} /><b>{t.said.who}</b><p><span>{t.text}</span></p>
+        </div>
+      ) : <div key={t.id} className={`toast tone-${t.tone}`}>{t.text}</div>))}
     </div>
   );
 }

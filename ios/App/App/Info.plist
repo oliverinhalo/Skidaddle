@@ -34,7 +34,7 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>When someone is caught, Skiddadle uses Bluetooth to check who is really next to whom. It is used only during a game.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Skiddadle uses the microphone only while you are talking to the other players. Nothing you say is kept.</string>
+	<string>Skiddadle uses the microphone only while you are talking to the other players. The sound is not kept.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

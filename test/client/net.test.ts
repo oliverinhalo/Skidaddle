@@ -83,6 +83,25 @@ beforeEach(() => {
   vi.stubGlobal('WebSocket', Socket);
 });
 
+it('lets what somebody says grow in its place, among what people wrote', async () => {
+  const net = await inGame();
+  const hear = async (t: string, ...lines: object[]) => {
+    sockets[0].hear(JSON.stringify({ t, lines }));
+    await vi.advanceTimersByTimeAsync(20);
+    return net.get().lines.map((l) => l.text);
+  };
+  await hear('lines', { id: 1, text: 'On my way' });
+  expect(await hear('said', { id: 2, text: 'Behind', said: 'part' })).toEqual(['On my way', 'Behind']);
+  await hear('lines', { id: 3, text: 'Where?' });
+  expect(await hear('said', { id: 2, text: 'Behind the oak', said: 'whole' })).toEqual(['On my way', 'Behind the oak', 'Where?']);
+  // However much people talk, what was written stays.
+  const talk = Array.from({ length: 150 }, (_, i) => ({ id: 10 + i, text: `Talk ${i}`, said: 'whole' }));
+  const all = await hear('said', ...talk);
+  expect(all.slice(0, 2)).toEqual(['On my way', 'Where?']);
+  expect(all).toHaveLength(102);
+  expect(all.at(-1)).toBe('Talk 149');
+});
+
 describe('losing signal', () => {
   it('backs off instead of hammering, and slips back into the same game', async () => {
     const net = await inGame();

@@ -8,10 +8,11 @@ import { net, useNet } from '../net';
 import { LATEST_APK, isIOS, native, store } from '../platform';
 import { type Cut, type Talker, type Trouble, radio, useRadio } from '../radio';
 import { mySide, sideOf } from '../rescue';
+import { Said, readingTime } from '../said';
 import { myTeam, withMe } from '../teams';
 import { useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { Segmented, Sheet, toast } from '../ui/kit';
+import { Segmented, Sheet, announce, caption, toast, uncaption } from '../ui/kit';
 import { speak } from '../voice';
 import './talk.css';
 
@@ -61,13 +62,15 @@ function markRead(code: string, to: Channel, id: number) {
 
 function useUnread({ game, you }: StateMsg): Record<Channel, number> {
   const { lines } = useNet();
+  const { on } = useRadio();
   const seen = useSyncExternalStore((fn) => {
     readSubs.add(fn);
     return () => void readSubs.delete(fn);
   }, () => read);
   const count = (to: Channel) => {
     const last = seen.code === game.code ? seen[to] : 0;
-    return lines.filter((l) => l.to === to && l.id > last && l.from !== you.id).length;
+    // With the radio on, what people said has been heard.
+    return lines.filter((l) => l.to === to && l.id > last && l.from !== you.id && !(l.said && on)).length;
   };
   return { team: count('team'), all: count('all') };
 }
@@ -81,25 +84,41 @@ const CUT: Record<Cut, string> = {
   ready: 'Your microphone is ready. Hold the button to talk.',
 };
 
-/** Shows and says what people write, and what comes of asking to talk to everyone. On every screen of a game. */
+/** One for each line of what somebody says, away from the numbers that other messages count with. */
+const NOTE = 700_000;
+
+/** Shows and says what people write, shows what they say, and tells what comes of asking to talk to everyone. On every screen of a game. */
 export function TalkNews({ state }: { state: StateMsg }) {
   const { lines } = useNet();
   const { talkers, to } = useRadio();
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const last = useRef(0);
   const unsaid = useRef<string[]>([]);
+  const [spoken] = useState(() => new Said());
 
   useEffect(() => {
     const { you } = state;
     const side = mySide(state);
+    const toneOf = (l: Line) => (l.to === 'all' ? 'all' : side === 'out' ? 'plain' : side);
+    const whoSaid = (l: Line) => `${l.from === you.id ? 'You' : l.name}${l.to === 'all' ? ' to everyone' : ''}`;
+    for (const { line: l, more, first, over } of spoken.news(lines, net.now())) {
+      const mine = l.from === you.id;
+      // Big, and in the colour of whoever it is for, on a phone that nobody hears it from.
+      const silent = !mine && radio.silent;
+      if (more && reading !== l.to) caption(l.id, l.text, silent ? toneOf(l) : 'plain', { who: whoSaid(l), size: silent ? 'big' : mine ? 'small' : 'body' }, readingTime(more));
+      if (over && !mine) announce(`${whoSaid(l)}: ${l.text}`);
+      if (!silent || !more) continue;
+      if (first) play('said');
+      notify(`${whoSaid(l)}: ${l.text}`, { as: NOTE + l.id });
+    }
     for (const l of lines) {
-      if (l.id <= last.current) continue;
+      if (l.said || l.id <= last.current) continue;
       last.current = l.id;
       // Anything older was written while this phone was away, and is waiting in the messages.
       if (net.now() - l.at > 10_000) continue;
       const mine = l.from === you.id;
-      const text = `${mine ? 'You' : l.name}${l.to === 'all' ? ' to everyone' : ''}: ${l.text}`;
-      if (reading !== l.to) toast(text, l.to === 'all' ? 'all' : side === 'out' ? 'plain' : side);
+      const text = `${whoSaid(l)}: ${l.text}`;
+      if (reading !== l.to) toast(text, toneOf(l));
       if (mine) continue;
       play('said');
       notify(text);
@@ -320,12 +339,15 @@ function RadioToggle() {
   return (
     <button type="button" className="talk-tool" aria-pressed={on} aria-label={on ? 'Radio on' : 'Radio off'} onClick={() => {
       radio.setOn(!on);
-      toast(on ? 'Radio off. You will still see who is talking.' : 'Radio on. Voices come out loud.');
+      toast(on ? 'Radio off. You can still read what people say.' : 'Radio on. Voices come out loud.');
     }}>
       <Icon name={on ? 'radio' : 'radioOff'} /><small>{on ? 'On' : 'Off'}</small>
     </button>
   );
 }
+
+/** In front of what was said out loud and not written. */
+const SaidMark = () => <><Icon name="mic" size={14} /><span className="unseen"> out loud </span></>;
 
 const Count = ({ n }: { n: number }) => (n ? <i className="talk-count" aria-hidden="true">{n > 9 ? '9+' : n}</i> : null);
 
@@ -383,7 +405,7 @@ export function TalkLine({ state }: { state: StateMsg }) {
           <i className="talk-mic"><Icon name="everyone" /></i>
           <span>
             <b>{mayAll(state) ? 'Talk to everyone' : 'Messages'}</b>
-            {talkers.length ? <OnAir state={state} talkers={talkers} /> : last && <small className="last-line">{last.from === you.id ? 'You' : last.name}: {last.text}</small>}
+            {talkers.length ? <OnAir state={state} talkers={talkers} /> : last && <small className="last-line">{last.from === you.id ? 'You' : last.name}{last.said && <SaidMark />}: {last.text}</small>}
           </span>
           <Count n={all} />
         </button>
@@ -437,7 +459,8 @@ export function TalkSheet({ state, start, onMark, onClose }: {
   const unread = useUnread(state);
   const [to, setTo] = useState<Channel>(start);
   const sides = playing(state) && (to === 'team' || mates(state).length > 0);
-  const shown = lines.filter((l) => l.to === to);
+  // Somebody may write an answer before there are words for what was said.
+  const shown = lines.filter((l) => l.to === to).sort((a, b) => a.at - b.at);
   useKeyboardRoom();
 
   // Whatever was being typed was meant for the old side.
@@ -446,10 +469,11 @@ export function TalkSheet({ state, start, onMark, onClose }: {
   useEffect(() => {
     if (was.current !== role) onClose();
   }, [role]);
-  const latest = shown.at(-1)?.id ?? 0;
+  const latest = Math.max(0, ...shown.map((l) => l.id));
   useEffect(() => markRead(game.code, to, latest), [to, latest]);
   useEffect(() => {
     reading = to;
+    uncaption(shown.map((l) => l.id));
     return () => void (reading = null);
   }, [to]);
 
@@ -483,19 +507,24 @@ export function TalkSheet({ state, start, onMark, onClose }: {
 function Lines({ state, lines, talkers, empty }: { state: StateMsg; lines: Line[]; talkers: Talker[]; empty: string }) {
   const { you, players } = state;
   const box = useRef<HTMLDivElement>(null);
+  /** Whoever is reading further up stays there while people talk. */
+  const atEnd = useRef(true);
+  const letters = lines.reduce((sum, l) => sum + (l.said ? l.text.length : 0), 0);
   useLayoutEffect(() => {
     const list = box.current!;
-    const end = () => (list.scrollTop = list.scrollHeight);
+    const end = () => atEnd.current && (list.scrollTop = list.scrollHeight);
+    atEnd.current ||= lines.at(-1)?.from === you.id;
     end();
     // The newest stays in view when the keyboard comes up, too.
     const room = new ResizeObserver(end);
     room.observe(list);
     return () => room.disconnect();
-  }, [lines.length, talkers.length]);
+  }, [lines.length, letters, talkers.length]);
   const caughtAt = players.find((p) => p.id === you.id)?.caughtAt ?? 0;
   const turned = you.role === 'hunter' ? caughtAt : 0;
   return (
-    <div ref={box} className="line-box" role="log" aria-label="Messages" tabIndex={0}>
+    <div ref={box} className="line-box" role="log" aria-label="Messages" tabIndex={0}
+      onScroll={({ currentTarget: e }) => void (atEnd.current = e.scrollHeight - e.scrollTop - e.clientHeight < 40)}>
       {!lines.length && <p className="aside">{empty}</p>}
       <ol>
         {lines.map((l, i) => {
@@ -504,10 +533,11 @@ function Lines({ state, lines, talkers, empty }: { state: StateMsg; lines: Line[
           // What the runners wrote stays with whoever they wrote it to, even once they hunt.
           const before = l.to === 'team' && l.at < turned;
           return (
-            <li key={l.id} className={l.from === you.id ? 'mine' : ''}>
+            // Screen readers hear of what is said once, when all of it is there. See `TalkNews`.
+            <li key={l.id} className={l.from === you.id ? 'mine' : ''} aria-live={l.said && 'off'}>
               {l.to === 'team' && !before && i > 0 && lines[i - 1].at < turned && <p className="turned">You are a hunter now</p>}
               <i className={`mark ${before ? 'runner' : role}`} />
-              <b>{l.from === you.id ? 'You' : l.name}</b>
+              <b><span>{l.from === you.id ? 'You' : l.name}</span>{l.said && <SaidMark />}</b>
               <time dateTime={new Date(l.at).toISOString()}>{new Date(l.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
               <p>{l.text}</p>
             </li>
