@@ -8,7 +8,7 @@
 .team-head .who b { font-size: var(--t-lead); font-weight: 820; font-stretch: 80%; }
 .team-head .pin { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); }
 /* In large text the button goes under the heading. */
-.players-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s4); }
+.players-head { min-height: 48px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s4); }
 .players-head .text-button { white-space: nowrap; }
 .players-head .text-button, .player-tools .text-button { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 5px; text-decoration-color: var(--soft); }
 .player-tools { display: flex; flex-wrap: wrap; gap: 0 var(--s5); }

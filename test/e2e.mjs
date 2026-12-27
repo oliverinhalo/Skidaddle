@@ -268,6 +268,8 @@ async function rounds() {
   await bob.getByLabel('Your name').fill('Bob');
   await bob.press('Join game');
   await bob.locator('.waiting-line').waitFor();
+  const [hers, his] = await Promise.all([ada, bob].map((page) => page.locator('.players-head').evaluate((e) => e.offsetHeight)));
+  assert.equal(his, hers, 'a guest’s list of players sits right under its title');
 
   await ada.press('Draw the zone');
   await ada.locator('.ghost-tag').waitFor();
