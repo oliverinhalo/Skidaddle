@@ -490,6 +490,24 @@ async function rounds() {
   // The second round ran for less time than the best Bob's phone knew of, and the first for more.
   assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
 
+  // Somebody who comes now gets no replay, but the map does show where they will play.
+  const late = await phone('late', { at: metres(0, 100) });
+  await late.goto(`${SITE}/${code}`);
+  await late.getByLabel('Your name').fill('Late');
+  await late.press('Join game');
+  await late.locator('.latecomer').waitFor();
+  await late.waitForTimeout(1500);
+  const seen = await late.locator('.map').screenshot({ path: `${SHOTS}/latecomer.png` });
+  const magenta = await late.evaluate(async (png) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const pen = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d');
+    pen.drawImage(image, 0, 0);
+    const { data } = pen.getImageData(0, 0, image.width, image.height);
+    return data.filter((red, i) => i % 4 === 0 && red === 0xc4 && data[i + 1] === 0 && data[i + 2] === 0x7a).length;
+  }, seen.toString('base64'));
+  assert.ok(magenta > 500, `a latecomer was shown a map without the zone: ${magenta}`);
+  await late.press('Leave');
+
   // They set off together, so whoever is far from there is shown the way back, until they have been.
   assert.equal(await ada.locator('.way-back').count(), 0, 'somebody who never left was shown the way back');
   await bob.stand(330, 10);

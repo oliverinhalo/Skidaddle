@@ -52,6 +52,8 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     // What the map last showed of the game is over, and the replay may be long in coming, or never.
     map.setPips([]);
     map.setTrails([]);
+    map.setZone(game.zone);
+    map.fitZone({ pitch: 30 });
   }, []);
 
   useEffect(() => {
