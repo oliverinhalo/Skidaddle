@@ -35,6 +35,10 @@ export function byNearness(state: StateMsg, me: { lat: number; lng: number } | n
     .map(({ p }) => p);
 }
 
+/** Whether there is anyone to decide if the two do not agree: the host, or somebody who is out. The server picks. */
+export const hasJudge = ({ game, players }: StateMsg, { by, id }: Pick<Claim, 'by' | 'id'>) => players.some((p) =>
+  p.online && !p.bot && p.id !== by && p.id !== id && (p.id === game.hostId || (p.role === 'out' && p.startRole !== 'out' && !p.waiting)));
+
 /** For hunters: name who you caught, or type their code. */
 export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: number; onClose: () => void }) {
   const [how, setHow] = useState<'name' | 'code'>('name');
@@ -118,7 +122,7 @@ function Waiting({ state, claim, now }: { state: StateMsg; claim: Claim; now: nu
       <p className="claim-lead">{claim.judge ? `${nameIn(state, claim.judge)} decides` : `Asking ${runner}`}</p>
       <p className="aside">
         {claim.judge ? `${runner} ${claim.said === 'no' ? 'says no' : 'did not answer'}. Their code settles it at once.`
-          : `Stay next to them. If ${runner} says no, somebody else decides.`}
+          : `Stay next to them. If ${runner} says no, ${hasJudge(state, claim) ? 'somebody else decides' : 'it does not count, but their code does'}.`}
       </p>
       <Countdown until={claim.until} of={claim.judge ? CLAIM_JUDGE : CLAIM_ASK} now={now} label={claim.judge ? 'Time to decide' : 'Time to answer'} />
     </div>
@@ -130,7 +134,8 @@ export function AskedSheet({ state, claim, now, onClose }: { state: StateMsg; cl
   const answer = (yes: boolean) => net.send({ t: 'answer', by: claim.by, yes });
   return (
     <Sheet title={`Did ${nameIn(state, claim.by)} catch you?`} onClose={onClose} className="tag-sheet claim-sheet">
-      <p className="aside">Say no, or nothing, and somebody else decides. They see how far apart your phones were.</p>
+      <p className="aside">{hasJudge(state, claim) ? 'Say no, or nothing, and somebody else decides. They see how far apart your phones were.'
+        : 'Say no, or nothing, and it does not count. Nobody else is here to decide.'}</p>
       <Countdown until={claim.until} of={CLAIM_ASK} now={now} label="Time to answer" />
       <div className="claim-answers">
         <HoldButton className="slab course" onHeld={() => answer(true)}>Hold for yes</HoldButton>
