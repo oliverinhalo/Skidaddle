@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
+import { canDraw } from '../map/can';
 import { net, useNet } from '../net';
 import { APK_URL, Shell, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
@@ -9,6 +10,7 @@ import { Icon } from '../ui/icons';
 import { IconButton, Sheet, toast } from '../ui/kit';
 import { toggleTheme, useTheme } from '../ui/theme';
 import { startChase } from './chase';
+import { NoMap } from './NoMap';
 import { PastGames } from './Record';
 import { Scanner } from './Scan';
 
@@ -47,6 +49,13 @@ export function Home() {
     setBusy(false);
   };
 
+  // Better now than after they have joined. It takes a moment, which the first picture does not wait for.
+  const [blind, setBlind] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setBlind(!canDraw()), 300);
+    return () => clearTimeout(id);
+  }, []);
+
   return (
     <main className="home">
       <header className="home-head">
@@ -57,7 +66,7 @@ export function Home() {
       <div className="chase-box"><canvas ref={canvas} className="chase" aria-hidden="true" /></div>
       <section className="home-foot">
         {(bye || problem) && <p className="notice" role="alert">{problem || bye}</p>}
-        {returning ? (
+        {blind ? <NoMap /> : returning ? (
           <div className="rejoin">
             <p role="status">Getting you back into <b className="code">{code}</b></p>
             <button type="button" className="text-button" onClick={() => net.visit(null)}>Cancel</button>

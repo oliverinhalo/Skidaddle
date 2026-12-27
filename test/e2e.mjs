@@ -1464,6 +1464,20 @@ async function recovery() {
   await page.screenshot({ path: `${SHOTS}/recovery.png` });
   await page.press('Get back in');
   await page.locator('.side-chip').waitFor();
+
+  // A phone in Lockdown Mode cannot draw a map. It says so, at the start and to someone who is in a game.
+  await page.addInitScript(() => {
+    const { getContext } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : getContext.call(this, kind, ...rest); };
+  });
+  await page.reload();
+  await page.getByRole('heading', { name: 'No map in this browser' }).waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Something went wrong' }).count(), 0);
+  await page.press('Leave game');
+  await page.locator('.home').waitFor();
+  await page.getByRole('heading', { name: 'No map in this browser' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Start a game' }).count(), 0, 'it starts a game that cannot be played');
+  await page.screenshot({ path: `${SHOTS}/no-map.png` });
 }
 
 /** One phone against bots, until the first supply drop has landed. */
