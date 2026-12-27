@@ -256,7 +256,7 @@ function JoinForm({ code }: { code: string }) {
         <div className="joining">
           <p>{game?.host ? `${game.host}’s game` : 'You are joining'}</p>
           <b className="code">{code}</b>
-          {/* It has its place before the answer comes, so that nothing moves under a finger. */}
+          {/* It has its place before the answer comes, so that the code and the map do not jump. */}
           <small>{game ? aboutGame(game) : '\u00A0'}</small>
         </div>
         <NameField value={name} onChange={setName} autoFocus={!name} />

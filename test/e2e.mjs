@@ -629,13 +629,13 @@ async function rounds() {
   let answer;
   await late.route('**/api/games/*', (route) => void (answer = () => route.continue()));
   await late.goto(`${SITE}/${code}`);
-  const top = async () => (await late.getByLabel('Your name').boundingBox()).y;
+  const top = async () => (await late.locator('.joining').boundingBox()).y;
   await late.getByText('You are joining').waitFor();
   while (!answer) await late.waitForTimeout(50);
   const before = await top();
   answer();
   await late.getByText('It is over. Join for the next one.').waitFor();
-  assert.equal(await top(), before, 'the form moved when the answer came');
+  assert.equal(await top(), before, 'the code jumped when the answer came');
   await late.getByLabel('Your name').fill('Late');
   await late.press('Join game');
   await late.locator('.latecomer').waitFor();
