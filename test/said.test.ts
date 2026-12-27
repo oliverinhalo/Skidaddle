@@ -194,12 +194,12 @@ describe('a long press', () => {
     // The first takes longer than the second.
     answer = (piece) => later(piece === 1 ? 8000 : 1000, { text: ` Words ${piece}. ` });
     await press(bob);
-    await hears(bob, 7);
-    await hears(bob, FRAME / 1000, SILENT);
+    await hears(bob, 4);
+    await hears(bob, 0.32, SILENT);
     expect(asked).toHaveLength(1);
     await hears(bob, 6.4);
     await hears(bob, FRAME / 1000, SILENT);
-    await hears(bob, 2);
+    await hears(bob, 1.6);
     expect(read(cat)).toEqual(['Words 1.', 'Words 1. Words 2.']);
     await letGo(bob);
     await sleep(2);
@@ -210,24 +210,41 @@ describe('a long press', () => {
     expect(asked.map(length).reduce((a, b) => a + b)).toBeCloseTo((cat.heard.length * FRAME) / 1000);
   });
 
-  it('is cut at a pause where there is one, and never waits longer than ten seconds', async () => {
+  it('is cut where somebody takes a breath, and never waits longer than seven seconds', async () => {
     await begin(3);
     const [, bob] = phones;
     await press(bob);
-    await hears(bob, 3);
+    // Too soon to stop, then the gap between two words, and then a breath.
+    await hears(bob, 0.96);
     await hears(bob, 0.32, SILENT);
-    await hears(bob, 4);
+    await hears(bob, 0.96);
+    await hears(bob, FRAME / 1000, SILENT);
+    await hears(bob, 0.8);
+    expect(asked).toEqual([]);
     await hears(bob, 0.32, SILENT);
-    // Somebody who never stops for breath, but is a little quieter once.
-    await hears(bob, 7.2);
+    expect(asked.map(length)).toEqual([expect.closeTo(3.52)]);
+    // After five seconds the gap is enough.
+    await hears(bob, 5.12);
+    await hears(bob, FRAME / 1000, SILENT);
+    // Somebody who never stops at all, but is a little quieter once.
+    await hears(bob, 4.8);
     await hears(bob, FRAME / 1000, frame(0.1));
-    await hears(bob, 7);
+    await hears(bob, 4);
     await letGo(bob);
     await sleep(1);
-    const cuts = asked.map(length);
-    expect(cuts[0]).toBeCloseTo(7.52, 1);
-    expect(cuts[1]).toBeCloseTo(0.16 + 7.2 + 0.16, 1);
-    for (const cut of cuts) expect(cut).toBeLessThanOrEqual(10);
+    expect(asked.map(length).slice(1)).toEqual([5.28, 4.96, 4].map((s) => expect.closeTo(s)));
+  });
+
+  it('does not send the silence before the first word', async () => {
+    await begin(3);
+    const [, bob, cat] = phones;
+    await press(bob);
+    await hears(bob, 4.8, SILENT);
+    await hears(bob, 1.6);
+    await letGo(bob);
+    await sleep(1);
+    expect(asked.map(length)).toEqual([expect.closeTo(1.6 + 4.8 % 2.08, 1)]);
+    expect(lines(cat).map((l) => l.said)).toEqual(['whole']);
   });
 
   it('is over even when its end was silence', async () => {
@@ -389,8 +406,8 @@ it('finishes a line that the server was still working on when it went down', asy
   await begin(3);
   const [, bob, cat] = phones;
   await press(bob);
-  await hears(bob, 7);
-  await hears(bob, FRAME / 1000, SILENT);
+  await hears(bob, 4);
+  await hears(bob, 0.32, SILENT);
   await sleep(11);
   expect(lines(cat).at(-1)!.said).toBe('part');
   const token = cat.last('welcome')!.token;
