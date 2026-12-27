@@ -189,7 +189,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
         <TalkLine state={state} />
         <Players state={state} />
         <BackgroundLine state={state} />
-        {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={players.length} hunting={hunting} />
+        {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={players.length} hunting={hunting} talk={!game.practice} />
           : <RulesSummary s={game.settings} zone={game.zone} hunters={hunting ?? huntersFor(game.settings, players.length)} />}
 
         {you.host && (
@@ -351,7 +351,7 @@ function Players({ state }: { state: StateMsg }) {
   );
 }
 
-function Rules({ settings, zone, playerCount, hunting }: { settings: Settings; zone: Zone | null; playerCount: number; hunting: number | null }) {
+function Rules({ settings, zone, playerCount, hunting, talk }: { settings: Settings; zone: Zone | null; playerCount: number; hunting: number | null; talk: boolean }) {
   const [s, set] = useSettings(settings);
   const [more, setMore] = useState(false);
   const goals = objectivesFor(s);
@@ -402,6 +402,10 @@ function Rules({ settings, zone, playerCount, hunting }: { settings: Settings; z
           <Stepper label="Power-ups each" value={s.powerups} shown={s.powerups ? String(s.powerups) : 'Off'} steps={upTo(0, 5)} onChange={(powerups) => set({ powerups })} />
           <Toggle label="Supply drops" hint="Power-ups land in the zone. First one there gets it" value={s.drops} onChange={(drops) => set({ drops })} />
           <p className="hint">Runners get a ghost, which skips a ping, and a decoy, which fakes one. Hunters get a scan, which pings everyone at once.</p>
+          {talk && <>
+            <h3>Talking</h3>
+            <Toggle label="Write down what people say" hint="For whoever has the sound off. It goes through a speech model at Cloudflare" value={s.captions} onChange={(captions) => set({ captions })} />
+          </>}
         </div>
       )}
     </section>
@@ -430,6 +434,7 @@ function RulesSummary({ s, zone, hunters }: { s: Settings; zone: Zone | null; hu
         <li>{infectionOn(s) ? 'Caught runners become hunters.' : rescueOn(s) ? RESCUE : 'Caught runners sit out.'}</li>
         {s.autoCatch && <li>A hunter who stays right next to a runner for 5 seconds catches them.</li>}
         {s.drops && <li>Supply drops land in the zone. The first player there gets a power-up.</li>}
+        {s.captions && <li>What you say out loud is also written down, for whoever has the sound off.</li>}
       </ul>
     </section>
   );

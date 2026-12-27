@@ -179,6 +179,16 @@ describe('who gets the words', () => {
     for (const p of [ada, bob, cat]) expect(read(p)).toEqual([]);
   });
 
+  it('is nobody when the host has turned it off, and the voice goes on', async () => {
+    await begin(3, { captions: false });
+    const [, bob, cat] = phones;
+    await speak(bob, 3);
+    await sleep(1);
+    expect(asked).toEqual([]);
+    expect(read(cat)).toEqual([]);
+    expect(cat.heard.length).toBeGreaterThan(15);
+  });
+
   it('does not ask for words that nobody else could hear', async () => {
     await begin(2);
     await speak(phones[1], 3);
