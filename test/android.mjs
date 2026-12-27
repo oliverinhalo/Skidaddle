@@ -242,8 +242,9 @@ async function play() {
   await sleep(1500);
   shot('share');
   await part('uninvited', async () => {
-    const opened = adb('logcat', '-d', '-b', 'system').match(/START u0 \{act=android\.settings\.REQUEST_SCHEDULE_EXACT_ALARM/);
-    assert.ok(!opened, 'the app opened a page of the settings that nobody asked for');
+    const opened = sh('logcat -d -b system').match(/START u0 .*/g) ?? [];
+    assert.ok(opened.some((line) => line.includes(APP)), 'nothing is known about what was opened');
+    assert.ok(!opened.some((line) => line.includes('REQUEST_SCHEDULE_EXACT_ALARM')), 'the app opened a page of the settings that nobody asked for');
     console.log('ok   no page of the settings opened by itself');
   });
 

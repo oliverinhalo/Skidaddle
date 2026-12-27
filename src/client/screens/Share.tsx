@@ -75,6 +75,9 @@ function Recording({ types, state, replay, onDone, onFail }: {
   </>;
 }
 
+/** Nothing at all. Without it, Android's web view puts a large grey picture of its own there until the video plays. */
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 function Made({ kind, file }: { kind: Kind; file: File }) {
   const [url, setUrl] = useState('');
   useEffect(() => {
@@ -85,7 +88,7 @@ function Made({ kind, file }: { kind: Kind; file: File }) {
   const [how] = useState(() => waysOut(file));
   if (!url) return <div className="poster" />;
   return <>
-    {kind === 'video' ? <video className="poster" src={url} autoPlay loop muted playsInline aria-label="Video of the chase" />
+    {kind === 'video' ? <video className="poster" src={url} poster={BLANK} autoPlay loop muted playsInline aria-label="Video of the chase" />
       : <img className="poster" src={url} alt="Poster showing who won and everyone's route" />}
     <p className="aside">{HOW}</p>
     {how === 'share' ? (
