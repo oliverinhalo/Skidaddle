@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { momentsOf, waitingAt } from '../src/client/moments';
+import { chaseAt, closeUp, momentsOf, waitingAt } from '../src/client/moments';
 import { offset } from '../src/shared/geo';
-import type { PublicPlayer, Replay, Track } from '../src/shared/protocol';
+import type { GameView, PublicPlayer, Replay, Track } from '../src/shared/protocol';
+import type { ZonePlan } from '../src/shared/zone';
 
 const MID = { lat: 51.5073, lng: -0.1657 };
 /** One point every five seconds, at these distances east of the middle. */
@@ -80,5 +81,53 @@ describe('moments', () => {
     expect(momentsOf(game, players, replay({}))).toMatchObject([
       { kind: 'first', runner: 'b', place: null }, { kind: 'last', runner: 'a', hunter: null },
     ]);
+  });
+});
+
+describe('the replay', () => {
+  const rules = { infection: true, teams: 0 } as GameView['settings'];
+  /** Eighty minutes, or thirty seconds of replay, with a zone that has halved after twenty and again after forty. */
+  const min = 60_000;
+  const long = { settings: rules, startedAt: 0, endedAt: 80 * min };
+  const plan = {
+    base: { type: 'circle', center: MID, radius: 400 },
+    circles: [400, 200, 100].map((r) => ({ c: MID, r })),
+    windows: [20, 40].map((end) => ({ reveal: 0, start: 0, end: end * min })),
+  } as ZonePlan;
+  /** One point a minute. */
+  const walk = (far: (minute: number) => number): Track => Array.from({ length: 81 }, (_, i) => {
+    const p = offset(MID, far(i), 90);
+    return [i * min, p.lat, p.lng];
+  });
+  const view = (players: PublicPlayer[], tracks: Replay['tracks'], freed: Replay['freed'] = []) => {
+    const close = closeUp(long, players, { tracks, freed, plan });
+    return (minute: number) => close(minute * min);
+  };
+
+  it('closes in each time the zone has', () => {
+    const close = view([player('h', 'hunter'), player('r', 'runner')], { h: walk(() => 0), r: walk(() => 50) });
+    expect([0, 19, 21, 39, 41, 80].map(close)).toEqual([0, 0, 1, 1, 2, 2]);
+  });
+
+  it('draws back before somebody leaves the picture, and stays back until they are in it again', () => {
+    const close = view([player('h', 'hunter'), player('r', 'runner')], { h: walk(() => 0), r: walk((m) => (m >= 55 && m <= 60 ? 180 : 50)) });
+    expect([45, 53, 57, 60, 62].map(close)).toEqual([2, 1, 1, 1, 2]);
+  });
+
+  it('does not wait for somebody who is out of the chase', () => {
+    const out = player('r', 'runner', { caughtAt: 10 * min, caughtHow: 'left' });
+    const tracks = { h: walk(() => 0), r: walk(() => 390) };
+    expect(view([player('h', 'hunter'), out], tracks)(41)).toBe(2);
+    expect(view([player('h', 'hunter'), player('r', 'runner')], tracks)(41)).toBe(0);
+    expect(view([player('h', 'hunter'), player('r', 'runner')], tracks, [{ id: 'r', at: 0, until: 80 * min + 1 } as Replay['freed'][number]])(41)).toBe(2);
+  });
+
+  it('shows a caught runner on the side they went to, if they went to one', () => {
+    const players = [player('h', 'hunter'), player('r', 'runner', { caughtAt: 30 * min, caughtHow: 'tag' })];
+    const tracks = { tracks: { h: walk(() => 0), r: walk(() => 50) }, freed: [] };
+    const sides = (settings: GameView['settings'], minute: number) => chaseAt({ settings }, players, tracks, minute * min).map(({ p, side }) => [p.id, side]);
+    expect(sides(rules, 29)).toEqual([['h', 'hunter'], ['r', 'runner']]);
+    expect(sides(rules, 31)).toEqual([['h', 'hunter'], ['r', 'hunter']]);
+    expect(sides({ ...rules, infection: false }, 31)).toEqual([['h', 'hunter']]);
   });
 });

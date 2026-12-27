@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { LAST_TEAM, POINTS, type PublicPlayer, type StateMsg } from '../../shared/protocol';
-import { infectionOn, rescueOn, vipOn } from '../../shared/settings';
-import { zoneStateAt } from '../../shared/zone';
+import { rescueOn, vipOn } from '../../shared/settings';
+import { baseRing, zoneRing, zoneStateAt } from '../../shared/zone';
 import { useBack } from '../back';
 import { useKept } from '../history';
 import { fateOf, logLines } from '../log';
 import type { MapEngine, Pip, Trail } from '../map/engine';
-import { type Moment, momentsOf, placeAt, waitingAt } from '../moments';
+import { type Moment, chaseAt, closeUp, momentsOf } from '../moments';
 import { net, useNet } from '../net';
 import { lastOne, verdictOf } from '../objectives';
 import { useBest } from '../record';
@@ -37,7 +37,6 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const [playing, setPlaying] = useState(!still.matches);
   const head = useRef(game.startedAt);
   const span = Math.max(1000, game.endedAt - game.startedAt);
-  const infection = infectionOn(game.settings);
   const best = useBest(state, replay);
   useKept(state, replay);
 
@@ -46,20 +45,31 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const home = homing ? way : null;
   /** Closer each time half of the way is done. */
   const leg = home && Math.floor(Math.log2(home.far));
-  useClearance(map, panel, 16, () => (home ? map.fit([home.me, home.start], { edge: 48 }) : map.fitZone({ pitch: 30 })));
+  /** From here on the map stays with the chase and closes in with the zone. Never, once somebody has moved it. */
+  const [view, setView] = useState({ from: 0 });
+  const follow = () => setView({ from: 0 });
+  const following = at >= view.from;
+  const closeness = useMemo(() => (replay ? closeUp(game, players, replay) : () => 0), [replay]);
+  const close = closeness(game.startedAt + at * span);
+  const frame = () => game.zone && map.fit(close ? zoneRing(game.zone, replay!.plan.circles[close]) : baseRing(game.zone), { pitch: 30 });
+  useClearance(map, panel, 16, () => (home ? map.fit([home.me, home.start], { edge: 48 }) : frame()));
   useEffect(() => {
     net.send({ t: 'replay' });
     // What the map last showed of the game is over, and the replay may be long in coming, or never.
     map.setPips([]);
     map.setTrails([]);
     map.setZone(game.zone);
-    map.fitZone({ pitch: 30 });
+    map.onPan = () => setView({ from: Infinity });
+    return () => {
+      map.onPan = null;
+    };
   }, []);
+  useEffect(() => {
+    if (following && !home) frame();
+  }, [map, view, following, close, !home]);
 
   useEffect(() => {
     if (!replay) return;
-    map.setZone(game.zone, zoneStateAt(replay.plan, game.startedAt), () => head.current);
-    map.fitZone({ pitch: 30 });
     return () => {
       map.setPips([]);
       map.setTrails([]);
@@ -91,21 +101,13 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     map.setZone(game.zone, zoneStateAt(replay.plan, t), () => head.current);
     const pips: Pip[] = [];
     const trails: Trail[] = [];
-    for (const p of players) {
-      const track = replay.tracks[p.id];
-      if (!track || p.startRole === 'out') continue;
-      const caught = p.caughtAt !== null && t >= p.caughtAt;
-      if (caught && (!infection || p.caughtHow === 'left')) continue;
-      if (waitingAt(replay.freed, p.id, t)) continue;
-      const side = p.startRole === 'hunter' || caught ? 'hunter' : 'runner';
-      const here = placeAt(track, t);
-      if (!here) continue;
+    for (const { p, here, side } of chaseAt(game, players, replay, t)) {
       pips.push({ id: p.id, kind: side, side, label: p.name, note: p.id === game.vip ? 'VIP' : undefined, ...here });
       const from = t - Math.max(30_000, span * 0.12);
-      const recent = track.filter((k) => k[0] >= from && k[0] <= t).map((k) => ({ lat: k[1], lng: k[2] }));
+      const recent = replay.tracks[p.id].filter((k) => k[0] >= from && k[0] <= t).map((k) => ({ lat: k[1], lng: k[2] }));
       trails.push({ side, kind: 'track', points: [...recent, here] });
     }
-    map.setPips(pips);
+    map.setPips(pips, { glide: false });
     map.setTrails(trails);
   }, [map, replay, at, !home]);
   useEffect(() => {
@@ -120,7 +122,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     if (home) map.fit([home.me, home.start], { edge: 48 });
   }, [map, leg]);
   const stopHoming = () => {
-    if (homing) map.fitZone({ pitch: 30 });
+    if (homing) follow();
     setHoming(false);
   };
   useEffect(() => {
@@ -138,13 +140,15 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const [sharing, setSharing] = useState(false);
 
   const moments = useMemo(() => (replay ? momentsOf(game, players, replay) : []), [replay]);
-  /** Plays the run-up to a moment, close enough to see it happen. */
+  /** Plays the run-up to a moment, close enough to see it happen, and then goes back to all of the chase. */
   const watch = (m: Moment) => {
     stopHoming();
     panel.current?.scrollTo({ top: 0 });
     setAt(Math.max(0, (m.at - game.startedAt) / span - 0.06));
     setPlaying(true);
-    if (m.place) map.goTo(m.place, 17);
+    if (!m.place) return;
+    setView({ from: (m.at - game.startedAt) / span + 0.06 });
+    map.goTo(m.place, 17);
   };
   const lines = useMemo(() => (replay?.log ? logLines({ ...game, log: replay.log, players, teams: game.teams?.list ?? null }) : []), [replay]);
   const [listed, setListed] = useState(false);
@@ -152,7 +156,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const goTo = (at: number) => {
     stopHoming();
     panel.current?.scrollTo({ top: 0 });
-    map.fitZone({ pitch: 30 });
+    follow();
     setAt(Math.max(0, at / span - 0.03));
     setPlaying(true);
   };
@@ -215,13 +219,18 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause replay' : 'Play replay'} onClick={() => {
             stopHoming();
             if (at >= 1) setAt(0);
-            if (!playing) map.fitZone({ pitch: 30 });
+            if (!playing) follow();
             setPlaying(!playing);
           }} />
           <div className="scrub">
           <span className="ticks" aria-hidden="true">{moments.map((m) => <i key={m.kind} style={{ left: `${((m.at - game.startedAt) / span) * 100}%` }} />)}</span>
           <input type="range" min={0} max={1000} value={Math.round(at * 1000)} aria-label="Replay position"
-            aria-valuetext={clock(at * span)} onChange={(e) => { stopHoming(); setPlaying(false); setAt(Number(e.target.value) / 1000); }} />
+            aria-valuetext={clock(at * span)} onChange={(e) => {
+              stopHoming();
+              if (view.from && view.from < Infinity) follow();
+              setPlaying(false);
+              setAt(Number(e.target.value) / 1000);
+            }} />
           </div>
           <b aria-hidden="true">{clock(at * span)}</b>
         </div>
