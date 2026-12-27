@@ -9,7 +9,7 @@ import { followBackground, useBackground } from '../background';
 import { notify, nudge, play } from '../fx';
 import { followGame } from '../live';
 import { locator, useMe } from '../location';
-import { PRIZE } from '../log';
+import { PRIZE, SIDES } from '../log';
 import { MapEngine } from '../map/engine';
 import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
@@ -297,6 +297,7 @@ function announce(e: GameEvent, s: StateMsg) {
       const caught = s.players.find((p) => p.id === e.id);
       if (e.how === 'left') return;
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
+      if (e.how === 'host') return say(`${who} ${SIDES[caught?.role ?? 'out']}`);
       return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}${e.vip === false && s.you.role === 'hunter' ? '. Not the VIP.' : ''}`, 'hunter');
     }
     case 'vip': {

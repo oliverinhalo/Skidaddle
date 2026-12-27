@@ -1104,10 +1104,14 @@ async function catching() {
   assert.equal(await bob.locator('.side-chip.side-runner').count(), 1, 'caught although they got away');
   await bob.stand(105, 0);
   await dan.getByText('Bob was caught by Ada').waitFor();
+  // The host moves the last runner, who was not caught by anybody.
   await dan.press('Menu');
-  await dan.press('End game');
-  await dan.press('End it for everyone');
+  await dan.press(/^Players/);
+  await dan.press(/^Dan \(you\)/);
+  await dan.press('Hunter', { exact: true });
+  await ada.getByText('Dan was made a hunter by the host').waitFor();
   await dan.getByText(/^Caught at .* by Ada, who stayed close$/).waitFor();
+  await dan.getByText('moved by the host').waitFor();
   await dan.screenshot({ path: `${SHOTS}/catch-results.png` });
 }
 
