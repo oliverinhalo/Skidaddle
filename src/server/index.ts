@@ -16,6 +16,7 @@ import {
 } from '../shared/protocol';
 import { findPlaces } from './places';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
+import { passwordHash } from './password';
 import { Scribe, type Speaker } from './scribe';
 import { AccountStore } from './accounts';
 export { AccountStore };
@@ -93,16 +94,6 @@ const same = (left: string, right: string) => {
   for (let i = 0; i < left.length; i++) different |= left.charCodeAt(i) ^ right.charCodeAt(i);
   return different === 0;
 };
-
-async function passwordHash(password: string, salt: string): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode(salt), iterations: 310_000 },
-    key,
-    256,
-  );
-  return hex(new Uint8Array(bits));
-}
 
 function sessionCookie(token: string, maxAge: number) {
   return `${ACCOUNT_COOKIE}=${token}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`;
