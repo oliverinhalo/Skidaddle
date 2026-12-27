@@ -1,9 +1,8 @@
 import { type LatLng, toXY } from '../../shared/geo';
 import type { PublicPlayer, Replay, StateMsg } from '../../shared/protocol';
-import { infectionOn } from '../../shared/settings';
 import { baseRing, circleAt, zoneCenter, zoneRing, zoneStateAt } from '../../shared/zone';
 import { logLines } from '../log';
-import { placeAt, waitingAt } from '../moments';
+import { chaseAt, closeUp, placeAt, waitingAt } from '../moments';
 import { verdictOf } from '../objectives';
 import { standings } from '../teams';
 import { clock, metres } from '../ui/format';
@@ -16,6 +15,10 @@ export const POSTER = { width: W, height: H };
 const C = { paper: '#ffffff', ink: '#111111', hunter: '#ff5a1f', course: '#c4007a', ground: '#fff3d6', closed: '#fffaf0', soft: '#666666' };
 /** Milliseconds of video for which a catch is news. */
 const NEWS = 1300;
+/** And for how long the picture moves when the zone has shrunk. */
+const GLIDE = 1200;
+/** Pixels to a metre. Any closer, and all there is to see is how unsure phones are of where they are. */
+const CLOSEST = 8;
 
 /** A picture of the game to send round afterwards. */
 export async function drawPoster(state: StateMsg, replay: Replay): Promise<Blob | null> {
@@ -61,10 +64,16 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
   const xs = outline.map((p) => p.x), ys = outline.map((p) => p.y);
   const [left, right, low, high] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const k = Math.min(box.w / (right - left), box.h / (high - low)) * 0.96;
-  const at = (p: LatLng): [number, number] => {
+  const centre = [box.x + box.w / 2, box.y + box.h / 2];
+  const onPaper = (p: LatLng): [number, number] => {
     const { x, y } = toXY(p, mid);
-    return [box.x + box.w / 2 + (x - (left + right) / 2) * k, box.y + box.h / 2 - (y - (low + high) / 2) * k];
+    return [centre[0] + (x - (left + right) / 2) * k, centre[1] - (y - (low + high) / 2) * k];
   };
+  /** What is in the middle of the picture, and how many times larger than on the poster it is. */
+  const whole = { x: centre[0], y: centre[1], zoom: 1 };
+  let eye = whole;
+  const seen = (x: number, y: number): [number, number] => [centre[0] + (x - eye.x) * eye.zoom, centre[1] + (y - eye.y) * eye.zoom];
+  const at = (p: LatLng) => seen(...onPaper(p));
   const trace = (points: LatLng[], closed: boolean) => {
     g.beginPath();
     points.forEach((p, i) => (i ? g.lineTo(...at(p)) : g.moveTo(...at(p))));
@@ -82,7 +91,9 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
       g.stroke();
       g.clip();
       g.beginPath();
-      for (let x = -H; x < W; x += 24) {
+      // They stay where they are on the ground when the picture moves.
+      const [x0, y0] = seen(whole.x, whole.y);
+      for (let x = ((x0 + y0) % 24) - 24 - H; x < W; x += 24) {
         g.moveTo(x, H);
         g.lineTo(x + H, 0);
       }
@@ -111,22 +122,20 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
   };
 
   /** Everyone's route in dots on the paper, without those too close together to see. Hunters come last, and so on top. */
-  const infection = infectionOn(game.settings);
   const legs = (['runner', 'hunter'] as const).flatMap((side) => players.flatMap((p) => {
     const hunting = (t: number) => p.startRole === 'hunter' || (p.caughtAt !== null && t >= p.caughtAt);
     const dots: [t: number, x: number, y: number][] = [];
     for (const [t, lat, lng] of replay.tracks[p.id] ?? []) {
       if (hunting(t) !== (side === 'hunter')) continue;
-      const [x, y] = at({ lat, lng });
+      const [x, y] = onPaper({ lat, lng });
       const last = dots.at(-1);
       if (!last || Math.hypot(x - last[1], y - last[2]) > 3) dots.push([t, x, y]);
     }
     return dots.length > 1 ? [{ side, dots }] : [];
   }));
-  const route = (dots: [number, number, number][], end?: [number, number]) => {
+  const route = (dots: [number, number, number][]) => {
     g.beginPath();
-    dots.forEach(([, x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-    if (end) g.lineTo(...end);
+    dots.forEach(([, x, y], i) => (i ? g.lineTo(...seen(x, y)) : g.moveTo(...seen(x, y))));
   };
   const colourOf = (side: 'runner' | 'hunter') => (side === 'hunter' ? C.hunter : C.ink);
 
@@ -188,6 +197,7 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
   };
 
   const poster = () => {
+    eye = whole;
     const hunters = game.winner === 'hunters';
     const free = runners.filter((p) => p.caughtAt === null).length;
     banner(
@@ -229,11 +239,36 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
     .filter((l) => l.big && l.at < game.endedAt - game.startedAt);
   const caught = (replay.log ?? []).flatMap((e) => {
     const spot = e.kind === 'caught' && placeAt(replay.tracks[e.id] ?? [], e.at);
-    return spot ? [{ at: e.at, spot: at(spot) }] : [];
+    return spot ? [{ at: e.at, spot }] : [];
   });
+
+  /** The picture that goes with each size of the zone, as the replay's map has them. */
+  const views = replay.plan.circles.map((circle, i) => {
+    const ring = i ? zoneRing(base, circle).map(onPaper) : [];
+    if (ring.length < 3) return whole;
+    const [l, r] = [Math.min(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[0]))];
+    const [t, b] = [Math.min(...ring.map((p) => p[1])), Math.max(...ring.map((p) => p[1]))];
+    return { x: (l + r) / 2, y: (t + b) / 2, zoom: Math.max(1, Math.min(CLOSEST / k, (box.w / (r - l)) * 0.96, (box.h / (b - t)) * 0.96)) };
+  });
+  const close = closeUp(game, players, replay);
+  /** Between two pictures it is a little of both, so that it sets off and arrives gently. */
+  const eyeAt = (t: number, pace: number) => {
+    let x = 0, y = 0, zoom = 0, all = 0;
+    // Many small steps, or it would stutter from one frame of the video to the next.
+    for (let i = -49; i <= 49; i++) {
+      const view = views[close(t + (i / 100) * GLIDE * pace)];
+      const much = 1 + Math.cos((i / 50) * Math.PI);
+      x += view.x * much;
+      y += view.y * much;
+      zoom += Math.log(view.zoom) * much;
+      all += much;
+    }
+    return { x: x / all, y: y / all, zoom: Math.exp(zoom / all) };
+  };
 
   /** The chase at one moment, when `pace` milliseconds of the game go by in each one of the video. */
   const moment = (t: number, pace: number) => {
+    eye = eyeAt(t, pace);
     const line = news.findLast((l) => l.at <= t - game.startedAt && t - game.startedAt - l.at < NEWS * pace);
     const free = runners.filter((p) => (p.caughtAt === null || t < p.caughtAt) && !waitingAt(replay.freed, p.id, t)).length;
     banner(clock(t - game.startedAt), line?.text ?? `${free} of ${runners.length} still free`, ...(line?.side === 'hunter' ? [C.hunter, C.ink] as const : [C.ink, C.paper] as const));
@@ -281,18 +316,13 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
         g.strokeStyle = C.hunter;
         g.lineWidth = 14 * (1 - age) + 2;
         g.beginPath();
-        g.arc(...c.spot, 24 + 110 * age * (2 - age), 0, Math.PI * 2);
+        g.arc(...at(c.spot), 24 + 110 * age * (2 - age), 0, Math.PI * 2);
         g.stroke();
         g.globalAlpha = 1;
       }
+      const chase = chaseAt(game, players, replay, t);
       for (const side of ['runner', 'hunter'] as const) {
-        for (const p of players) {
-          const gone = p.caughtAt !== null && t >= p.caughtAt;
-          if (p.startRole === 'out' || (gone && (!infection || p.caughtHow === 'left')) || waitingAt(replay.freed, p.id, t)) continue;
-          if ((p.startRole === 'hunter' || gone ? 'hunter' : 'runner') !== side) continue;
-          const here = placeAt(replay.tracks[p.id] ?? [], t);
-          if (here) pip(side, ...at(here));
-        }
+        for (const one of chase) if (one.side === side) pip(side, ...at(one.here));
       }
     });
     footer();
