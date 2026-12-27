@@ -93,7 +93,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
       const side = p.startRole === 'hunter' || caught ? 'hunter' : 'runner';
       const here = placeAt(track, t);
       if (!here) continue;
-      pips.push({ id: p.id, kind: side, side, label: p.name, ...here });
+      pips.push({ id: p.id, kind: side, side, label: p.name, note: p.id === game.vip ? 'VIP' : undefined, ...here });
       const from = t - Math.max(30_000, span * 0.12);
       const recent = track.filter((k) => k[0] >= from && k[0] <= t).map((k) => ({ lat: k[1], lng: k[2] }));
       trails.push({ side, kind: 'track', points: [...recent, here] });

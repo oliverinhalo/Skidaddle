@@ -151,6 +151,14 @@ describe('the log in words', () => {
     expect(texts([{ kind: 'caught', id: 'Bob', by: 'Ada', how: 'tag', proof: 'near' }], { practice: true })).toEqual(['Ada caught Bob']);
   });
 
+  it('says who the VIP was, and which catch was the one that counted', () => {
+    const catches = (id: string, more: object = {}) => ({ kind: 'caught', id, by: 'Ada', how: 'tag', proof: 'touch', ...more });
+    expect(texts([{ kind: 'vip', id: 'Bob' }, catches('Cat'), catches('Bob')])).toEqual(['The VIP was Bob', 'Ada caught Cat by touching their tag', 'Ada caught Bob, the VIP']);
+    // Cat was caught and set free before it was their turn.
+    expect(texts([{ kind: 'vip', id: 'Bob' }, catches('Cat'), { kind: 'left', id: 'Bob' }, { kind: 'vip', id: 'Cat' }, catches('Cat', { how: 'zone', by: null })]))
+      .toEqual(['The VIP was Bob', 'Ada caught Cat by touching their tag', 'Bob left', 'The VIP was Cat', 'The zone got Cat, the VIP']);
+  });
+
   it('says how it went for each player', () => {
     const round = { players: people, startedAt: 0, winner: 'runners', practice: false };
     const caught = (more: Partial<PublicPlayer>) => fateOf(player('Bob', 'runner', { caughtAt: 200_000, caughtHow: 'tag', caughtBy: 'Ada', ...more }), round);

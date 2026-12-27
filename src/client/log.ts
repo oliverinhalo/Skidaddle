@@ -1,4 +1,4 @@
-import type { Happening, LogEntry, PowerUp, Proof, PublicPlayer, Role } from '../shared/protocol';
+import type { LogEntry, PowerUp, Proof, PublicPlayer, Role } from '../shared/protocol';
 import type { Team } from '../shared/teams';
 import { clock } from './ui/format';
 
@@ -42,13 +42,17 @@ export function logLines(round: {
   startedAt: number; endedAt: number; winner: string | null; practice: boolean;
 }): LogLine[] {
   const name = (id: string | null) => round.players.find((p) => p.id === id)?.name ?? 'Someone';
-  const words = (e: Happening): Omit<LogLine, 'at'> => {
+  const vip = round.log.findLast((e) => e.kind === 'vip');
+  const words = (e: LogEntry): Omit<LogLine, 'at'> => {
     switch (e.kind) {
       case 'released': return { text: 'The hunters set off' };
       case 'closing': return { text: 'The zone began to close' };
-      case 'caught':
-        return e.by ? { text: `${name(e.by)} caught ${name(e.id)}${(!round.practice && e.proof && PROVEN[e.proof]) || ''}`, side: 'hunter', big: true }
-          : { text: e.how === 'zone' ? `The zone got ${name(e.id)}` : `${name(e.id)} was caught`, side: 'hunter', big: true };
+      case 'caught': {
+        const prize = vip?.id === e.id && vip.at <= e.at;
+        const who = name(e.id) + (prize ? ', the VIP' : '');
+        return e.by ? { text: `${name(e.by)} caught ${who}${(!round.practice && !prize && e.proof && PROVEN[e.proof]) || ''}`, side: 'hunter', big: true }
+          : { text: e.how === 'zone' ? `The zone got ${who}` : `${name(e.id)} was caught`, side: 'hunter', big: true };
+      }
       case 'freed': return { text: `${name(e.by)} set ${name(e.id)} free`, side: 'runner', big: true };
       case 'taken': return { text: `${name(e.id)} took an objective, ${e.left ? `${e.left} to go` : 'the last one'}`, side: 'runner' };
       case 'side': return { text: `${name(e.id)} ${SIDES[e.role]}` };
