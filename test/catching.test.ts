@@ -68,6 +68,17 @@ describe('a hunter says who they caught', () => {
     expect(game.d.claims).toEqual([]);
   });
 
+  it('asks nothing more once the hunter has left, also while the game is paused', () => {
+    send(dan, { t: 'role', id: cat.id, role: 'hunter' });
+    send(ada, { t: 'claim', id: bob.id });
+    expect(view(bob).game.claims).toHaveLength(1);
+    send(dan, { t: 'pause' });
+    send(ada, { t: 'leave' });
+    expect(view(bob).game.claims).toEqual([]);
+    expect(events(bob)).toContainEqual({ kind: 'cleared', id: bob.id, by: ada.id });
+    expect(bob.role).toBe('runner');
+  });
+
   it('refuses one from far away, tells nobody, and makes the hunter wait', () => {
     expect(() => send(ada, { t: 'claim', id: cat.id })).toThrow(/not close enough to Cat/);
     expect(events(cat)).toEqual([]);

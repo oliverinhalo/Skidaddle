@@ -132,6 +132,7 @@ Use `npm run android` the same way for Android Studio.
 
 ```sh
 npm test            # rules, geometry, and a real server that gets killed mid-game
+# One of the tests plays random games. To play 2000 others: GAMES=2000 FROM=1000 npx vitest run test/random.test.ts
 npm run typecheck
 npm run build && npm run e2e   # whole games in real browsers
 ```

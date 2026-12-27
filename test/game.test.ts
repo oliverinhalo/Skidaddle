@@ -481,6 +481,19 @@ describe('power-ups', () => {
 });
 
 describe('ending', () => {
+  it('hands the game to a latecomer as soon as it is over, if nobody else is left', () => {
+    begin();
+    const dan = game.join('Dan', undefined, now);
+    wait(30 + 590);
+    for (const p of [bob, cat]) game.setOnline(p.id, false, now);
+    send(ada, { t: 'role', id: bob.id, role: 'hunter' });
+    send(ada, { t: 'leave' });
+    expect(view(dan).you.host).toBe(false);
+    wait(10);
+    expect(game.d.phase).toBe('ended');
+    expect(view(dan).you.host).toBe(true);
+  });
+
   it('does not hand the game to a latecomer while a player is there', () => {
     begin();
     wait(1);
