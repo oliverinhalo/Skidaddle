@@ -297,9 +297,13 @@ function announce(e: GameEvent, s: StateMsg) {
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
       return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}${e.vip === false && s.you.role === 'hunter' ? '. Not the VIP.' : ''}`, 'hunter');
     }
-    case 'vip':
+    case 'vip': {
+      // Not out loud, where a hunter could hear it.
       play('alert');
-      return say(mine(e.id) ? 'You are the VIP now. Do not get caught.' : `${name(e.id)} is the VIP now`, 'warn');
+      const text = mine(e.id) ? 'You are the VIP now. Do not get caught.' : `${name(e.id)} is the VIP now`;
+      notify(text);
+      return toast(text, 'warn');
+    }
     case 'wiped': {
       const team = s.game.teams?.list[e.team];
       const left = new Set(s.players.filter((p) => p.role === 'runner' && p.team !== e.team).map((p) => p.team)).size;
