@@ -249,6 +249,7 @@ public class ShellPlugin extends Plugin {
         JSObject state = new JSObject();
         state.put("restricted", restricted());
         state.put("allowed", power != null && power.isIgnoringBatteryOptimizations(getContext().getPackageName()));
+        state.put("kept", kept());
         return state;
     }
 
@@ -256,6 +257,18 @@ public class ShellPlugin extends Plugin {
     private boolean restricted() {
         ActivityManager apps = ContextCompat.getSystemService(getContext(), ActivityManager.class);
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && apps != null && apps.isBackgroundRestricted();
+    }
+
+    /** Whether the location service is what keeps the app going out of sight. Android takes that away once an app is restricted. */
+    @SuppressWarnings("deprecation")
+    private boolean kept() {
+        ActivityManager apps = ContextCompat.getSystemService(getContext(), ActivityManager.class);
+        if (apps == null) return true;
+        // Only ever lists what this app runs itself.
+        for (ActivityManager.RunningServiceInfo service : apps.getRunningServices(Integer.MAX_VALUE)) {
+            if (service.foreground) return true;
+        }
+        return false;
     }
 
     /**

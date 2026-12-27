@@ -126,6 +126,17 @@ it('has the location service started again once it is allowed again, which Andro
   expect(renew).toHaveBeenCalledTimes(1);
 });
 
+it('has it started again when it is gone, also when nobody saw that background use was off', async () => {
+  await open({ ...free, kept: true });
+  back();
+  await settle();
+  expect(renew).not.toHaveBeenCalled();
+  says = { ...free, kept: false };
+  back();
+  await settle();
+  expect(renew).toHaveBeenCalledTimes(1);
+});
+
 it('stays quiet on the website, on iPhones and in older apps', async () => {
   can = false;
   await open(saving);

@@ -59,14 +59,14 @@ async function part(name, run) {
     shot(`failed-${name}`);
   }
 }
-/** Out of sight, long enough for the page to know, and back. */
-async function away(setting) {
+/** Out of sight, long enough for the page to know, and back. Something else may change just before that. */
+async function away(setting, then = 'true') {
   sh(`${setting}; am start -a android.settings.SETTINGS`);
   try {
     await until('the app is out of sight', () => /mCurrentFocus=.*settings/i.test(sh('dumpsys window')));
     await sleep(2500);
   } finally {
-    sh(`am start -n ${APP}/.MainActivity`);
+    sh(`${then}; am start -n ${APP}/.MainActivity`);
   }
 }
 
@@ -113,9 +113,10 @@ const clock = () => sh("date '+%m-%d %H:%M:%S.000'").trim();
 async function play() {
   await until('the site is up', async () => (await fetch(`${SITE}/api/where`)).ok);
   adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`);
+  adb('logcat', '-G', '16M');
   // With every permission that Android would ask for, because those questions are not what this is about.
   adb('install', '-r', '-g', process.argv[2]);
-  sh('settings put secure location_mode 3; settings put global hide_error_dialogs 1; input keyevent 82');
+  sh('settings put secure location_mode 3; input keyevent 82');
   stand(0, 0);
   // Not on a charger, or it would never be as sleepy as a phone in a pocket. New phones start their screens again then.
   sh('dumpsys battery unplug');
@@ -163,19 +164,12 @@ async function play() {
     await ada.hides(...off, 15_000);
     await until('and that it would not any more', () => !bob.player('Ada').stops);
     await until('and the location goes on with it', serves, 15_000);
+    await away(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND ignore`, `cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
+    await until('also when it was off and on again before they came back', serves, 15_000);
   });
   sh(`cmd appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
 
-  await part('battery', async () => {
-    sh('dumpsys battery set level 14');
-    await until('everyone sees the battery is low', () => bob.player('Ada').battery === 14);
-    shot('lobby');
-    sh('dumpsys battery set level 80');
-    await until('and that it is not any more', () => bob.player('Ada').battery === null);
-  });
-  sh('dumpsys battery set level 80');
-  // Google's own warning for a low battery brings the screens of an emulator down.
-  await settle();
+  shot('lobby');
 
   bob.send({ t: 'pin', id: bob.player('Bob').id, pin: 'hunter' });
   bob.send({ t: 'pin', id: bob.player('Ada').id, pin: 'runner' });
@@ -216,6 +210,7 @@ async function play() {
     shot('alarm');
     await until('the game shows on top of the lock screen', () => /mCurrentFocus=.*app\.skiddadle/.test(sh('dumpsys window')));
     await ada.shows('.alarm');
+    await until('a message says so too', () => /Notification\(channel=alarm/.test(sh('dumpsys notification')));
   });
   const lines = (what) => sh(`dumpsys ${what}`).split('\n').map((line) => line.trim());
   await part('siren', () => until('the siren sounds as an alarm', () => lines('audio').some((line) => /^AudioPlaybackConfiguration.*state:started.*USAGE_ALARM/.test(line)), 30_000));
@@ -242,6 +237,20 @@ async function play() {
   await until('Android asks which app to send it with', () => /mCurrentFocus=.*(chooser|resolver)/i.test(sh('dumpsys window')));
   await sleep(1500);
   shot('share');
+  await part('uninvited', async () => {
+    const opened = adb('logcat', '-d', '-b', 'system').match(/START u0 \{act=android\.settings\.REQUEST_SCHEDULE_EXACT_ALARM/);
+    assert.ok(!opened, 'the app opened a page of the settings that nobody asked for');
+    console.log('ok   no page of the settings opened by itself');
+  });
+
+  // Last, because Google's own warning for a low battery brings the screens of an emulator down.
+  await part('battery', async () => {
+    sh(`am start -n ${APP}/.MainActivity`);
+    sh('dumpsys battery set level 14');
+    await until('everyone sees the battery is low', () => bob.player('Ada').battery === 14);
+    sh('dumpsys battery set level 80');
+    await until('and that it is not any more', () => bob.player('Ada').battery === null);
+  });
 }
 
 try {

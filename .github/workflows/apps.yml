@@ -84,13 +84,24 @@ jobs:
           (cd android && ./gradlew assembleDebug)
       - name: Wait for the phone
         run: |
-          for i in $(seq 100); do
-            [ "$(timeout 10 adb shell getprop sys.boot_completed 2> /dev/null)" = 1 ] && exit 0
-            kill -0 "$PHONE" || break
-            sleep 3
-          done
-          tail -50 emulator.log
-          exit 1
+          up() {
+            for i in $(seq 100); do
+              [ "$(timeout 10 adb shell getprop sys.boot_completed 2> /dev/null)" = 1 ] && return
+              kill -0 "$PHONE" || break
+              sleep 3
+            done
+            tail -50 emulator.log
+            exit 1
+          }
+          up
+          # Android stops whatever does not answer within seconds, its own screens too. A computer this slow needs ten times as long.
+          adb root
+          adb wait-for-device
+          adb shell 'setprop ro.hw_timeout_multiplier 10; stop; setprop sys.boot_completed 0; start'
+          up
+          adb unroot
+          adb wait-for-device
+          adb shell getprop ro.hw_timeout_multiplier
       - run: node test/android.mjs android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         if: always()

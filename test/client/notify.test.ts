@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const phone = vi.hoisted(() => ({ native: true, hidden: false, mini: false, sent: [] as string[] }));
+const phone = vi.hoisted(() => ({ native: true, hidden: false, mini: false, sent: [] as { body: string; isExactNotification?: boolean }[] }));
 vi.stubGlobal('navigator', {});
 vi.stubGlobal('window', { addEventListener() {} });
 vi.stubGlobal('document', {
@@ -14,7 +14,7 @@ vi.mock('../../src/client/platform', () => ({
   store: { get: (_: string, fallback: unknown) => fallback, set() {} },
 }));
 vi.mock('@capacitor/local-notifications', () => ({
-  LocalNotifications: { schedule: async ({ notifications }: { notifications: { body: string }[] }) => void phone.sent.push(notifications[0].body) },
+  LocalNotifications: { schedule: async ({ notifications }: { notifications: typeof phone.sent }) => void phone.sent.push(...notifications) },
 }));
 const { notify } = await import('../../src/client/fx');
 
@@ -32,5 +32,9 @@ describe('news outside the app', () => {
   it('comes with the phone in a pocket', async () => expect(await news({ hidden: true })).toBe(1));
   it('comes while the map floats, where there is no room to read it', async () => expect(await news({ mini: true })).toBe(1));
   it('stays away while the game is on the screen', async () => expect(await news({})).toBe(0));
+  it('never waits for leave to set an alarm clock, which Android would open its settings for', async () => {
+    await news({ hidden: true });
+    expect(phone.sent).toEqual([expect.objectContaining({ body: 'Bob: over here', isExactNotification: false })]);
+  });
   it('is only for the apps', async () => expect(await news({ native: false, hidden: true })).toBe(0));
 });

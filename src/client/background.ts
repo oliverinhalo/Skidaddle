@@ -23,7 +23,8 @@ let playsOn = false;
 const subs = new Set<() => void>();
 
 function see(use: BackgroundUse) {
-  if (now.use?.restricted && !use.restricted) void locator.renew();
+  // Older apps do not say whether it is still there.
+  if (use.kept === false || (now.use?.restricted && !use.restricted)) void locator.renew();
   const ask = use.restricted ? !playsOn : !use.allowed && !store.get(NO, false);
   now = { use, ask };
   subs.forEach((fn) => fn());

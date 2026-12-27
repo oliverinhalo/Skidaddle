@@ -17,6 +17,8 @@ export const APK_URL = !native && /Android/.test(navigator.userAgent) ? LATEST_A
 export interface BackgroundUse {
   allowed: boolean;
   restricted: boolean;
+  /** Whether the location service is running, which keeps the game going out of sight. */
+  kept?: boolean;
 }
 
 /** The Android app's own abilities, in ShellPlugin.java. */
