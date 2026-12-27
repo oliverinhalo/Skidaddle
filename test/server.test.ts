@@ -95,6 +95,17 @@ afterAll(async () => {
   rmSync(state, { recursive: true, force: true });
 });
 
+it('keeps account APIs private and requires email delivery before signup', async () => {
+  expect(await (await fetch(`${URL}/api/auth/me`)).json()).toBeNull();
+  expect((await fetch(`${URL}/api/auth/start`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'player@example.com', password: 'a secure password', name: 'Player', create: true }),
+  })).status).toBe(503);
+  expect((await fetch(`${URL}/api/admin/stats`)).status).toBe(403);
+  expect((await fetch(`${URL}/api/leaderboard`)).status).toBe(200);
+});
+
 it('turns away codes that do not exist', async () => {
   expect((await fetch(`${URL}/api/games/BBBBB`)).status).toBe(404);
   expect((await fetch(`${URL}/api/games/hello`)).status).toBe(404);

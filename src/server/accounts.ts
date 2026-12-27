@@ -1,0 +1,262 @@
+import { DurableObject } from 'cloudflare:workers';
+import type { Replay, StateMsg } from '../shared/protocol';
+
+export interface Account extends Record<string, string | number> {
+  id: string;
+  email: string;
+  name: string;
+}
+
+interface StoredAccount extends Account, Record<string, string | number> {
+  salt: string;
+  password: string;
+  verified: number;
+}
+
+interface Challenge extends Record<string, string | number> {
+  id: string;
+  userId: string;
+  codeHash: string;
+  expiresAt: number;
+  attempts: number;
+}
+
+async function compressReplay(replay: Replay): Promise<string> {
+  const compressed = new Uint8Array(await new Response(
+    new Blob([JSON.stringify(replay)]).stream().pipeThrough(new CompressionStream('gzip')),
+  ).arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < compressed.length; i += 0x8000) {
+    binary += String.fromCharCode(...compressed.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function expandReplay(compressed: string): Promise<Replay> {
+  const binary = atob(compressed);
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return JSON.parse(await new Response(stream).text()) as Replay;
+}
+
+interface Env {
+  ADMIN_EMAIL?: string;
+}
+
+/** Persistent account, replay, payment and aggregate-stat storage. */
+export class AccountStore extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      const { sql } = ctx.storage;
+      sql.exec(`CREATE TABLE IF NOT EXISTS accounts (
+        id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+        salt TEXT NOT NULL, password TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0
+      )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS challenges (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, code_hash TEXT NOT NULL,
+        expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+      )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL
+      )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS runs (
+        id TEXT NOT NULL, account_id TEXT NOT NULL, state TEXT NOT NULL, replay TEXT NOT NULL,
+        score INTEGER NOT NULL, won INTEGER NOT NULL, catches INTEGER NOT NULL, distance INTEGER NOT NULL,
+        created_at INTEGER NOT NULL, PRIMARY KEY (id, account_id)
+      )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS payments (
+        id TEXT PRIMARY KEY, account_id TEXT, email TEXT NOT NULL, kind TEXT NOT NULL,
+        status TEXT NOT NULL, amount INTEGER, currency TEXT, provider TEXT, provider_ref TEXT,
+        created_at INTEGER NOT NULL
+      )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS entitlements (
+        id TEXT PRIMARY KEY, account_id TEXT, email TEXT NOT NULL, kind TEXT NOT NULL,
+        source TEXT NOT NULL, payment_id TEXT, created_at INTEGER NOT NULL
+      )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS access_daily (
+        day TEXT NOT NULL, source TEXT NOT NULL, device TEXT NOT NULL, count INTEGER NOT NULL,
+        PRIMARY KEY (day, source, device)
+      )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS mode_events (
+        run_id TEXT NOT NULL, day TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY (run_id, mode)
+      )`);
+    });
+  }
+
+  accountByEmail(email: string): StoredAccount | null {
+    return this.ctx.storage.sql.exec<StoredAccount>(
+      'SELECT id, email, name, salt, password, verified FROM accounts WHERE email = ?',
+      email,
+    ).toArray()[0] ?? null;
+  }
+
+  loginAccount(email: string): StoredAccount | null {
+    return this.accountByEmail(email);
+  }
+
+  accountById(id: string): Account | null {
+    const row = this.ctx.storage.sql.exec<Account>(
+      'SELECT id, email, name FROM accounts WHERE id = ? AND verified = 1',
+      id,
+    ).toArray()[0];
+    return row ?? null;
+  }
+
+  createAccount(email: string, name: string, salt: string, password: string, userId: string): boolean {
+    try {
+      this.ctx.storage.sql.exec(
+        'INSERT INTO accounts (id, email, name, salt, password) VALUES (?, ?, ?, ?, ?)',
+        userId, email, name, salt, password,
+      );
+      this.ctx.storage.sql.exec(
+        'UPDATE entitlements SET account_id = ? WHERE email = ? AND account_id IS NULL',
+        userId, email,
+      );
+      return true;
+    } catch (error) {
+      if (error instanceof Error && /UNIQUE constraint failed/.test(error.message)) return false;
+      throw error;
+    }
+  }
+
+  createChallenge(id: string, userId: string, codeHash: string, expiresAt: number) {
+    this.ctx.storage.sql.exec('DELETE FROM challenges WHERE user_id = ?', userId);
+    this.ctx.storage.sql.exec(
+      'INSERT INTO challenges (id, user_id, code_hash, expires_at) VALUES (?, ?, ?, ?)',
+      id, userId, codeHash, expiresAt,
+    );
+  }
+
+  async verifyChallenge(id: string, codeHash: string, tokenHash: string, sessionExpires: number): Promise<Account | null> {
+    const sql = this.ctx.storage.sql;
+    const challenge = sql.exec<Challenge>(
+      'SELECT id, user_id AS userId, code_hash AS codeHash, expires_at AS expiresAt, attempts FROM challenges WHERE id = ?',
+      id,
+    ).toArray()[0];
+    if (!challenge || challenge.expiresAt < Date.now() || challenge.attempts >= 5) {
+      sql.exec('DELETE FROM challenges WHERE id = ?', id);
+      return null;
+    }
+    if (challenge.codeHash !== codeHash) {
+      sql.exec('UPDATE challenges SET attempts = attempts + 1 WHERE id = ?', id);
+      return null;
+    }
+    sql.exec('UPDATE accounts SET verified = 1 WHERE id = ?', challenge.userId);
+    const account = this.accountById(challenge.userId);
+    if (!account) return null;
+    sql.exec('DELETE FROM challenges WHERE id = ?', id);
+    sql.exec('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', tokenHash, account.id, sessionExpires);
+    return account;
+  }
+
+  async accountForSession(tokenHash: string): Promise<Account | null> {
+    const sql = this.ctx.storage.sql;
+    const row = sql.exec<{ userId: string; expiresAt: number }>(
+      'SELECT user_id AS userId, expires_at AS expiresAt FROM sessions WHERE token_hash = ?',
+      tokenHash,
+    ).toArray()[0];
+    if (!row) return null;
+    if (row.expiresAt < Date.now()) {
+      sql.exec('DELETE FROM sessions WHERE token_hash = ?', tokenHash);
+      return null;
+    }
+    return this.accountById(row.userId);
+  }
+
+  revokeSession(tokenHash: string) {
+    this.ctx.storage.sql.exec('DELETE FROM sessions WHERE token_hash = ?', tokenHash);
+  }
+
+  async recordRun(id: string, accountId: string, state: StateMsg, replay: Replay) {
+    const mine = state.players.find((p) => p.id === state.you.id);
+    if (!mine) return;
+    const won = state.game.winner === (mine.startRole === 'hunter' ? 'hunters' : 'runners');
+    const storedReplay = await compressReplay(replay);
+    this.ctx.storage.sql.exec(
+      `INSERT OR IGNORE INTO runs (id, account_id, state, replay, score, won, catches, distance, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, accountId, JSON.stringify(state), storedReplay, mine.points, Number(won), mine.catches, mine.distance, Date.now(),
+    );
+  }
+
+  listRuns(accountId: string) {
+    return this.ctx.storage.sql.exec<{ id: string; state: string; createdAt: number; score: number; won: number; catches: number; distance: number }>(
+      'SELECT id, state, created_at AS createdAt, score, won, catches, distance FROM runs WHERE account_id = ? ORDER BY created_at DESC LIMIT 100',
+      accountId,
+    ).toArray();
+  }
+
+  async getRun(id: string, accountId: string) {
+    const row = this.ctx.storage.sql.exec<{ state: string; replay: string }>(
+      'SELECT state, replay FROM runs WHERE id = ? AND account_id = ?',
+      id, accountId,
+    ).toArray()[0] ?? null;
+    return row ? { state: row.state, replay: await expandReplay(row.replay) } : null;
+  }
+
+  deleteRun(id: string, accountId: string) {
+    this.ctx.storage.sql.exec('DELETE FROM runs WHERE id = ? AND account_id = ?', id, accountId);
+  }
+
+  hasLifetimePass(accountId: string, email: string) {
+    return this.ctx.storage.sql.exec<{ id: string }>(
+      'SELECT id FROM entitlements WHERE kind = ? AND (account_id = ? OR email = ?) LIMIT 1',
+      'lifetime', accountId, email,
+    ).toArray().length > 0;
+  }
+
+  recordAccess(day: string, source: string, device: string) {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO access_daily (day, source, device, count) VALUES (?, ?, ?, 1)
+       ON CONFLICT(day, source, device) DO UPDATE SET count = count + 1`,
+      day, source, device,
+    );
+  }
+
+  recordModes(runId: string, day: string, modes: string[]) {
+    for (const mode of modes) this.ctx.storage.sql.exec(
+      'INSERT OR IGNORE INTO mode_events (run_id, day, mode) VALUES (?, ?, ?)',
+      runId, day, mode,
+    );
+  }
+
+  grantLifetime(email: string, id: string) {
+    this.ctx.storage.sql.exec(
+      'INSERT INTO entitlements (id, account_id, email, kind, source, created_at) VALUES (?, (SELECT id FROM accounts WHERE email = ?), ?, ?, ?, ?)',
+      id, email, email, 'lifetime', 'admin-free', Date.now(),
+    );
+  }
+
+  adminStats() {
+    return {
+      access: this.ctx.storage.sql.exec<{ day: string; source: string; device: string; count: number }>(
+        'SELECT day, source, device, count FROM access_daily ORDER BY day DESC LIMIT 500',
+      ).toArray(),
+      modes: this.ctx.storage.sql.exec<{ day: string; mode: string; count: number }>(
+        'SELECT day, mode, COUNT(*) AS count FROM mode_events GROUP BY day, mode ORDER BY day DESC LIMIT 500',
+      ).toArray(),
+      accounts: this.ctx.storage.sql.exec<{ total: number }>(
+        'SELECT COUNT(*) AS total FROM accounts WHERE verified = 1',
+      ).toArray()[0]?.total ?? 0,
+      paymentsReady: true,
+    };
+  }
+
+  async adminForSession(tokenHash: string): Promise<boolean> {
+    const account = await this.accountForSession(tokenHash);
+    return !!account && this.isAdmin(account.email);
+  }
+
+  leaderboard() {
+    return this.ctx.storage.sql.exec<{ name: string; games: number; wins: number; score: number; catches: number; distance: number }>(
+      `SELECT a.name, COUNT(r.id) AS games, SUM(r.won) AS wins, SUM(r.score) AS score,
+       SUM(r.catches) AS catches, SUM(r.distance) AS distance FROM accounts a
+       JOIN runs r ON r.account_id = a.id GROUP BY a.id ORDER BY wins DESC, score DESC, a.name LIMIT 100`,
+    ).toArray();
+  }
+
+  isAdmin(email: string) {
+    return email.toLowerCase() === (this.env.ADMIN_EMAIL ?? 'jacobelilevy@gmail.com').trim().toLowerCase();
+  }
+}

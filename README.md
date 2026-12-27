@@ -30,6 +30,8 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Pause and help**: the host can pause everything. Anyone playing can hold **Hold if you need help** in the menu, which stops the game and shows everyone where they are.
 - **Rounds**: play again with the same code and points add up: 3 for getting away, 1 for each catch, 1 for each objective and 2 more for catching the VIP. Random hunters are picked from whoever has hunted least.
 - **Afterwards**, watch the whole game replay on a map that closes in with the zone, jump to the first catch or the closest shave, and share the chase as a 15-second video or a poster, with no streets or place names on it. The video is made on your phone and goes nowhere until you send it.
+- **Accounts** keep a name, email and password. A one-time code is emailed at signup and every time you sign in. Opt in with every player before a game starts to keep the full replay—including everyone’s routes—in each opted-in account. Saved runs can be replayed or removed from **Accounts & scores**.
+- **Leaderboards** rank opted-in account runs by wins and points. **Admin** shows aggregate visits by referral source and device, completed game modes, and lets the administrator grant a free lifetime pass by email.
 - **Back to the start**: when the game ends, an arrow and a distance lead you back to where you all set off.
 - **What happened** is a log of the whole game, minute by minute: every catch, who set whom free, scans, ghosts, objectives, pauses, and who lost their signal. Tap a line to watch it on the map.
 - **Past games**, on the first screen, keeps that log for your last 100 games, with the result, the zone and your own route. It also adds up your games, catches and distance, tells you when you beat your own best, and shows who you play with most and which of you catches the other. It is all kept only on your phone, and you can remove one game or clear everything.
@@ -72,7 +74,7 @@ After this, every change that reaches the `main` branch is tested, put online an
 3. **Give it to GitHub.** In this repository, open **Settings > Secrets and variables > Actions**, choose **New repository secret**, name it `CLOUDFLARE_API_TOKEN` and paste the token.
 4. **Run it.** Open **Actions > Ship > Run workflow**. Your address is on the summary page when it finishes.
 
-Two optional extras, in the same place:
+Optional GitHub Actions settings:
 
 | Name | Kind | What it does |
 |---|---|---|
@@ -80,6 +82,8 @@ Two optional extras, in the same place:
 | `SERVER_URL` | Variable | Your own domain, such as `https://play.example.com`, once you have added it to the Worker in Cloudflare |
 
 If your token can reach more than one Cloudflare account, also add the secret `CLOUDFLARE_ACCOUNT_ID`.
+
+**Accounts and email codes** use [Resend](https://resend.com). In Cloudflare, set the Worker secret with `npx wrangler secret put RESEND_API_KEY`; set `EMAIL_FROM` as a Worker variable to a sender address on a domain verified with Resend, such as `Skiddadle <play@example.com>`. The default Resend test sender only delivers to the address verified in that Resend account. Optionally set the Worker variable `ADMIN_EMAIL`; it defaults to `jacobelilevy@gmail.com`. The admin panel appears only after that address has created an account and verified its email. Account records, saved replays, aggregate analytics, and the lifetime entitlement/payment schema use the Worker’s durable SQLite storage; no separate database needs provisioning.
 
 **Speech to text** needs no setup. It uses [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/), which every Cloudflare account has, with 10,000 free units a day. That is about 214 minutes of talk, for all your games together, and one game can use at most 40. When they run out, people still hear each other and only the text stops, until midnight UTC. On Cloudflare's paid plan it carries on, for about 3 cents an hour of talk.
 
@@ -147,11 +151,13 @@ npm run build && npm run e2e   # whole games in real browsers
 - Your server also sends that sound to a speech model at Cloudflare, [Whisper](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/), which turns it into text, unless the host has turned that off. It holds a few seconds at a time in memory for that, then lets them go. The names of who is playing go with it, so that the model knows how to write them. The text is kept with the game, as messages are, so that somebody who reconnects can read it.
 - The camera is only on while you scan a code. The phone reads the code itself, and no picture leaves it.
 - Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound. The text goes to the people who could hear it, and nobody else.
-- Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
+- Live game data is deleted 6 hours after it ends, or after 24 hours unused. The unanimous-opt-in account replay described above is retained until its owner removes it.
 - **Past games** stay on the phone of whoever played, and nowhere else: who won, what happened when, and that person's own route. Nobody else's route is kept.
 - **Same as last time** and **Your zones** keep the host's last game, and the last 8 zones they played in, on their own phone. A zone goes to your server only when the host picks it.
 - For places with no signal, a phone keeps what it has drawn of the zone's map for a week, offers to save the rest of a large one, and the game as it last showed it until the game is over.
 - It also keeps where you went while there was no signal, even if the page is closed, and sends it once the signal is back. That fills the gap in the replay and in your distance, and nothing else: nobody is caught or shown to hunters by it afterwards.
-- There are no accounts, adverts or tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.
+- Account access uses email, a password hash and a short-lived email code. The server stores no plaintext password or email-code value. Analytics are daily aggregate page counts by referral domain and broad device category; IP addresses and user-agent strings are not retained.
+- A finished full replay is saved only when every non-bot player explicitly opts in before the game starts. It includes every participant’s route and game log and is stored in the account(s) of players who opted in until that account holder removes it. Without unanimous consent, the run is not archived and normal game data still expires as before. Guest players can opt in too, but need an account to receive a cloud copy.
+- There are no adverts or cross-site tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.
 
 Someone who only has the code sees no positions, pings or routes. They need to have been in the game from the start, or be given a side by the host.

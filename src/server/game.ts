@@ -158,6 +158,8 @@ export interface Player {
   left?: boolean;
   /** Nothing heard of where they are for a while. */
   lost?: boolean;
+  /** Explicit consent to keep the full replay in account storage. */
+  archiveConsent?: boolean;
   /** Hunters in a compass-only game. */
   lead: Lead | null;
   /** Objectives they were there for. */
@@ -628,6 +630,11 @@ export class Game {
       case 'stops':
         if (!!p.stops === (m.on === true)) return;
         p.stops = m.on === true;
+        break;
+      case 'archive':
+        lobby();
+        if (p.bot || !!p.archiveConsent === (m.on === true)) return;
+        p.archiveConsent = m.on === true;
         break;
       case 'name': {
         lobby();
@@ -2230,6 +2237,7 @@ export class Game {
         witness: p.witness,
         team: d.settings.teams ? p.team : null,
         stops: !this.running && !!p.stops,
+        archiveConsent: !!p.archiveConsent,
         battery: !this.running || p.id === viewer.id || this.together(p, viewer) ? p.battery ?? null : null,
       })),
       pings,
