@@ -62,6 +62,8 @@ export function announce(text: string) {
 
 /** News of a game means nothing once you have left it. */
 export const clearToasts = () => setToasts([]);
+/** Nor does it once there is something else to look at, but somebody can still be talking. */
+export const clearNews = () => setToasts(toasts.filter((t) => t.said));
 
 let inPlace: ((problem: string) => void) | null = null;
 /** For a screen that shows problems beside what caused them, so that they are not told as news as well. */

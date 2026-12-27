@@ -277,7 +277,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           <ul className="players scores">{hunters.map(row)}</ul>
         </>}
       </section>
-      <p className="hint">Everyone's locations are deleted within 6 hours. What happened stays on this phone, with your own route.</p>
+      <p className="hint">Everyone’s locations are deleted within 6 hours. What happened stays on this phone, with your own route.</p>
       <footer className="start-bar">
         {you.host ? <button type="button" className="slab go" onClick={() => net.send({ t: 'again' })}>Play again</button>
           : <p>Stay here to play again when the host is ready.</p>}

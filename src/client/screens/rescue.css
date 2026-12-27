@@ -19,13 +19,17 @@
 @media (max-height: 700px) and (max-width: 599px) {
   .free-screen.free-screen { gap: var(--s2); padding-top: var(--s4); }
   .free-screen p:not(:has(.free-code)) b { display: inline; font-size: inherit; }
+  .caught-screen.caught-screen { align-content: safe end; padding-top: var(--s4); }
+  .watching b + span { display: none; }
+  /* It is over in a moment, and there is no room for both. */
+  .game:has(.free-screen) ~ .toasts .toast:not(.said) { display: none; }
 }
 
 /* Both take the place of the map, and are read at arm's length. */
-.caught-screen, .free-screen { position: absolute; z-index: 2; inset: var(--hud) 0 var(--deck); padding: var(--s5) var(--gap); display: grid; align-content: safe center; gap: var(--s4); background: var(--paper); overflow-y: auto; }
-.caught-screen h2, .free-screen h2 { font-size: var(--t-display); font-weight: 880; font-stretch: 78%; line-height: 0.95; text-wrap: balance; }
+.caught-screen, .free-screen { position: absolute; z-index: 2; inset: var(--hud) 0 var(--deck); padding: var(--s5) var(--gap); display: grid; align-content: safe center; gap: var(--s4); background: var(--paper); overflow-y: auto; container-type: size; }
+.caught-screen h2, .free-screen h2 { font-size: min(var(--t-display), 14cqi); font-weight: 880; font-stretch: 78%; line-height: 0.95; text-wrap: balance; }
 .caught-screen p { max-width: 24em; font-size: var(--t-lead); font-weight: 560; font-stretch: 90%; line-height: 1.3; text-wrap: pretty; }
-.caught-bar { height: 16px; margin-top: var(--s2); border: 2px solid var(--ink); overflow: hidden; }
+.caught-bar { height: 16px; border: 2px solid var(--ink); overflow: hidden; }
 .caught-bar i { display: block; height: 100%; background: var(--course); transform-origin: left; transition: transform 0.5s linear; }
 .caught-how b { font-weight: 760; }
 .watching b { font-weight: 760; }

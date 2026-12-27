@@ -512,7 +512,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .help-button { min-height: 64px; margin: 0 calc(var(--gap) * -1); width: calc(100% + var(--gap) * 2); font-size: var(--t-head); font-weight: 800; font-stretch: 82%; }
 .help-button + .aside { margin-top: calc(var(--s2) * -1); }
 /* Opens what is under it. */
-.menu-row { display: flex; align-items: center; gap: var(--s2); min-height: 64px; margin: calc((var(--s5) + 1px) * -1) calc(var(--gap) * -1) 0; padding: 0 var(--gap); border-block: 1px solid var(--line); font-size: var(--t-lead); font-weight: 720; text-align: left; }
+.menu-row { display: flex; align-items: center; gap: var(--s2); width: calc(100% + var(--gap) * 2); min-height: 64px; margin: calc((var(--s5) + 1px) * -1) calc(var(--gap) * -1) 0; padding: 0 var(--gap); border-block: 1px solid var(--line); font-size: var(--t-lead); font-weight: 720; text-align: left; }
 .menu-row .icon { margin-left: auto; }
 .sheet section .players { margin-top: var(--s4); }
 
@@ -606,7 +606,7 @@ dialog .toasts { top: var(--top); }
 .pip-me.moving .cone { display: block; width: 0; height: 0; border: 10px solid transparent; border-bottom: 15px solid var(--c); border-top: 0; margin: -7.5px 0 0 -10px; transform: rotate(var(--heading)) translateY(-29px); }
 .pip.exposed b { box-shadow: 0 0 0 3px var(--rim), 0 0 0 7px #c4007a; animation: blink 0.8s steps(2, jump-none) infinite; }
 
-.ghost-tag { z-index: 4; pointer-events: none; }
+.ghost-tag { pointer-events: none; }
 .ghost-tag span { display: block; margin-top: 5px; padding: 2px 6px; background: var(--course); color: var(--on-course); font-size: min(var(--t-small), 4.6vw); font-weight: 680; white-space: nowrap; }
 
 /* ---- wide screens ---- */
@@ -634,6 +634,8 @@ dialog .toasts { top: var(--top); }
   /* News goes over the map, where there is most room. */
   .toasts { left: var(--side); right: auto; top: 0; width: min(400px, calc(100% - var(--side) - var(--right) - 48px)); }
   dialog .toasts { left: var(--left); }
+  /* Beside a sheet and not on it. */
+  .sheet .toasts { width: min(400px, calc(50% - 230px - var(--left))); }
   .phase-lobby .offline, .phase-ended .offline { left: var(--side); padding-left: var(--gap); top: 0; }
   .sheet { width: 460px; margin: auto; }
   .game .maplibregl-ctrl-top-left.maplibregl-ctrl-top-left { position: fixed; top: auto; left: auto; bottom: 6px; right: calc(6px + var(--right)); }
@@ -652,8 +654,8 @@ dialog .toasts { top: var(--top); }
   .lobby, .results { top: 0; }
   .alarm { padding-block: var(--s1); }
   .sheet-body { padding-top: var(--s1); }
-  /* Two lines of news would reach down over the help button. */
-  dialog .toast:has(~ .toast) { display: none; }
+  /* Two lines of news would reach down over the clock or the digits. */
+  :is(.pocket, .sheet:has(.keypad)) .toast:has(~ .toast) { display: none; }
   /* The camera takes the left edge. Colour runs under it, words stay clear. */
   :root { --edge: calc(var(--left) * -1) 0 0; }
   .drop-line:first-child { box-shadow: var(--edge) var(--course); }
@@ -668,10 +670,21 @@ dialog .toasts { top: var(--top); }
   .targets { margin-left: calc((var(--gap) + var(--left)) * -1); padding-left: var(--left); }
   .targets li:first-child .exposed { box-shadow: var(--edge) var(--course); }
   /* The keys beside the digits, so that nobody has to scroll to a number. */
-  .sheet:has(.keypad) { width: 640px; }
+  .sheet:has(.keypad) { width: min(640px, 100%); }
   .sheet-body:has(.keypad) { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto auto 1fr; gap: var(--s3) var(--gap); padding-bottom: 0; }
   .sheet-body:has(.keypad) header { grid-column: 1; }
   .keypad { grid-area: 1 / 2 / 6; margin: calc(var(--s1) * -1) calc(var(--gap) * -1) 0 0; border-left: 1px solid var(--line); }
+}
+@media (orientation: landscape) and (min-width: 600px) and (max-height: 640px) {
+  /* Over the panel from top to bottom, so that the map and the news stay where they are. */
+  .sheet { margin: 0 0 0 var(--left); height: 100dvh; max-height: none; }
+  .sheet-body { min-height: 100%; max-height: 100dvh; align-content: start; }
+  .sheet .toasts { left: calc(460px + var(--left)); width: min(400px, calc(100% - 460px - var(--left) - var(--right))); }
+  .sheet:has(.keypad) .toasts { left: var(--left); width: 320px; }
+}
+@media (orientation: landscape) and (max-width: 599px) {
+  /* Two lines of news would reach down over the help button. */
+  dialog .toast:has(~ .toast) { display: none; }
 }
 @media (max-width: 359px) {
   :root { --gap: 16px; --s5: 20px; --s6: 32px; }

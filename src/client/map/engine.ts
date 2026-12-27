@@ -330,6 +330,8 @@ export class MapEngine {
     const side = this.ghostWords.length > 12 ? (ghost!.c.lng - west) / (east - west) : 0.5;
     const anchor = side < 0.35 ? 'top-left' : side > 0.65 ? 'top-right' : 'top';
     this.ghostTag = new Marker({ element: el, anchor }).setLngLat([ghost!.c.lng, foot[1]]).addTo(this.map);
+    // Under everyone who is there, and not on top of them.
+    this.map.getCanvas().after(el);
   }
   private ghostTag: Marker | null = null;
 

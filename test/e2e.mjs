@@ -413,6 +413,9 @@ async function rounds() {
   await bob.locator('.waiting-line').waitFor();
   const [hers, his] = await Promise.all([ada, bob].map((page) => page.locator('.players-head').evaluate((e) => e.offsetHeight)));
   assert.equal(his, hers, 'a guest’s list of players sits right under its title');
+  // Enough for a guest who has never played, also before there is a zone.
+  await bob.getByText('The zone shrinks 4 times, down to 15% of its size.').waitFor();
+  await bob.getByText('A ping shows hunters where every runner is. Runners see the hunters live.').waitFor();
 
   await ada.press('Draw the zone');
   await ada.locator('.ghost-tag').waitFor();
@@ -459,6 +462,10 @@ async function rounds() {
   await bob.getByText(/It ends at the spot on the map/).waitFor();
   await bob.locator('.ghost-tag').getByText(/^Ends here/).waitFor();
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  // A zone drawn before the phone knew where it was can be far away.
+  await ada.stand(0, 900);
+  await ada.getByText('You are outside the zone.').waitFor();
+  await ada.stand(0, 0);
   // Ada can still tell him to charge it.
   await ada.getByText('Bob’s battery is at 14%.').waitFor();
   await ada.locator('.players').getByText('Battery 14%').waitFor();
@@ -467,11 +474,29 @@ async function rounds() {
   const less = ada.getByRole('button', { name: 'Less: Head start for runners' });
   for (let i = 0; i < 12 && await less.isEnabled(); i++) await less.click();
   await ada.press('Start the game');
-  await ada.locator('.reveal').waitFor();
+  // There is no head start to wait for.
+  await ada.locator('.reveal').getByText('Catch them all before time is up.').waitFor();
   await bob.locator('.reveal').waitFor({ state: 'detached' });
   await bob.getByText('Your battery is at 14%.', { exact: false }).waitFor();
 
   await bob.locator('.ghost-tag').getByText('Ends here', { exact: true }).waitFor();
+  // The words are under whoever stands there. Null while he is beside them.
+  const onTop = () => bob.evaluate(() => {
+    const [me, words] = ['.pip-me b', '.ghost-tag span'].map((it) => document.querySelector(it));
+    const { x, y, width, height } = me.getBoundingClientRect(), { left, right, top, bottom } = words.getBoundingClientRect();
+    const [east, south] = [x + width / 2, y + height / 2];
+    if (east < left || east > right || south < top || south > bottom) return null;
+    for (const it of [me, words]) it.style.pointerEvents = 'auto';
+    return document.elementFromPoint(east, south) === me;
+  });
+  let above = null;
+  for (let north = 10; north > -50 && above === null; north -= 8) {
+    await bob.stand(-120, north);
+    await bob.waitForTimeout(600);
+    above = await onTop();
+  }
+  await bob.screenshot({ path: `${SHOTS}/ends-here.png` });
+  assert.equal(above, true, 'the words where it ends cover a player');
 
   // Being in it is the same as being outside, and the way out is the short one.
   await bob.press('Menu');
@@ -506,6 +531,7 @@ async function rounds() {
   await ada.screenshot({ path: `${SHOTS}/paused.png` });
   await ada.press('Carry on');
   await bob.locator('.paused').waitFor({ state: 'detached' });
+  await bob.getByText('The game is back on').first().waitFor();
   await ada.locator('.pip-runner').first().waitFor({ state: 'detached' });
 
   // A record from an older version, with a part of it broken. It is put in now because a best is told only once.
@@ -516,6 +542,7 @@ async function rounds() {
     await ada.press('End game');
     await ada.press('End it for everyone');
     await ada.getByRole('heading', { name: 'Runners win' }).waitFor();
+    for (const page of [ada, bob]) assert.deepEqual(await page.locator('.toast').allTextContents(), [], 'news of the game is on top of the result');
     if (round === 2) break;
     await bob.getByText('Your longest time free yet').waitFor();
     assert.equal(await ada.locator('.best').count(), 0, 'a first game was called a best');
@@ -533,6 +560,15 @@ async function rounds() {
   await bob.press(/^What happened/);
   assert.deepEqual(await bob.locator('.log li').allTextContents().then((all) => all.map((t) => t.replace(/^[\d:]+/, ''))),
     ['The game began', 'The hunters set off', 'The runners won'], 'the log of the second round is not its own');
+  // The line down the page goes through the marks, and the one under the title goes all the way across.
+  const [row, off] = await bob.evaluate(() => {
+    const [li, mark] = ['.log li', '.log li i'].map((it) => document.querySelector(it));
+    const { left, width } = mark.getBoundingClientRect();
+    const line = getComputedStyle(li, '::before');
+    return [document.querySelector('.results .menu-row').getBoundingClientRect().toJSON(), li.getBoundingClientRect().left + parseFloat(line.left) + parseFloat(line.width) / 2 - left - width / 2];
+  });
+  assert.ok(Math.abs(off) < 1, `the marks are ${off} px beside their line`);
+  assert.deepEqual([row.left, row.right], [0, 390]);
   // The second round ran for less time than the best Bob's phone knew of, and the first for more.
   assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
 
@@ -790,7 +826,17 @@ async function vip() {
   assert.deepEqual(await on(), [false, true, false]);
   await mode(/^Rescue/).click();
   assert.deepEqual(await on(), [false, false, true]);
+  // The host reads what comes of being caught where the guests do, and not only under More rules.
+  await ada.locator('.now').getByText('Caught runners become hunters.').waitFor();
   await mode(/^VIP/).click();
+  await bob.getByText(/^One runner is the VIP/).waitFor();
+  await ada.locator('.now').getByText(/If the hunters catch that one, they win\. Caught runners sit out\.$/).waitFor();
+  // Teams have no VIP. The button stays where it was and says so, and it is back when the teams are gone.
+  await ada.press('Make teams');
+  await bob.getByText(/^One runner is the VIP/).waitFor({ state: 'detached' });
+  assert.ok(await ada.getByRole('button', { name: 'VIP Not with teams', pressed: false }).isDisabled());
+  await ada.press('No teams');
+  await ada.getByRole('button', { name: 'VIP One runner to protect', pressed: true }).waitFor();
   await bob.getByText(/^One runner is the VIP/).waitFor();
   await mode(/^VIP/).scrollIntoViewIfNeeded();
   await ada.screenshot({ path: `${SHOTS}/vip-lobby.png` });
@@ -828,6 +874,7 @@ async function vip() {
   await caught(star, isBob ? 150 : -150);
   await Promise.all([ada, bob, cat].map((page) => page.getByText(new RegExp(`^${name}, the VIP, was caught in `)).first().waitFor()));
   await ada.getByRole('heading', { name: 'Hunters win' }).waitFor();
+  for (const page of [ada, bob, cat]) assert.deepEqual(await page.locator('.toast').allTextContents(), [], 'the last news of the game is on top of the result');
   await ada.getByText('VIP. Caught at').waitFor();
   await star.press('Leave');
   await star.getByRole('button', { name: 'Start a game' }).waitFor();
@@ -902,6 +949,18 @@ async function rescue() {
   await bob.getByText('1 runner is still free.').waitFor();
   assert.equal(await bob.locator('.pip-runner').count(), 0, 'a caught runner was shown a free one');
   await bob.screenshot({ path: `${SHOTS}/caught.png` });
+  // On a small phone two lines of news leave the title alone, and at twice the text the bar is there without scrolling.
+  const boxes = (...what) => Promise.all(what.map((it) => bob.locator(it).evaluate((e) => e.getBoundingClientRect().toJSON())));
+  await bob.setViewportSize({ width: 320, height: 568 });
+  const [stay, score] = await boxes('.caught-screen h2', '.score');
+  assert.ok(stay.top > score.bottom + 90, 'two lines of news would cover the title');
+  await bob.evaluate(() => void (document.documentElement.style.fontSize = '200%'));
+  await bob.waitForTimeout(300);
+  await bob.screenshot({ path: `${SHOTS}/caught-large.png` });
+  const [screen, words, bar] = await boxes('.caught-screen', '.caught-how', '.caught-bar');
+  assert.ok(words.bottom < bar.bottom && bar.bottom <= screen.bottom, 'how it is going is out of sight at twice the text');
+  await bob.evaluate(() => void (document.documentElement.style.fontSize = ''));
+  await bob.setViewportSize({ width: 390, height: 844 });
   await bob.press('Messages');
   await bob.press('Hunter near me');
   await cat.getByText('Bob: Hunter near me').waitFor();
@@ -964,6 +1023,8 @@ async function rescue() {
   await ada.press('End game');
   await ada.press('End it for everyone');
   await ada.getByText(/set free once/).waitFor();
+  // For a phone in a pocket.
+  await bob.heard(/Runners win!$/);
   await ada.getByRole('button', { name: /^First caught, .*Bob/ }).waitFor();
   await bob.screenshot({ path: `${SHOTS}/rescue-results.png` });
 }
@@ -1598,6 +1659,19 @@ async function talk() {
   await cat.hears();
   await bob.mouse.up();
   await cat.locator('.toast.said.big', { hasText: 'BobNow run for the gate' }).waitFor();
+
+  // On a phone on its side the words go beside the menu, and not on top of the button for help.
+  await cat.setViewportSize({ width: 844, height: 390 });
+  await cat.press('Menu');
+  model.words = 'They have split up';
+  await bob.talk('Hold to talk to runners', 'Runners can hear you');
+  await cat.hears();
+  await bob.mouse.up();
+  const split = cat.locator('dialog .toast.said', { hasText: 'BobThey have split up' });
+  await split.waitFor();
+  await cat.screenshot({ path: `${SHOTS}/menu-side.png` });
+  const [menu, said] = await Promise.all([cat.locator('dialog .sheet-body'), split].map((it) => it.evaluate((e) => e.getBoundingClientRect().toJSON())));
+  assert.ok(said.left >= menu.right && said.right <= 844, 'what somebody says is on top of the menu');
 
   assert.equal(overheard.filter((m) => typeof m !== 'string').length, 0, 'someone who only has the code was sent a voice');
   assert.doesNotMatch(overheard.join('\n'), /bandstand|boat house|On my way|old oak|hunt is off|"t":"(talk|lines|said)"/, 'someone who only has the code was sent messages');

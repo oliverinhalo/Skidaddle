@@ -77,11 +77,9 @@ export function Modes({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
       <button type="button" aria-pressed={rescue} onClick={() => twist({ rescue: !rescue })}>
         <b>Rescue</b><small>{s.teams ? 'Teams can free their own' : 'Friends can free caught runners'}</small>
       </button>
-      {!s.teams && (
-        <button type="button" aria-pressed={vip} onClick={() => twist({ vip: !vip })}>
-          <b>VIP</b><small>One runner to protect</small>
-        </button>
-      )}
+      <button type="button" aria-pressed={vip} disabled={!!s.teams} onClick={() => twist({ vip: !vip })}>
+        <b>VIP</b><small>{s.teams ? 'Not with teams' : 'One runner to protect'}</small>
+      </button>
     </div>
     {goals > 0 && (
       <Stepper label="How many objectives" value={goals} shown={String(goals)} steps={Array.from({ length: most }, (_, i) => i + 1)} onChange={(objectives) => set({ objectives })} />

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
-import { type Zone, finalRadius, lastCircle } from '../../shared/zone';
+import { type Zone, finalRadius, inPlay, lastCircle } from '../../shared/zone';
 import { useBack } from '../back';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
@@ -26,6 +26,11 @@ import { WitnessLine } from './Witness';
 import { ZoneEditor } from './ZoneEditor';
 
 const RESCUE = 'Caught runners wait where they are. A friend sets them free by standing next to them for 10 seconds.';
+const onceCaught = (s: Settings) => (infectionOn(s) ? 'Caught runners become hunters.' : rescueOn(s) ? RESCUE : 'Caught runners sit out.');
+const whoSees = (s: Settings) => {
+  if (s.compassOnly) return s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.';
+  return s.huntersLive ? 'A ping shows hunters where every runner is. Runners see the hunters live.' : 'A ping shows both sides where the other one is.';
+};
 const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
 const PINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1800];
 const HEAD_STARTS = [0, 15, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900];
@@ -197,6 +202,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
             <p>{!game.zone ? 'First, mark where everyone can play.' : blocker ?? (!game.practice && waiting.length
               ? waiting.length > 1 ? `${waiting.length} players need to turn on location.`
                 : waiting[0].id === you.id ? 'You need to turn on location.' : `${waiting[0].name} needs to turn on location.`
+              : me && !game.practice && !inPlay(game.zone, me) ? 'You are outside the zone.'
               : stopping.length > 1 ? `${stopping.length} phones have background use turned off.`
               : stopping.length ? `${stopping[0].id === you.id ? 'Your' : `${stopping[0].name}’s`} phone has background use turned off.`
               : empty.length > 1 ? `${empty.length} phones have little battery left.`
@@ -371,7 +377,7 @@ function Rules({ settings, zone, playerCount, hunting, talk }: { settings: Setti
       <Modes s={s} set={set} />
       <p className="aside now">
         {hunters}, ping every {seconds(s.pingEvery)}{active ? '' : `, ${minutes(s.duration)}`}.
-        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{rescueOn(s) && ` ${RESCUE}`}{vipOn(s) && ` ${VIP}`}
+        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{vipOn(s) && ` ${VIP}`} {onceCaught(s)}
       </p>
       <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
         {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
@@ -424,14 +430,14 @@ function RulesSummary({ s, zone, hunters }: { s: Settings; zone: Zone | null; hu
       </dl>
       <ul className="facts">
         {s.teams > 0 && <li>One team hunts and the others run. The next round is another team’s turn, and points count for the whole team.</li>}
-        <li>{zone && `The zone is ${across(zone)} wide. `}{s.shrinks ? `It shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.${zone?.end ? ' It ends at the spot on the map.' : ''}` : 'It stays the same size.'}</li>
+        <li>{zone ? `The zone is ${across(zone)} wide. It ` : 'The zone '}{s.shrinks ? `shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.${zone?.end ? ' It ends at the spot on the map.' : ''}` : 'stays the same size.'}</li>
         {zone?.off && <li>{zone.off.length === 1 ? 'One area is off limits, hatched on the map. Being in it' : `${zone.off.length} areas are off limits, hatched on the map. Being in one`} counts as being outside.</li>}
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
-        <li>{s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.'}</li>
+        <li>{whoSees(s)}</li>
         {s.objectives > 0 && <li>{mustReach(objectivesFor(s))}</li>}
         {s.compassOnly && <li>Compass only. {COMPASS_ONLY}</li>}
         {vipOn(s) && <li>{VIP}</li>}
-        <li>{infectionOn(s) ? 'Caught runners become hunters.' : rescueOn(s) ? RESCUE : 'Caught runners sit out.'}</li>
+        <li>{onceCaught(s)}</li>
         {s.autoCatch && <li>A hunter who stays right next to a runner for 5 seconds catches them.</li>}
         {s.drops && <li>Supply drops land in the zone. The first player there gets a power-up.</li>}
         {s.captions && <li>What you say out loud is also written down, for whoever has the sound off.</li>}

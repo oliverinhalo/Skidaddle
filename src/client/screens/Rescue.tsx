@@ -51,12 +51,12 @@ export function CaughtScreen({ state, rescues }: { state: StateMsg; rescues: Res
   return (
     <section className="caught-screen" aria-label="You are caught">
       <h2>Stay where you are</h2>
-      <p>A friend can set you free. They have to stand next to you for {seconds(RESCUE_HOLD / 1000)}.</p>
+      <p className="caught-how"><b>{helped ? toGo(done) : mine ? 'Nobody is with you yet' : 'Your friends cannot see where you are'}</b>
+        {!mine && ' Turn on your location, or send them a message.'}</p>
       <div className="caught-bar" role="progressbar" aria-label="Being set free" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(done * 100)}>
         <i style={{ transform: `scaleX(${done})` }} />
       </div>
-      <p className="caught-how"><b>{helped ? toGo(done) : mine ? 'Nobody is with you yet' : 'Your friends cannot see where you are'}</b>
-        {!mine && ' Turn on your location, or send them a message.'}</p>
+      <p>A friend sets you free by standing next to you for {seconds(RESCUE_HOLD / 1000)}.</p>
     </section>
   );
 }
