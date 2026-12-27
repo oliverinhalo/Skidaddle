@@ -11,9 +11,14 @@ const PER_GAME = 40;
 const PATIENCE = 20_000;
 
 const FRAME = VOICE.frame / VOICE.rate;
-/** In frames. A piece ends at the first pause after `SOON`, and at the quietest moment so far if none has come by `LATE`. */
-const SOON = Math.ceil(6 / FRAME);
-const LATE = Math.floor(10 / FRAME);
+/**
+ * In frames. A piece ends when somebody takes a breath after `SOON`, so that each sentence can be read as soon as it is said.
+ * After `LONG` a gap between two words will do, and by `LATE` it is cut at the quietest moment since `SOON`.
+ */
+const SOON = Math.ceil(2 / FRAME);
+const LONG = Math.ceil(5 / FRAME);
+const LATE = Math.floor(7 / FRAME);
+const BREATH = 2;
 /** Quieter than this is silence. People who hide whisper, so it is not much. */
 const SILENCE = 0.004;
 /** And next to the loudest of what was just said, this is a pause. */
@@ -109,7 +114,8 @@ export class Scribe {
     this.levels.push(Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length));
     const { levels } = this;
     if (levels.length < SOON) return;
-    if (levels.at(-1)! < Math.max(SILENCE, PAUSE * Math.max(...levels))) this.pass(levels.length, false);
+    const quiet = Math.max(SILENCE, PAUSE * Math.max(...levels));
+    if (levels.slice(levels.length < LONG ? -BREATH : -1).every((l) => l < quiet)) this.pass(levels.length, false);
     else if (levels.length >= LATE) {
       const late = levels.slice(SOON - 1);
       this.pass(SOON + late.indexOf(Math.min(...late)), false);
@@ -126,6 +132,7 @@ export class Scribe {
     const voiced = this.levels.splice(0, n).filter((l) => l >= SILENCE).length;
     const worth = voiced >= WORD && this.meter.listened < PER_GAME * 60;
     if (worth) this.meter.listened += sound.reduce((sum, s) => sum + s.length, 0) / VOICE.rate;
+    if (!worth && !over) return;
     const words = worth ? listen(this.ai, wav(sound)) : '';
     this.last = this.last.then(async () => this.write(await words, over));
   }
