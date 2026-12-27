@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type GameData, type Player, Refused } from '../src/server/game';
-import { type LatLng, offset } from '../src/shared/geo';
+import { type LatLng, distance, offset } from '../src/shared/geo';
 import { type ClientMsg, type GameEvent, LAST_TEAM, POINTS, type StateMsg } from '../src/shared/protocol';
 import { DEFAULTS, type Settings, infectionOn, mergeSettings, rescueOn } from '../src/shared/settings';
 
@@ -216,11 +216,11 @@ describe('playing in teams', () => {
     begin({ rescue: true, infection: false });
     tag(ann, bea);
     cal.bot = game.d.practice = true;
-    cal.fix = { ...bea.wait!.spot!, acc: 5, at: now };
+    const { spot } = bea.wait!;
+    cal.fix = { ...spot!, acc: 5, at: now };
     for (const p of [ann, dot]) p.fix = null;
-    const from = cal.distance;
     wait(30);
-    expect(cal.distance).toBeGreaterThan(from + 10);
+    expect(distance(cal.fix, spot!)).toBeGreaterThan(20);
   });
 
   it('asks somebody from a third team to decide, if there is one', () => {
