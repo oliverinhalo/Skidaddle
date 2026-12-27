@@ -1153,6 +1153,10 @@ async function teams() {
   await dan.locator('.pip-runner').getByText('Bob').waitFor();
   await cat.locator('.pip-hunter b').waitFor();
   assert.equal(await bob.locator('.pip-runner').count(), 1, 'a runner was shown another team');
+  await bob.locator('.pip-hunter').first().waitFor({ state: 'attached' });
+  const lies = (who) => bob.locator(`.pip-${who}`).first().evaluate((el) => Number(getComputedStyle(el).zIndex) || 0);
+  assert.ok(await lies('hunter') > await lies('runner'), 'a hunter can hide behind another runner');
+  assert.ok(await lies('me') > await lies('hunter'), 'a hunter can cover your own dot');
   assert.equal(await cat.locator('.pip-runner').count(), 0, 'a runner was shown another team');
   await bob.getByRole('button', { name: 'Hold to talk to your team' }).waitFor();
   await bob.press('Messages');

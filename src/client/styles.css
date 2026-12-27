@@ -609,6 +609,9 @@ dialog .toasts { top: var(--top); }
 .pip-mark .wave { border-radius: 50%; animation: wave 1.5s ease-out 3; }
 /* Before a game the zone is the thing to look at, so you are only a dot in it. */
 .game.phase-lobby .pip-me b { width: 10px; height: 10px; box-shadow: 0 0 0 2.5px var(--rim), 0 0 0 4.5px var(--c); }
+/* In a crowd, whoever you have to look out for lies on top. */
+:where(.game:not(.role-hunter), .phase-ended) .pip-hunter,
+:where(.role-hunter:not(.phase-ended) .pip).side-runner { z-index: 1; }
 .pip-me { z-index: 3; }
 .pip-me b { width: 24px; height: 24px; box-shadow: 0 0 0 4px var(--rim), 0 0 0 7px var(--c); }
 .pip-me.moving .cone { display: block; width: 0; height: 0; border: 10px solid transparent; border-bottom: 15px solid var(--c); border-top: 0; margin: -7.5px 0 0 -10px; transform: rotate(var(--heading)) translateY(-29px); }
