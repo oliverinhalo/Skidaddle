@@ -550,7 +550,7 @@ a.slab { text-decoration: none; }
 .badges i { font-style: normal; font-size: var(--t-small); font-weight: 680; color: var(--course); }
 .results .start-bar { display: grid; grid-template-columns: 1fr auto; align-items: center; }
 .results .start-bar p { padding-bottom: calc(var(--bottom) + var(--s3)); }
-.results .start-bar .button { min-height: calc(64px + var(--bottom)); padding-bottom: var(--bottom); padding-inline: var(--gap); }
+.results .start-bar .button { align-self: stretch; min-height: calc(64px + var(--bottom)); padding-bottom: var(--bottom); padding-inline: var(--gap); }
 
 /* ---- toasts ---- */
 .toasts { position: fixed; z-index: 40; left: 0; right: 0; top: max(var(--hud), var(--top)); display: grid; pointer-events: none; }
