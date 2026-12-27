@@ -330,6 +330,8 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .broken { height: 100dvh; display: grid; align-content: end; }
 .broken h1 { padding: 0 var(--gap) var(--s3); font-size: var(--t-title); font-weight: 880; font-stretch: 78%; line-height: 0.95; }
 .broken p { padding: 0 var(--gap) var(--s5); text-wrap: pretty; }
+.no-map h2 { padding: var(--s5) var(--gap) var(--s3); font-size: var(--t-title); font-weight: 880; font-stretch: 78%; line-height: 0.95; }
+.no-map p { padding: 0 var(--gap) var(--s4); text-wrap: pretty; }
 
 /* ---- playing ---- */
 .role-runner { --act: var(--runner); --on-act: var(--on-runner); }
@@ -624,6 +626,7 @@ dialog .toasts { top: var(--top); }
   .home-foot { grid-area: 2 / 1; margin-left: calc(var(--s6) + var(--left)); margin-bottom: var(--s6); background: none; }
   .home-links { padding: var(--s4) 0 0; justify-content: flex-start; column-gap: var(--s5); }
   .home-join, .rejoin { padding: 0 0 var(--s5); }
+  .home .no-map :is(h2, p) { padding-left: 0; padding-right: 0; }
   .update-line + .home-join { padding-top: var(--s5); }
   .panel, .hud, .place-search, .offline { right: auto; width: var(--side); }
   .panel { padding-left: calc(var(--gap) + var(--left)); }
