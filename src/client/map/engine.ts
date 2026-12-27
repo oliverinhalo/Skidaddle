@@ -116,6 +116,8 @@ const WORLD = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
  */
 export class MapEngine {
   readonly map: MapLibre;
+  /** For what lies on the map, with the players on top of it. */
+  readonly ground = Object.assign(document.createElement('div'), { className: 'ground' });
   private ready = false;
   private frame = 0;
   private timer = 0;
@@ -146,6 +148,7 @@ export class MapEngine {
       fadeDuration: FADE,
       transformRequest: viaKept,
     });
+    this.map.getCanvas().after(this.ground);
     void importScriptInWorkers(keptUrl).catch(() => {});
     this.map.on('error', (e) => missed(e.error));
     this.map.on('sourcedata', ({ sourceId, tile }) => {

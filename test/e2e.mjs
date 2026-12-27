@@ -1788,6 +1788,20 @@ async function layouts() {
     await page.press('Menu');
     await fits('menu');
     await page.press('Close');
+    // The last ten seconds lie on the map as large as can be. They hide neither a player nor the compass.
+    const onTop = (what) => page.waitForFunction((what) => {
+      const [number, it] = ['.last-seconds b', what].map((one) => document.querySelector(one));
+      if (!number || !it) return null;
+      const { x, y, width, height } = it.getBoundingClientRect();
+      number.style.cssText = 'position: fixed; inset: 0; pointer-events: auto';
+      it.style.pointerEvents = 'auto';
+      const top = document.elementFromPoint(x + width / 2, y + height / 2);
+      return top === number ? 'the number' : it.contains(top) ? 'it' : `${top?.className}`;
+    }, what).then((found) => found.jsonValue());
+    assert.equal(await onTop('.pip-me b'), 'it', 'the last seconds hide a player');
+    await page.press('Compass');
+    assert.equal(await onTop('.compass'), 'it', 'the last seconds hide the compass');
+    await page.press('Back to the map');
     if (viewport.width > 900) {
       // The mouse on a button makes it stand out, and never takes away its words.
       await page.getByRole('button', { name: 'Caught?' }).click({ timeout: 25_000 });
