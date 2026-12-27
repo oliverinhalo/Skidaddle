@@ -61,6 +61,8 @@ export interface PublicPlayer {
   battery: number | null;
   /** Their phone may not run this in the background, so the game stops for them once it is put away. Said before and after a game. */
   stops: boolean;
+  /** All non-bot players have agreed to save this game's full replay to their accounts. */
+  archiveConsent?: boolean;
 }
 
 /** Percent. A phone with more than this gets through a game. */
@@ -368,6 +370,7 @@ export type ClientMsg =
   /** Percent, or null while there is enough left. */
   | { t: 'battery'; low: number | null }
   | { t: 'stops'; on: boolean }
+  | { t: 'archive'; on: boolean }
   | { t: 'loc'; lat: number; lng: number; acc: number }
   /** Where this phone was while it had no signal, by server time. Only the replay and the distance use it. */
   | { t: 'trail'; steps: Track }

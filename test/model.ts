@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 
-export { GameRoom, default } from '../src/server/index';
+export { AccountStore, GameRoom, default } from '../src/server/index';
 
 /** Takes the place of Cloudflare's speech model in the browser games. `e2e.mjs` gets the sound, and makes up the words. */
 export class Model extends WorkerEntrypoint<{ WORDS: string }> {

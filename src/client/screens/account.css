@@ -1,0 +1,27 @@
+.account-sheet .account-hello { display: grid; gap: var(--s1); margin: 0 0 var(--s3); }
+.account-sheet .account-hello small { color: var(--soft); }
+.account-sheet .account-pass { width: fit-content; margin: 0 0 var(--s2); padding: var(--s1) var(--s2); border-radius: 99px; background: var(--wash); font-size: var(--t-small); font-weight: 700; }
+.account-sheet .account-logout { margin: 0 0 var(--s4); }
+.account-sheet .account-choice { display: flex; gap: var(--s2); margin: 0 0 var(--s3); }
+.account-sheet .account-choice button { flex: 1; min-height: 42px; border: 1px solid var(--line); border-radius: var(--r2); }
+.account-sheet .account-choice button[aria-pressed="true"] { border-color: var(--ink); font-weight: 700; }
+.account-sheet section { margin-top: var(--s4); }
+.account-sheet section h3, .account-sheet section h4 { margin: 0 0 var(--s2); }
+.account-leaders, .account-stats { list-style: none; padding: 0; margin: 0; }
+.account-leaders li, .account-stats li { display: flex; gap: var(--s2); align-items: center; min-height: 38px; border-top: 1px solid var(--line); }
+.account-leaders li i { width: 1.6em; color: var(--soft); font-style: normal; }
+.account-leaders li b, .account-stats li b { margin-left: auto; }
+.account-leaders li span, .account-stats li span { color: var(--soft); font-size: var(--t-small); }
+.account-grant { display: grid; gap: var(--s2); margin: var(--s3) 0; }
+.account-stats { margin-bottom: var(--s4); }
+.account-sheet .slab { width: 100%; }
+.account-runs { list-style: none; padding: 0; margin: 0; }
+.account-runs li { border-top: 1px solid var(--line); }
+.account-runs button { display: flex; align-items: center; gap: var(--s2); width: 100%; padding: var(--s2) 0; text-align: left; }
+.account-runs button span { display: grid; gap: var(--s1); }
+.account-runs button small { color: var(--soft); }
+.account-runs button .icon { margin-left: auto; color: var(--soft); }
+.account-runs .text-button { min-height: 34px; font-size: var(--t-small); color: var(--soft); }
+.account-remove { display: flex; align-items: center; gap: var(--s2); }
+.archive-map { width: 100%; height: min(45vh, 420px); min-height: 260px; overflow: hidden; border-radius: var(--r2); }
+.archived-run .replay { position: static; }

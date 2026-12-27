@@ -1,0 +1,252 @@
+import { Suspense, lazy, useEffect, useState } from 'react';
+import type { Replay, StateMsg } from '../../shared/protocol';
+import { SERVER, store } from '../platform';
+import { Icon } from '../ui/icons';
+import { Sheet, toast } from '../ui/kit';
+import './account.css';
+
+interface AccountInfo {
+  id: string;
+  email: string;
+  name: string;
+  admin: boolean;
+  lifetime: boolean;
+}
+
+interface BoardRow {
+  name: string;
+  games: number;
+  wins: number;
+  score: number;
+  catches: number;
+  distance: number;
+}
+
+interface RunSummary {
+  id: string;
+  createdAt: number;
+  winner: 'hunters' | 'runners' | null;
+  place: string;
+  players: number;
+  score: number;
+  won: boolean;
+  catches: number;
+  distance: number;
+}
+
+const ArchivedRun = lazy(() => import('./ArchivedRun'));
+
+interface Stats {
+  access: { day: string; source: string; device: string; count: number }[];
+  modes: { day: string; mode: string; count: number }[];
+  accounts: number;
+  paymentsReady: boolean;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${SERVER}${path}`, {
+    ...init,
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', ...init?.headers },
+  });
+  const body = await response.json().catch(() => null) as { error?: string } | null;
+  if (!response.ok) throw new Error(body?.error || 'That did not work. Try again.');
+  return body as T;
+}
+
+export function AccountSheet({ onClose }: { onClose: () => void }) {
+  const [account, setAccount] = useState<AccountInfo | null>(null);
+  const [leaders, setLeaders] = useState<BoardRow[]>([]);
+  const [runs, setRuns] = useState<RunSummary[]>([]);
+  const [pickedRun, setPickedRun] = useState<{ state: StateMsg; replay: Replay } | null>(null);
+  const [removingRun, setRemovingRun] = useState<string | null>(null);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [challenge, setChallenge] = useState('');
+  const [grant, setGrant] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  const refresh = async () => {
+    const [me, board] = await Promise.all([
+      request<AccountInfo | null>('/api/auth/me'),
+      request<{ leaders: BoardRow[] }>('/api/leaderboard'),
+    ]);
+    setAccount(me);
+    setLeaders(board.leaders);
+    if (me) {
+      store.set('name', me.name);
+      setRuns((await request<{ runs: RunSummary[] }>('/api/account/runs')).runs);
+    } else setRuns([]);
+  };
+  useEffect(() => {
+    void refresh().catch((e: Error) => setProblem(e.message));
+  }, []);
+
+  const begin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProblem('');
+    try {
+      const result = await request<{ challenge: string }>('/api/auth/start', {
+        method: 'POST',
+        body: JSON.stringify({ email, password, name, create: creating }),
+      });
+      setChallenge(result.challenge);
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  };
+
+  const verify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProblem('');
+    try {
+      const next = await request<AccountInfo>('/api/auth/verify', {
+        method: 'POST',
+        body: JSON.stringify({ challenge, code }),
+      });
+      setAccount(next);
+      store.set('name', next.name);
+      setRuns((await request<{ runs: RunSummary[] }>('/api/account/runs')).runs);
+      setChallenge('');
+      setPassword('');
+      toast(`Welcome, ${next.name}.`);
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  };
+
+  const admin = async () => {
+    try {
+      setStats(await request<Stats>('/api/admin/stats'));
+      setProblem('');
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  };
+
+  const addGrant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await request('/api/admin/grant', { method: 'POST', body: JSON.stringify({ email: grant }) });
+      setGrant('');
+      toast('Lifetime access granted.');
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  };
+
+  return (
+    <Sheet title="Accounts & scores" onClose={onClose} className="account-sheet">
+      {account ? <>
+        <p className="account-hello"><b>{account.name}</b><small>{account.email}</small></p>
+        {account.lifetime && <p className="account-pass">Lifetime pass</p>}
+        <button type="button" className="button account-logout" onClick={async () => {
+          try {
+            await request('/api/auth/logout', { method: 'POST' });
+            setAccount(null);
+            setRuns([]);
+            setStats(null);
+          } catch (error) {
+            setProblem((error as Error).message);
+          }
+        }}>Sign out</button>
+        <section>
+          <h3>Saved runs</h3>
+          {runs.length ? <ul className="account-runs">{runs.map((run) => (
+            <li key={run.id}>
+              <button type="button" onClick={async () => {
+                try {
+                  setPickedRun(await request<{ state: StateMsg; replay: Replay }>(`/api/account/runs/${encodeURIComponent(run.id)}`));
+                } catch (error) {
+                  setProblem((error as Error).message);
+                }
+              }}>
+                <span><b>{run.won ? 'Won' : 'Played'} · {new Date(run.createdAt).toLocaleDateString()}</b>
+                  <small>{run.place} · {run.players} players · {run.score} points · {run.catches} catches</small></span>
+                <Icon name="chevron" turn={-90} />
+              </button>
+              {removingRun === run.id ? <p className="account-remove">
+                Remove this replay? <button type="button" className="text-button" onClick={async () => {
+                  try {
+                    await request(`/api/account/runs/${encodeURIComponent(run.id)}`, { method: 'DELETE' });
+                    setRuns((all) => all.filter((item) => item.id !== run.id));
+                    setRemovingRun(null);
+                  } catch (error) {
+                    setProblem((error as Error).message);
+                  }
+                }}>Yes, remove</button>
+                <button type="button" className="text-button" onClick={() => setRemovingRun(null)}>Keep</button>
+              </p> : <button type="button" className="text-button" onClick={() => setRemovingRun(run.id)}>Remove saved replay</button>}
+            </li>
+          ))}</ul> : <p className="aside">No cloud replays saved yet.</p>}
+        </section>
+      </> : challenge ? (
+        <form onSubmit={verify}>
+          <p className="aside">Enter the six-digit code sent to <b>{email}</b>. This verifies your email and is required each time you sign in.</p>
+          <label className="field"><span>Email code</span>
+            <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} />
+          </label>
+          {problem && <p className="problem" role="alert">{problem}</p>}
+          <button className="slab go" disabled={code.length !== 6}>Verify email</button>
+        </form>
+      ) : (
+        <form onSubmit={begin}>
+          <div className="account-choice">
+            <button type="button" aria-pressed={!creating} onClick={() => setCreating(false)}>Sign in</button>
+            <button type="button" aria-pressed={creating} onClick={() => setCreating(true)}>Create account</button>
+          </div>
+          {creating && <label className="field"><span>Your name</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={40} required />
+          </label>}
+          <label className="field"><span>Email</span>
+            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" required />
+          </label>
+          <label className="field"><span>Password</span>
+            <input value={password} onChange={(e) => setPassword(e.target.value)} type="password"
+              autoComplete={creating ? 'new-password' : 'current-password'} minLength={12} maxLength={128} required />
+          </label>
+          <p className="aside">Use at least 12 characters. A code is emailed on every sign-in.</p>
+          {problem && <p className="problem" role="alert">{problem}</p>}
+          <button className="slab go">{creating ? 'Create account' : 'Continue'} <Icon name="arrow" size={22} turn={90} /></button>
+        </form>
+      )}
+
+      <section>
+        <h3>Leaderboard</h3>
+        {leaders.length ? <ol className="account-leaders">
+          {leaders.map((row, i) => <li key={`${row.name}-${i}`}><i>{i + 1}</i><b>{row.name}</b><span>{row.wins} wins · {row.score} points</span></li>)}
+        </ol> : <p className="aside">No saved runs yet. Replays and leaderboard entries are added when every player opts in to saving a run.</p>}
+      </section>
+
+      {account?.admin && <section>
+        <button type="button" className="menu-row" aria-expanded={!!stats} onClick={() => stats ? setStats(null) : void admin()}>
+          Admin panel <Icon name="chevron" turn={stats ? 180 : 0} />
+        </button>
+        {stats && <>
+          <p className="aside">{stats.accounts} verified accounts. Payment records are ready for a future lifetime-pass checkout.</p>
+          <form className="account-grant" onSubmit={addGrant}>
+            <label className="field"><span>Grant lifetime access by email</span>
+              <input value={grant} onChange={(e) => setGrant(e.target.value)} type="email" required />
+            </label>
+            <button className="button">Grant free pass</button>
+          </form>
+          <h4>How people access the site</h4>
+          <ol className="account-stats">{stats.access.slice(0, 20).map((row, i) =>
+            <li key={`${row.day}-${row.source}-${row.device}-${i}`}><span>{row.day} · {row.source} · {row.device}</span><b>{row.count}</b></li>)}</ol>
+          <h4>Game modes</h4>
+          <ol className="account-stats">{stats.modes.length ? stats.modes.slice(0, 20).map((row, i) =>
+            <li key={`${row.day}-${row.mode}-${i}`}><span>{row.day} · {row.mode}</span><b>{row.count}</b></li>)
+            : <li className="aside">No completed mode data yet.</li>}</ol>
+        </>}
+      </section>}
+      {pickedRun && <Suspense fallback={<Sheet title="Loading replay" onClose={() => setPickedRun(null)}><p className="aside">Loading the map…</p></Sheet>}>
+        <ArchivedRun run={pickedRun} onClose={() => setPickedRun(null)} />
+      </Suspense>}
+    </Sheet>
+  );
+}

@@ -9,6 +9,7 @@ import {
   type Replay,
   type Role,
   type ServerMsg,
+  type StateMsg,
   type Track,
   VOICE,
   isCode,
@@ -16,9 +17,16 @@ import {
 import { findPlaces } from './places';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
 import { Scribe, type Speaker } from './scribe';
+import { AccountStore } from './accounts';
+export { AccountStore };
 
 interface Env {
   GAMES: DurableObjectNamespace<GameRoom>;
+  ACCOUNTS: DurableObjectNamespace<AccountStore>;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
+  ADMIN_EMAIL?: string;
+  AUTH: RateLimit;
   /** Turns speech into words. The game works without. */
   AI?: Ai;
   ASSETS: Fetcher;
@@ -28,9 +36,26 @@ interface Env {
 }
 
 /** Chat apps need whole addresses, and a game link should say which game it is. */
-async function page(request: Request, env: Env, url: URL): Promise<Response> {
+async function page(request: Request, env: Env, url: URL, ctx: ExecutionContext): Promise<Response> {
   const res = await env.ASSETS.fetch(request);
   if (request.method !== 'GET' || !res.headers.get('content-type')?.startsWith('text/html')) return res;
+  const referrer = request.headers.get('referer');
+  let source = 'direct';
+  if (referrer) {
+    try {
+      const host = new URL(referrer).hostname.toLowerCase();
+      source = host === url.hostname ? 'internal'
+        : /google|bing|duckduckgo|yahoo|ecosia/.test(host) ? 'search' : host.slice(0, 100);
+    } catch {
+      source = 'other';
+    }
+  }
+  const agent = request.headers.get('user-agent') ?? '';
+  const device = /bot|crawler|spider/i.test(agent) ? 'bot'
+    : /tablet|ipad/i.test(agent) ? 'tablet'
+      : /mobile|android|iphone/i.test(agent) ? 'phone' : 'computer';
+  const day = new Date().toISOString().slice(0, 10);
+  ctx.waitUntil(env.ACCOUNTS.getByName('global').recordAccess(day, source, device));
   const code = url.pathname.slice(1).toUpperCase();
   const title = isCode(code) ? `Join game ${code} on Skiddadle` : 'Skiddadle';
   return new HTMLRewriter()
@@ -55,6 +80,178 @@ async function tooMany(request: Request, limiter: RateLimit, what: string): Prom
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
+const ACCOUNT_COOKIE = 'skiddadle_session';
+const SESSION_FOR = 30 * 24 * 60 * 60_000;
+const CODE_FOR = 10 * 60_000;
+const encoder = new TextEncoder();
+const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+const randomHex = (length: number) => hex(crypto.getRandomValues(new Uint8Array(length)));
+const sha256 = async (value: string) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value))));
+const same = (left: string, right: string) => {
+  if (left.length !== right.length) return false;
+  let different = 0;
+  for (let i = 0; i < left.length; i++) different |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return different === 0;
+};
+
+async function passwordHash(password: string, salt: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode(salt), iterations: 310_000 },
+    key,
+    256,
+  );
+  return hex(new Uint8Array(bits));
+}
+
+function sessionCookie(token: string, maxAge: number) {
+  return `${ACCOUNT_COOKIE}=${token}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`;
+}
+
+function sessionToken(request: Request): string | null {
+  const cookie = request.headers.get('cookie') ?? '';
+  return cookie.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${ACCOUNT_COOKIE}=`))
+    ?.slice(ACCOUNT_COOKIE.length + 1) ?? null;
+}
+
+async function currentAccount(request: Request, env: Env) {
+  const token = sessionToken(request);
+  return token ? env.ACCOUNTS.getByName('global').accountForSession(await sha256(token)) : null;
+}
+
+async function sendCode(env: Env, email: string, code: string): Promise<boolean> {
+  if (!env.RESEND_API_KEY) return false;
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      from: env.EMAIL_FROM ?? 'Skiddadle <onboarding@resend.dev>',
+      to: [email],
+      subject: 'Your Skiddadle sign-in code',
+      text: `Your Skiddadle code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`,
+      html: `<p>Your Skiddadle code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. If you did not request it, you can ignore this email.</p>`,
+    }),
+  });
+  return response.ok;
+}
+
+async function authApi(request: Request, env: Env, path: string): Promise<Response | null> {
+  const accounts = env.ACCOUNTS.getByName('global');
+  if (path === '/api/auth/me' && request.method === 'GET') {
+    const account = await currentAccount(request, env);
+    return json(account ? {
+      ...account,
+      admin: await accounts.isAdmin(account.email),
+      lifetime: await accounts.hasLifetimePass(account.id, account.email),
+    } : null);
+  }
+  if (path === '/api/auth/logout' && request.method === 'POST') {
+    const token = sessionToken(request);
+    if (token) await accounts.revokeSession(await sha256(token));
+    return new Response(null, { status: 204, headers: { 'cache-control': 'no-store', 'set-cookie': sessionCookie('', 0) } });
+  }
+  if (path === '/api/auth/start' && request.method === 'POST') {
+    if (!env.RESEND_API_KEY) return json({ error: 'Email sign-in is not configured yet.' }, 503);
+    const body = await request.json().catch(() => null) as { email?: unknown; password?: unknown; name?: unknown; create?: unknown } | null;
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = typeof body?.password === 'string' ? body.password : '';
+    const create = body?.create === true;
+    const name = typeof body?.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
+    if (password.length < 12 || password.length > 128) return json({ error: 'Use a password between 12 and 128 characters.' }, 400);
+    if (create && !name) return json({ error: 'Add your name.' }, 400);
+    let userId: string;
+    if (create) {
+      userId = randomHex(16);
+      const salt = randomHex(16);
+      if (!(await accounts.createAccount(email, name, salt, await passwordHash(password, salt), userId))) {
+        return json({ error: 'An account already uses that email. Sign in instead.' }, 409);
+      }
+    } else {
+      const stored = await accounts.loginAccount(email);
+      if (!stored || !same(await passwordHash(password, stored.salt), stored.password)) {
+        return json({ error: 'Email or password is not correct.' }, 401);
+      }
+      userId = stored.id;
+    }
+    const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
+    const challenge = randomHex(16);
+    await accounts.createChallenge(challenge, userId, await sha256(`${challenge}:${code}`), Date.now() + CODE_FOR);
+    if (!(await sendCode(env, email, code))) return json({ error: 'Could not send an email code. Check the email service configuration.' }, 502);
+    return json({ challenge, message: 'Check your email for a six-digit code.' });
+  }
+  if (path === '/api/auth/verify' && request.method === 'POST') {
+    const body = await request.json().catch(() => null) as { challenge?: unknown; code?: unknown } | null;
+    if (typeof body?.challenge !== 'string' || typeof body.code !== 'string' || !/^\d{6}$/.test(body.code)) {
+      return json({ error: 'Enter the six-digit code from your email.' }, 400);
+    }
+    const token = randomHex(32);
+    const account = await accounts.verifyChallenge(
+      body.challenge,
+      await sha256(`${body.challenge}:${body.code}`),
+      await sha256(token),
+      Date.now() + SESSION_FOR,
+    );
+    if (!account) return json({ error: 'That code has expired or is not correct. Request another one.' }, 401);
+    return new Response(JSON.stringify({
+      ...account,
+      admin: await accounts.isAdmin(account.email),
+      lifetime: await accounts.hasLifetimePass(account.id, account.email),
+    }), {
+      headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': sessionCookie(token, SESSION_FOR / 1000) },
+    });
+  }
+  if (path === '/api/account/runs' && request.method === 'GET') {
+    const account = await currentAccount(request, env);
+    if (!account) return json({ error: 'Sign in to see saved runs.' }, 401);
+    const runs = await accounts.listRuns(account.id);
+    return json({ runs: runs.map((run) => {
+      const state = JSON.parse(run.state) as StateMsg;
+      return {
+        id: run.id,
+        createdAt: run.createdAt,
+        winner: state.game.winner,
+        place: state.game.zone ? 'Game zone' : 'Unknown place',
+        players: state.players.length,
+        score: run.score,
+        won: !!run.won,
+        catches: run.catches,
+        distance: run.distance,
+      };
+    }) });
+  }
+  const savedRun = path.match(/^\/api\/account\/runs\/([^/]+)$/);
+  if (savedRun && (request.method === 'GET' || request.method === 'DELETE')) {
+    const account = await currentAccount(request, env);
+    if (!account) return json({ error: 'Sign in to see saved runs.' }, 401);
+    const id = savedRun[1];
+    if (!/^[A-Z]+:\d+$/.test(id)) return json({ error: 'Invalid saved run id.' }, 400);
+    if (request.method === 'DELETE') {
+      await accounts.deleteRun(id, account.id);
+      return json({ ok: true });
+    }
+    const run = await accounts.getRun(id, account.id);
+    if (!run) return json({ error: 'No saved run with that id.' }, 404);
+    return json({ state: JSON.parse(run.state), replay: run.replay });
+  }
+  if (path === '/api/leaderboard' && request.method === 'GET') return json({ leaders: await accounts.leaderboard() });
+  if (path === '/api/admin/stats' && request.method === 'GET') {
+    const token = sessionToken(request);
+    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
+    return json(await accounts.adminStats());
+  }
+  if (path === '/api/admin/grant' && request.method === 'POST') {
+    const token = sessionToken(request);
+    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
+    const body = await request.json().catch(() => null) as { email?: unknown } | null;
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
+    await accounts.grantLifetime(email, randomHex(16));
+    return json({ ok: true }, 201);
+  }
+  return null;
+}
+
 function newCode(): string {
   let code = '';
   while (code.length < CODE_LENGTH) {
@@ -66,10 +263,18 @@ function newCode(): string {
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
-    if (!path.startsWith('/api/')) return page(request, env, url);
+    if (!path.startsWith('/api/')) return page(request, env, url, ctx);
+    if (path.startsWith('/api/auth/') || path.startsWith('/api/account/') || path.startsWith('/api/admin/') || path === '/api/leaderboard') {
+      const origin = request.headers.get('origin');
+      if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
+      if ((path === '/api/auth/start' || path === '/api/auth/verify')
+        && await tooMany(request, env.AUTH, 'auth')) return json({ error: 'Too many sign-in attempts. Wait a minute.' }, 429);
+      const auth = await authApi(request, env, path);
+      if (auth) return auth;
+    }
 
     // A rough starting view for the map, before anyone is asked for GPS.
     if (path === '/api/where') {
@@ -107,7 +312,11 @@ export default {
       const room = env.GAMES.getByName(match[1]);
       if (match[2] === 'ws') {
         if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'Expected a WebSocket.' }, 426);
-        return room.fetch(request);
+        const headers = new Headers(request.headers);
+        headers.delete('x-skiddadle-account');
+        const account = await currentAccount(request, env);
+        if (account) headers.set('x-skiddadle-account', account.id);
+        return room.fetch(new Request(request, { headers }));
       }
       const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
       if (match[2] === 'leave' && request.method === 'POST') {
@@ -181,12 +390,14 @@ export class GameRoom extends DurableObject<Env> {
   private talks = new Map<string, Talk>();
   private speakers = new Map<string, Speaker>();
   private sound = new WeakMap<WebSocket, { left: number; at: number }>();
+  private accountPlayers: Record<string, string> = {};
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
       const saved = await ctx.storage.get<GameData>('game');
+      this.accountPlayers = await ctx.storage.get<Record<string, string>>('accountPlayers') ?? {};
       if (!saved) return;
       this.game = new Game(saved);
       this.makeTrail(saved.startedAt);
@@ -194,6 +405,7 @@ export class GameRoom extends DurableObject<Env> {
       const open = new Set(this.sockets().map(([, id]) => id));
       for (const p of saved.players) if (!p.bot) this.game.setOnline(p.id, open.has(p.id), Date.now());
       this.run();
+      if (saved.phase === 'ended') ctx.waitUntil(this.archiveFinished());
     });
   }
 
@@ -256,8 +468,9 @@ export class GameRoom extends DurableObject<Env> {
     return true;
   }
 
-  async fetch(): Promise<Response> {
+  async fetch(request: Request): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
+    server.serializeAttachment({ accountId: request.headers.get('x-skiddadle-account') });
     this.ctx.acceptWebSocket(server);
     if (!this.game) {
       this.send(server, { t: 'bye', why: 'gone' });
@@ -342,8 +555,9 @@ export class GameRoom extends DurableObject<Env> {
     return false;
   }
 
-  private greet(ws: WebSocket, m: ClientMsg, now: number) {
+  private async greet(ws: WebSocket, m: ClientMsg, now: number) {
     const game = this.game!;
+    const accountId = (ws.deserializeAttachment() as { accountId?: string | null } | null)?.accountId ?? null;
     if (m.t === 'resume') {
       const known = () => game.d.players.find((q) => !q.bot && q.token === m.token);
       if (!known()) this.apply(() => void game.comeBack(m.token, now), ws);
@@ -360,7 +574,11 @@ export class GameRoom extends DurableObject<Env> {
         old.close(4000, 'replaced');
       }
       this.endTalk(p.id);
-      ws.serializeAttachment({ id: p.id });
+      if (accountId && !this.accountPlayers[p.id]) {
+        this.accountPlayers[p.id] = accountId;
+        await this.ctx.storage.put('accountPlayers', this.accountPlayers);
+      }
+      ws.serializeAttachment({ id: p.id, accountId: this.accountPlayers[p.id] ?? null });
       this.send(ws, { t: 'welcome', id: p.id, token: p.token });
       this.sendLines(ws, p);
       this.apply(() => {
@@ -370,7 +588,11 @@ export class GameRoom extends DurableObject<Env> {
     } else if (m.t === 'join') {
       this.apply(() => {
         const p = game.join(m.name, m.hostKey, now);
-        ws.serializeAttachment({ id: p.id });
+        if (accountId) {
+          this.accountPlayers[p.id] = accountId;
+          this.ctx.waitUntil(this.ctx.storage.put('accountPlayers', this.accountPlayers));
+        }
+        ws.serializeAttachment({ id: p.id, accountId: accountId });
         this.send(ws, { t: 'welcome', id: p.id, token: p.token });
         this.sendLines(ws, p);
       }, ws);
@@ -652,6 +874,36 @@ export class GameRoom extends DurableObject<Env> {
     if (move) this.alarmAt = wake;
     await this.ctx.storage.put('game', game.d);
     if (move) await this.ctx.storage.setAlarm(wake);
+    if (game.d.phase === 'ended') await this.archiveFinished();
+  }
+
+  private async archiveFinished() {
+    const game = this.game;
+    if (!game || game.d.phase !== 'ended' || game.d.practice || !this.env.ACCOUNTS) return;
+    const runId = `${game.d.code}:${game.d.startedAt}`;
+    const day = new Date(game.d.endedAt).toISOString().slice(0, 10);
+    const settings = game.d.settings;
+    const modes = ['all games'];
+    if (settings.teams) modes.push('teams');
+    if (settings.objectives) modes.push('objectives');
+    if (settings.compassOnly) modes.push('compass only');
+    if (settings.rescue) modes.push('rescue');
+    if (settings.vip) modes.push('VIP');
+    if (settings.infection) modes.push('infection');
+    if (settings.autoCatch) modes.push('automatic catches');
+    await this.env.ACCOUNTS.getByName('global').recordModes(runId, day, modes);
+
+    const people = game.d.players.filter((p) => !p.bot);
+    if (!people.length || !people.every((p) => p.archiveConsent) || await this.ctx.storage.get<boolean>('archived')) return;
+    const replay = this.replay();
+    if (!replay) return;
+    const accounts = this.env.ACCOUNTS.getByName('global');
+    for (const p of people) {
+      const accountId = this.accountPlayers[p.id];
+      if (!accountId || p.startRole === 'out') continue;
+      await accounts.recordRun(runId, accountId, game.viewFor(p, Date.now()), replay);
+    }
+    await this.ctx.storage.put('archived', true);
   }
 
   private idOf(ws: WebSocket): string | null {

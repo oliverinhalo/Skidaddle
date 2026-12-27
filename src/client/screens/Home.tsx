@@ -13,6 +13,7 @@ import { startChase } from './chase';
 import { NoMap } from './NoMap';
 import { PastGames } from './Record';
 import { Scanner } from './Scan';
+import { AccountSheet } from './Account';
 
 export function Home() {
   const { code, link, bye } = useNet();
@@ -21,7 +22,7 @@ export function Home() {
   const update = useAppUpdate();
   const themeRef = useRef(theme);
   themeRef.current = theme;
-  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | null>(null);
+  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'more' | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -90,13 +91,17 @@ export function Home() {
           </div>
           <nav className="home-links">
             <button type="button" className="text-button" disabled={busy} onClick={() => make(savedName() || 'Player 1', true)}>Play against bots</button>
-            <button type="button" className="text-button" onClick={() => setOpen('help')}>How to play</button>
-            {iPhoneBrowser && <button type="button" className="text-button" onClick={() => setOpen('iphone')}>iPhone app</button>}
-            {APK_URL && <a className="text-button" href={APK_URL}>Android app</a>}
+            <button type="button" className="text-button" onClick={() => setOpen('account')}>Accounts & scores</button>
+            <button type="button" className="text-button" onClick={() => setOpen('more')}>More</button>
           </nav>
         </>}
       </section>
       {open === 'help' && <Help onClose={() => setOpen(null)} />}
+      {open === 'more' && <Sheet title="More" onClose={() => setOpen(null)}>
+        <button type="button" className="menu-row" onClick={() => setOpen('help')}>How to play <Icon name="chevron" turn={-90} /></button>
+        {iPhoneBrowser && <button type="button" className="menu-row" onClick={() => setOpen('iphone')}>iPhone app <Icon name="chevron" turn={-90} /></button>}
+        {APK_URL && <a className="menu-row" href={APK_URL}>Android app <Icon name="arrow" turn={180} /></a>}
+      </Sheet>}
       {open === 'iphone' && (
         <Sheet title="Put it on your iPhone" onClose={() => setOpen(null)}>
           <ol className="steps">
@@ -108,6 +113,7 @@ export function Home() {
         </Sheet>
       )}
       {open === 'join' && <JoinSheet onClose={() => setOpen(null)} />}
+      {open === 'account' && <AccountSheet onClose={() => setOpen(null)} />}
       {open === 'start' && (
         <Sheet title="Start a game" onClose={() => setOpen(null)}>
           <NameForm action="Make the game" onDone={(name) => { setOpen(null); void make(name, false); }} />
