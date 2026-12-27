@@ -43,6 +43,15 @@ interface Stats {
   paymentsReady: boolean;
 }
 
+interface AdminAccount {
+  name: string;
+  email: string;
+  lifetime: number;
+}
+
+const accessSource = (source: string) => source === 'internal' ? 'Within Skiddadle'
+  : source === 'direct' ? 'Direct or unknown' : source === 'search' ? 'Search engine' : source;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${SERVER}${path}`, {
     ...init,
@@ -61,6 +70,9 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [pickedRun, setPickedRun] = useState<{ state: StateMsg; replay: Replay } | null>(null);
   const [removingRun, setRemovingRun] = useState<string | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
+  const [accountSearch, setAccountSearch] = useState('');
+  const [accountResults, setAccountResults] = useState<AdminAccount[] | null>(null);
+  const [searchingAccounts, setSearchingAccounts] = useState(false);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -136,6 +148,20 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
       toast('Lifetime access granted.');
     } catch (error) {
       setProblem((error as Error).message);
+    }
+  };
+
+  const searchAccounts = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProblem('');
+    setSearchingAccounts(true);
+    try {
+      const result = await request<{ accounts: AdminAccount[] }>(`/api/admin/accounts?q=${encodeURIComponent(accountSearch.trim())}`);
+      setAccountResults(result.accounts);
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setSearchingAccounts(false);
     }
   };
 
@@ -228,17 +254,34 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
           Admin panel <Icon name="chevron" turn={stats ? 180 : 0} />
         </button>
         {stats && <>
-          <p className="aside">{stats.accounts} verified accounts. Payment records are ready for a future lifetime-pass checkout.</p>
+          <p className="aside">{stats.accounts} verified accounts. Free lifetime passes are active; paid checkout is not set up yet.</p>
           <form className="account-grant" onSubmit={addGrant}>
             <label className="field"><span>Grant lifetime access by email</span>
               <input value={grant} onChange={(e) => setGrant(e.target.value)} type="email" required />
             </label>
             <button className="button">Grant free pass</button>
           </form>
-          <h4>How people access the site</h4>
+          <form className="account-search" role="search" onSubmit={searchAccounts}>
+            <label className="field"><span>Find a verified account by name or email</span>
+              <input type="search" value={accountSearch} onChange={(e) => setAccountSearch(e.target.value)}
+                minLength={2} maxLength={100} required />
+            </label>
+            <button className="button" disabled={searchingAccounts || accountSearch.trim().length < 2}>
+              {searchingAccounts ? 'Searching…' : 'Search accounts'}
+            </button>
+          </form>
+          {accountResults && <ul className="admin-accounts" aria-live="polite">
+            {accountResults.length ? accountResults.map((result) => (
+              <li key={result.email}><span><b>{result.name}</b><small>{result.email}</small></span><small>{result.lifetime ? 'Lifetime pass' : 'No lifetime pass'}</small></li>
+            )) : <li className="aside">No verified accounts found.</li>}
+            {accountResults.length === 50 && <li className="aside">Showing the first 50 matches. Add more letters to narrow the search.</li>}
+          </ul>}
+          <h4>Where visits come from</h4>
+          <p className="aside">Each count is a page load. Within Skiddadle means a link from another page here; direct or unknown means the browser sent no referrer. Devices are estimated from the browser.</p>
           <ol className="account-stats">{stats.access.slice(0, 20).map((row, i) =>
-            <li key={`${row.day}-${row.source}-${row.device}-${i}`}><span>{row.day} · {row.source} · {row.device}</span><b>{row.count}</b></li>)}</ol>
+            <li key={`${row.day}-${row.source}-${row.device}-${i}`}><span>{row.day} · {accessSource(row.source)} · {row.device}</span><b>{row.count}</b></li>)}</ol>
           <h4>Game modes</h4>
+          <p className="aside">Completed games counted once per mode, by day.</p>
           <ol className="account-stats">{stats.modes.length ? stats.modes.slice(0, 20).map((row, i) =>
             <li key={`${row.day}-${row.mode}-${i}`}><span>{row.day} · {row.mode}</span><b>{row.count}</b></li>)
             : <li className="aside">No completed mode data yet.</li>}</ol>

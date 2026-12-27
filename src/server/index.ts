@@ -231,6 +231,13 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
     return json(await accounts.adminStats());
   }
+  if (path === '/api/admin/accounts' && request.method === 'GET') {
+    const token = sessionToken(request);
+    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
+    const query = (new URL(request.url).searchParams.get('q') ?? '').trim();
+    if (query.length < 2 || query.length > 100) return json({ error: 'Search with 2 to 100 characters.' }, 400);
+    return json({ accounts: await accounts.searchAccounts(query) });
+  }
   if (path === '/api/admin/grant' && request.method === 'POST') {
     const token = sessionToken(request);
     if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);

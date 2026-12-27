@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { type LatLng, toXY } from '../../shared/geo';
 import { type Zone, zoneCenter } from '../../shared/zone';
 import { type PastGame, won } from '../history';
@@ -130,7 +130,29 @@ const [WIDE, HIGH, EDGE] = [320, 200, 14];
 
 /** The zone and the way this phone went, drawn as on an orienteering map: a triangle at the start, two rings at the finish. */
 function Way({ zone, route }: { zone: Zone; route: PastGame['route'] }) {
-  const { outline, off, way, ends } = useMemo(() => {
+  const [progress, setProgress] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const position = useRef(0);
+  const setPosition = (next: number) => {
+    position.current = next;
+    setProgress(next);
+  };
+  useEffect(() => {
+    if (!playing) return;
+    const duration = 8000;
+    const started = performance.now() - position.current * duration;
+    let frame = 0;
+    const tick = (now: number) => {
+      const next = Math.min(1, (now - started) / duration);
+      setPosition(next);
+      if (next === 1) setPlaying(false);
+      else frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing]);
+
+  const { outline, off, way, ends, points } = useMemo(() => {
     const mid = zoneCenter(zone);
     const points = route.map(([lat, lng]) => ({ lat, lng }));
     const ring = zone.type === 'polygon' ? zone.points.map((p) => toXY(p, mid))
@@ -146,18 +168,52 @@ function Way({ zone, route }: { zone: Zone; route: PastGame['route'] }) {
       outline: line(ring.map(put)),
       off: (zone.off ?? []).map((area) => line(area.map((p) => put(toXY(p, mid))))),
       way: line(drawn),
+      points: drawn as [number, number][],
       ends: drawn.length > 1 ? [drawn[0], drawn.at(-1)!] : null,
     };
   }, [zone, route]);
+  const marker = points.length > 1 ? pointAt(points, progress) : null;
   return (
-    <svg className="past-way" viewBox={`0 0 ${WIDE} ${HIGH}`} role="img" aria-label={ends ? 'The zone, and your route through it' : 'The zone'}>
-      <polygon className="ring" points={outline} />
-      {off.map((points, i) => <polygon key={i} className="off" points={points} />)}
-      <polyline className="way" points={way} />
-      {ends && <>
-        <path className="end" d={`M${ends[0][0]} ${ends[0][1] - 7}l6.5 11.2h-13z`} />
-        <circle className="end" cx={ends[1][0]} cy={ends[1][1]} r="6.5" /><circle className="end" cx={ends[1][0]} cy={ends[1][1]} r="3.2" />
-      </>}
-    </svg>
+    <>
+      <svg className="past-way" viewBox={`0 0 ${WIDE} ${HIGH}`} role="img" aria-label={ends ? 'The zone, and your route through it' : 'The zone'}>
+        <polygon className="ring" points={outline} />
+        {off.map((shape, i) => <polygon key={i} className="off" points={shape} />)}
+        <polyline className="way" points={way} pathLength="1" style={{ strokeDasharray: 1, strokeDashoffset: 1 - progress }} />
+        {ends && <>
+          <path className="end" d={`M${ends[0][0]} ${ends[0][1] - 7}l6.5 11.2h-13z`} />
+          <circle className="end" cx={ends[1][0]} cy={ends[1][1]} r="6.5" /><circle className="end" cx={ends[1][0]} cy={ends[1][1]} r="3.2" />
+        </>}
+        {marker && <circle className="past-marker" cx={marker[0]} cy={marker[1]} r="5" />}
+      </svg>
+      {marker && <div className="past-playback">
+        <button type="button" className="button" onClick={() => {
+          if (position.current >= 1) {
+            setPosition(0);
+            setPlaying(true);
+          } else setPlaying((was) => !was);
+        }}>{playing ? 'Pause route' : position.current >= 1 ? 'Play again' : 'Play route'}</button>
+        <input type="range" min="0" max="1000" value={Math.round(progress * 1000)}
+          aria-label="Route position" onChange={(e) => {
+            setPlaying(false);
+            setPosition(Number(e.target.value) / 1000);
+          }} />
+      </div>}
+    </>
   );
+}
+
+function pointAt(points: [number, number][], fraction: number): [number, number] {
+  const lengths = points.slice(1).map((point, i) => Math.hypot(point[0] - points[i][0], point[1] - points[i][1]));
+  const total = lengths.reduce((sum, length) => sum + length, 0);
+  if (!total) return points[0];
+  let distance = fraction * total;
+  for (let i = 0; i < lengths.length; i++) {
+    if (!lengths[i]) continue;
+    if (distance <= lengths[i]) {
+      const part = distance / lengths[i];
+      return [points[i][0] + (points[i + 1][0] - points[i][0]) * part, points[i][1] + (points[i + 1][1] - points[i][1]) * part];
+    }
+    distance -= lengths[i];
+  }
+  return points.at(-1)!;
 }
