@@ -8,7 +8,7 @@ import { play } from '../fx';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { findPlaces } from '../places';
-import { endWords, wide } from '../ui/format';
+import { endWords, minutes, onFoot, wide } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Segmented, useClearance } from '../ui/kit';
 import { type Named, type SavedZone, nameFor, notePlace, savedZones, zoneWidth } from '../zones';
@@ -111,6 +111,7 @@ export function ZoneEditor({ map, zone, near, finalPct, wander, onSave, onCancel
     marking && drawn ? baseRing(base) : undefined);
 
   const size = drawn ? zoneWidth(base) : 0;
+  const walk = `${minutes(onFoot(size))} on foot`;
   const wrong = drawn && !begun ? problem : null;
   const tip = ending
     ? !drawn ? 'Draw the zone first' : chosen ? 'Everyone will see this spot' : 'Drag it, or tap where it should end'
@@ -161,8 +162,9 @@ export function ZoneEditor({ map, zone, near, finalPct, wander, onSave, onCancel
           ) : wrong ? <p className="problem" role="alert">{wrong}</p> : <span>{tip}</span>}
           {ending ? <output>{last && (chosen ? `${wide(last.r * 2)} wide` : wander ? 'A secret' : 'In the middle')}</output>
             : marking ? <output>{begun ? `${area.length} of 3 corners` : wrong ? '' : area ? `${wide(zoneWidth({ type: 'polygon', points: area }))} wide` : drawn && `${areas.list.length} of ${OFF_LIMITS.most}`}</output>
-            : mode === 'circle' ? <b aria-hidden="true">{wide(size)}</b>
-            : <output>{points.length < 3 ? `${points.length} of 3 corners` : !wrong && `${wide(size)} wide`}</output>}
+            : mode === 'circle' ? <p className="size" aria-hidden="true">{walk} <b>{wide(size)}</b></p>
+            : points.length < 3 ? <output>{points.length} of 3 corners</output>
+            : <output className="size">{!wrong && <>{walk} <b>{wide(size)}</b></>}</output>}
         </div>
         {ending ? (
             <div className="shape-tools">
@@ -177,7 +179,7 @@ export function ZoneEditor({ map, zone, near, finalPct, wander, onSave, onCancel
           ) : mode === 'circle' ? (
             <label className="slider">
               <span className="unseen">Size</span>
-              <input type="range" min={0} max={1000} aria-valuetext={`${wide(size)} wide`}
+              <input type="range" min={0} max={1000} aria-valuetext={`${wide(size)} wide, ${walk}`}
                 value={Math.round(((Math.log(circle.radius) - MIN) / (MAX - MIN)) * 1000)}
                 onChange={(e) => {
                   const r = Math.exp(MIN + (Number(e.target.value) / 1000) * (MAX - MIN));
