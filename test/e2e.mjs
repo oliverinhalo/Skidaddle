@@ -677,6 +677,9 @@ async function rounds() {
   // The first round is the second in the list. It has what happened to both of them, but only her own route.
   await ada.locator('.past-list button').nth(1).click();
   await ada.getByRole('heading', { name: 'Runners won' }).waitFor();
+  await ada.getByRole('button', { name: 'Play route' }).click();
+  await ada.waitForFunction(() => Number(document.querySelector('.past-playback input')?.value) > 0);
+  await ada.getByRole('button', { name: 'Pause route' }).click();
   const happened = await ada.locator('.log li').allTextContents();
   for (const [what, times] of [['Bob asked for help', 1], ['The game went on', 1], ['The runners won', 1]]) {
     assert.equal(happened.filter((t) => t.endsWith(what)).length, times, `${what}: ${happened.join('; ')}`);

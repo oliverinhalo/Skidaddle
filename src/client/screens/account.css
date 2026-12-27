@@ -13,6 +13,12 @@
 .account-leaders li b, .account-stats li b { margin-left: auto; }
 .account-leaders li span, .account-stats li span { color: var(--soft); font-size: var(--t-small); }
 .account-grant { display: grid; gap: var(--s2); margin: var(--s3) 0; }
+.account-search { display: grid; gap: var(--s2); margin: var(--s3) 0; }
+.admin-accounts { list-style: none; padding: 0; margin: 0 0 var(--s4); }
+.admin-accounts li { display: flex; align-items: center; gap: var(--s2); min-height: 46px; border-top: 1px solid var(--line); }
+.admin-accounts li > span { display: grid; gap: var(--s1); overflow-wrap: anywhere; }
+.admin-accounts li > small { margin-left: auto; color: var(--soft); text-align: right; }
+.admin-accounts li .aside { margin: var(--s2) 0; }
 .account-stats { margin-bottom: var(--s4); }
 .account-sheet .slab { width: 100%; }
 .account-runs { list-style: none; padding: 0; margin: 0; }

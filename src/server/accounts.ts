@@ -243,6 +243,18 @@ export class AccountStore extends DurableObject<Env> {
     };
   }
 
+  searchAccounts(query: string) {
+    return this.ctx.storage.sql.exec<{ name: string; email: string; lifetime: number }>(
+      `SELECT a.name, a.email,
+       EXISTS(SELECT 1 FROM entitlements e WHERE e.kind = 'lifetime'
+         AND (e.account_id = a.id OR lower(e.email) = lower(a.email))) AS lifetime
+       FROM accounts a
+       WHERE a.verified = 1 AND (instr(lower(a.name), lower(?)) > 0 OR instr(lower(a.email), lower(?)) > 0)
+       ORDER BY a.name COLLATE NOCASE, a.email COLLATE NOCASE LIMIT 50`,
+      query, query,
+    ).toArray();
+  }
+
   async adminForSession(tokenHash: string): Promise<boolean> {
     const account = await this.accountForSession(tokenHash);
     return !!account && this.isAdmin(account.email);

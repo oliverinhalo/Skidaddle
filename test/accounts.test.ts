@@ -82,4 +82,19 @@ describe('account storage', () => {
     expect(store.createAccount('future@example.com', 'Future', 'salt', 'hash', 'user-3')).toBe(true);
     expect(store.hasLifetimePass('user-3', 'future@example.com')).toBe(true);
   });
+
+  it('searches verified accounts by partial name or email and reports lifetime access', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    store.createAccount('ada@example.com', 'Ada Lovelace', 'salt', 'hash', 'user-4');
+    store.createAccount('grace@example.com', 'Grace Hopper', 'salt', 'hash', 'user-5');
+    store.createChallenge('ada-challenge', 'user-4', 'ada-code', Date.now() + 60_000);
+    store.createChallenge('grace-challenge', 'user-5', 'grace-code', Date.now() + 60_000);
+    await store.verifyChallenge('ada-challenge', 'ada-code', 'ada-session', Date.now() + 60_000);
+    await store.verifyChallenge('grace-challenge', 'grace-code', 'grace-session', Date.now() + 60_000);
+    store.grantLifetime('ada@example.com', 'grant-2');
+
+    expect(store.searchAccounts('lovelace')).toEqual([{ name: 'Ada Lovelace', email: 'ada@example.com', lifetime: 1 }]);
+    expect(store.searchAccounts('GRACE@')).toEqual([{ name: 'Grace Hopper', email: 'grace@example.com', lifetime: 0 }]);
+  });
 });

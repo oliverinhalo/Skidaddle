@@ -28,6 +28,9 @@
 .past-way .off { fill: var(--course); fill-opacity: 0.14; stroke: var(--course); stroke-width: 1; }
 .past-way .way { stroke: var(--ink); stroke-width: 2; }
 .past-way .end { fill: var(--paper); stroke: var(--course); stroke-width: 1.8; }
+.past-way .past-marker { fill: var(--course); stroke: var(--paper); stroke-width: 2; }
+.past-playback { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s3); }
+.past-playback input { flex: 1; min-width: 0; accent-color: var(--course); }
 .past-sheet .record { margin-top: calc(var(--s5) * -1); }
 .past-sheet h3 { margin: 0 0 var(--s2); }
 

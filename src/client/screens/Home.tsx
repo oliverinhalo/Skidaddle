@@ -3,7 +3,7 @@ import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../.
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
 import { canDraw } from '../map/can';
 import { net, useNet } from '../net';
-import { APK_URL, Shell, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
+import { APK_URL, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
@@ -100,7 +100,7 @@ export function Home() {
       {open === 'more' && <Sheet title="More" onClose={() => setOpen(null)}>
         <button type="button" className="menu-row" onClick={() => setOpen('help')}>How to play <Icon name="chevron" turn={-90} /></button>
         {iPhoneBrowser && <button type="button" className="menu-row" onClick={() => setOpen('iphone')}>iPhone app <Icon name="chevron" turn={-90} /></button>}
-        {APK_URL && <a className="menu-row" href={APK_URL}>Android app <Icon name="arrow" turn={180} /></a>}
+        {APK_URL && <a className="menu-row" href={androidAppLink(APK_URL)}>Open or get the Android app <Icon name="arrow" turn={180} /></a>}
       </Sheet>}
       {open === 'iphone' && (
         <Sheet title="Put it on your iPhone" onClose={() => setOpen(null)}>
