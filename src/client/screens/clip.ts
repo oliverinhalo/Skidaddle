@@ -30,7 +30,8 @@ interface Watch {
 
 /**
  * Plays the chase on the canvas once, and gives back the recording of it. Null if it was stopped halfway.
- * Some phones say they can record what they cannot, and only find out at the first frame. Then it starts again with the next type.
+ * Some phones say they can record what they cannot. Most find out at the first frame, and then it starts again with the next type.
+ * Others make a file that cannot be opened. That took as long as the video, so it is not tried again with the same kind of file.
  */
 export async function recordClip(canvas: HTMLCanvasElement, types: string[], state: StateMsg, replay: Replay, watch: Watch): Promise<Blob | null> {
   canvas.width = POSTER.width * SCALE;
@@ -42,14 +43,39 @@ export async function recordClip(canvas: HTMLCanvasElement, types: string[], sta
   const pace = (endedAt - startedAt) / PLAY;
   const draw = (into: number) => (into < PLAY ? moment(startedAt + into * pace, pace) : poster());
 
+  const bad = new Set<string>();
   for (const type of types) {
     if (watch.signal.aborted) return null;
-    const clip = await record(canvas, type, draw, watch).catch(() => null);
-    if (clip) return clip;
+    if (bad.has(kindOf(type))) continue;
+    try {
+      const clip = await record(canvas, type, draw, watch);
+      if (clip && await opens(clip)) return clip;
+      bad.add(kindOf(type));
+    } catch { /* It did not even begin. */ }
   }
   if (watch.signal.aborted) return null;
   throw new Error('Nothing here can record it.');
 }
+
+const kindOf = (type: string) => type.split(';')[0];
+
+/** Whether the phone can open what it has just made. */
+const opens = (clip: Blob) => new Promise<boolean>((done) => {
+  const url = URL.createObjectURL(clip);
+  const video = document.createElement('video');
+  const say = (yes: boolean) => {
+    clearTimeout(timer);
+    URL.revokeObjectURL(url);
+    done(yes);
+  };
+  // A phone that saves power may not look at it before somebody presses play. That says nothing against it.
+  const timer = setTimeout(() => say(true), 2000);
+  video.onloadedmetadata = () => say(video.videoWidth > 0);
+  video.onerror = () => say(false);
+  video.muted = video.playsInline = true;
+  video.preload = 'metadata';
+  video.src = url;
+});
 
 async function record(canvas: HTMLCanvasElement, type: string, draw: (into: number) => void, { signal, onTime }: Watch): Promise<Blob | null> {
   draw(0);
@@ -97,5 +123,5 @@ async function record(canvas: HTMLCanvasElement, type: string, draw: (into: numb
     document.removeEventListener('visibilitychange', turn);
     stream.getTracks().forEach((track) => track.stop());
   }
-  return signal.aborted || !parts.length ? null : new Blob(parts, { type: type.split(';')[0] });
+  return signal.aborted || !parts.length ? null : new Blob(parts, { type: kindOf(type) });
 }
