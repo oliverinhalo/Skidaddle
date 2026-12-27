@@ -264,7 +264,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const danger = threat < CLOSE ? 2 : threat < 150 ? 1 : 0;
   useEffect(() => {
     if (!danger) return;
-    // Only a sound at first. The buzzes below say when someone comes nearer.
+    // Only a sound. The buzzes below say when someone comes nearer.
     const beat = () => play('beat', { quiet: danger === 1 });
     const id = setInterval(beat, danger === 2 ? 950 : 2200);
     return () => clearInterval(id);
@@ -295,7 +295,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     play((['clear', 'near1', 'near2', 'near3'] as const satisfies Sound[])[cue]);
     void tell((facing) => nearCall(runner ? 'runner' : 'hunter', cue, foes[0] && named(foes[0]), me, facing), true);
     // An iPhone in a pocket will not buzz for an app, but it will for a message.
-    if (isIOS && cue) notify(runner ? 'A hunter is close to you' : `You are close to ${foes[0].p.name}`);
+    if (isIOS && cue) notify(runner ? 'A hunter is close to you' : `You are close to ${foes[0].p.name}`, { ring: true });
   }, [state, me, now]);
   useEffect(() => {
     if (!you.armed) return;
@@ -394,8 +394,8 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     if (lead && !led.current) setDial(true);
     led.current ||= !!lead;
   }, [!lead]);
-  // Said again every so often until they are back in.
-  const lost = you.outsideSince !== null && !pause ? Math.floor(outsideFor / 12_000) : -1;
+  // Said again every so often until they are back in, in between the sirens. See alarm.ts.
+  const lost = you.outsideSince !== null && !pause ? Math.floor((outsideFor - 1500) / 12_000) : -1;
   useEffect(() => {
     if (lost >= 0 && me && home) void tell((facing) => outsideCall(me, home, facing, back.off), lost === 0);
   }, [lost]);
@@ -681,7 +681,7 @@ function Pocket({ role, left, hiding, outside, nearest, lead, me, now, onOpen, c
   useBack(() => {});
   return (
     // Going back by accident must not open it, but a browser may insist.
-    <dialog ref={ref} className={`pocket side-${role}`} aria-label="Pocket screen" onCancel={(e) => e.preventDefault()} onClose={onOpen}>
+    <dialog ref={ref} className={`pocket side-${role} ${outside ? 'out' : ''}`} aria-label="Pocket screen" onCancel={(e) => e.preventDefault()} onClose={onOpen}>
       <p>{role === 'hunter' ? 'Hunter' : 'Runner'}</p>
       <b className="pocket-clock">{left}</b>
       {outside ? <p className="pocket-out">{outside}</p>

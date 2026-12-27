@@ -59,6 +59,8 @@ class Net {
   /** Voices: who has started or stopped, and one frame of someone's sound. The radio sets these. */
   onTalk: (m: Talk) => void = () => {};
   onVoice: (n: number, frame: Uint8Array) => void = () => {};
+  /** The steps sent after a break in the signal have arrived, up to this one. The trail sets this. */
+  onKept: (until: number) => void = () => {};
   private ws: WebSocket | null = null;
   private hello: ClientMsg | null = null;
   private retry = 0;
@@ -248,6 +250,13 @@ class Net {
     this.update({ bye: null });
   }
 
+  /** With no signal, a phone can still tell for itself whether it is in the zone. The next word from the server settles it. */
+  guessOutside(outside: boolean) {
+    const { state, link } = this.snap;
+    if (!state || link !== 'lost' || outside === (state.you.outsideSince !== null)) return;
+    this.update({ state: { ...state, you: { ...state.you, outsideSince: outside ? this.now() : null } } });
+  }
+
   // ---- the socket ----------------------------------------------------------------
 
   /** Whether the server has been heard from lately. It answers a ping every few seconds, so silence means trouble. */
@@ -321,6 +330,9 @@ class Net {
         break;
       case 'replay':
         this.update({ replay: m.replay });
+        break;
+      case 'kept':
+        this.onKept(m.until);
         break;
       case 'lines': {
         // All of them come again after a break in the signal.

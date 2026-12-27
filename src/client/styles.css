@@ -366,7 +366,9 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .vignette { position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity 0.4s; box-shadow: inset 0 0 0 7px var(--hunter); }
 /* It throbs when they come near and again when they are right here, then stays. An endless one would cost as much as the map. */
 .vignette.near { opacity: 0.85; animation: throb 0.95s 4.55; }
-.vignette.out { opacity: 1; box-shadow: inset 0 0 0 7px var(--course); }
+.vignette.out { opacity: 1; box-shadow: inset 0 0 0 12px var(--course); background: color-mix(in srgb, var(--course) 14%, transparent); animation: siren 1.2s infinite; }
+/* Slow enough to be safe to look at. */
+@keyframes siren { 0%, 100% { background-color: transparent; } 45% { background-color: color-mix(in srgb, var(--course) 38%, transparent); } }
 @keyframes throb { 0%, 100% { opacity: 0.25; } 18% { opacity: 1; } 40% { opacity: 0.4; } 55% { opacity: 0.85; } }
 
 /* Down where a thumb reaches, and clear of the news at the top. */
@@ -443,7 +445,9 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .pocket .pocket-clock { font-size: min(27vw, 24dvh); margin-left: -0.03em; }
 .pocket-near { display: grid; gap: var(--s2); }
 .pocket-near b { font-size: min(17vw, 16dvh); }
-.pocket-out { color: #ff5cbc; font-size: var(--t-title); font-weight: 860; font-stretch: 78%; line-height: 1; }
+.pocket.out { background: #8a005c; animation: pocket-siren 1.2s infinite; }
+@keyframes pocket-siren { 0%, 100% { background-color: #000; } 45% { background-color: #a8006f; } }
+.pocket-out { color: #fff; font-size: var(--t-title); font-weight: 860; font-stretch: 78%; line-height: 1; }
 .pocket .hold { position: absolute; left: 0; right: 0; bottom: 0; min-height: calc(84px + var(--bottom)); padding-bottom: var(--bottom); background: #1c1c1c; color: #fff; font-size: var(--t-head); font-weight: 780; font-stretch: 80%; }
 .pocket .hold::before { background: rgb(255 255 255 / 0.28); }
 .calls { display: grid; margin: 0 calc(var(--gap) * -1); }

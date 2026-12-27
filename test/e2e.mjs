@@ -52,6 +52,12 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
     // And everything said out loud.
     window.said = [];
     speechSynthesis.speak = (line) => void window.said.push(line.text);
+    // And whether the screen is being held on.
+    window.awake = 0;
+    if (navigator.wakeLock) navigator.wakeLock.request = async () => {
+      window.awake++;
+      return Object.assign(new EventTarget(), { released: false, release: async () => void window.awake-- });
+    };
   });
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
@@ -307,7 +313,11 @@ async function rounds() {
   await bob.press('Close');
   await bob.stand(130, 115);
   await bob.locator('.alarm').getByText('Off limits').waitFor();
+  // As hard as it gets, and again until he is out.
+  await bob.felt('400,100,400,100,700');
+  await bob.forget();
   await bob.heard(/^Off limits. Go south$/);
+  await bob.felt('400,100,400,100,700');
   await bob.getByText('Way out').waitFor();
   await bob.screenshot({ path: `${SHOTS}/off-limits-alarm.png` });
   await bob.stand(50, 20);
@@ -1374,10 +1384,10 @@ async function layouts() {
       assert.deepEqual(spill, [], `${where} spills at ${viewport.width}px`);
     };
     await page.goto(SITE);
-    assert.equal(await page.getByRole('button', { name: /^Your record/ }).count(), 0, 'someone new was shown a record');
+    assert.equal(await page.getByRole('button', { name: /^Past games/ }).count(), 0, 'someone new was shown past games');
     await page.evaluate(() => localStorage.setItem('skiddadle.record', JSON.stringify({ games: 104, catches: 212, total: 418_000 })));
     await page.reload();
-    await page.getByRole('button', { name: 'Your record: 104 games, 212 catches, 418 km' }).waitFor();
+    await page.getByRole('button', { name: 'Past games 104 played, 212 caught, 418 km' }).waitFor();
     await fits('home');
     assert.ok(await page.evaluate(() => document.querySelector('.home').scrollHeight <= innerHeight), `home has to scroll at ${viewport.width}px`);
     await page.screenshot({ path: `${SHOTS}/home-${viewport.width}.png` });
@@ -1523,6 +1533,10 @@ async function signal() {
   await bob.context().setOffline(false);
   await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
 
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  const less = ada.getByRole('button', { name: 'Less: Head start for runners' });
+  for (let i = 0; i < 12 && await less.isEnabled(); i++) await less.click();
   await ada.press('Start the game');
   await bob.locator('.side-chip').waitFor();
   await bob.locator('.reveal').waitFor({ state: 'detached' });
@@ -1530,8 +1544,32 @@ async function signal() {
   await bob.reload();
   await bob.locator('.side-chip').waitFor();
   await drawn('game', 0);
+  assert.equal(await bob.evaluate(() => window.awake), 1, 'the screen is not held on');
+
+  // Out of the zone and back in again, while nobody else can know. His own phone does.
+  await bob.getByText('Your route is kept for the replay').waitFor();
+  await bob.forget();
+  await bob.stand(0, 1100);
+  await bob.locator('.alarm').getByText('Get back in the zone').waitFor();
+  await bob.felt('400,100,400,100,700');
+  await bob.screenshot({ path: `${SHOTS}/alarm-no-signal.png` });
+  // A step is written down every five seconds.
+  await bob.waitForTimeout(5500);
+  await bob.stand(0, 1110);
+  await bob.waitForTimeout(500);
+  await bob.stand(60, 60);
+  await bob.locator('.alarm').waitFor({ state: 'detached' });
   await bob.context().setOffline(false);
   await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
+
+  // The replay has that walk in it, though it was told only afterwards.
+  await ada.press('Menu');
+  await ada.press('End game');
+  await ada.press('End it for everyone');
+  await bob.getByRole('button', { name: /^What happened/ }).waitFor();
+  const north = metres(0, 1000).latitude;
+  await bob.waitForFunction((north) => Object.entries(localStorage).some(([key, value]) =>
+    key.startsWith('skiddadle.history.') && JSON.parse(value).route.some(([lat]) => lat > north)), north);
 }
 
 let failed = false;

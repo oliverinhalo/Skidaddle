@@ -18,6 +18,8 @@ vi.mock('@capacitor/core', () => ({
 }));
 vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: { requestPermissions: async () => {} } }));
 vi.mock('../../src/client/platform', () => ({ SERVER: 'https://game.test', native: true }));
+const kept = vi.fn();
+vi.mock('../../src/client/trail', () => ({ trail: { add: (at: object) => kept(at) } }));
 vi.mock('../../src/client/net', () => ({
   net: { subscribe: () => {}, send: () => send(), beat: () => beat(), get: () => ({ code: 'BCDFG' }), token: () => 'secret', get lively() { return line.lively; } },
 }));
@@ -50,6 +52,8 @@ it('keeps to one line in a pocket while that line works', async () => {
   // Timers may be asleep in there, so every position checks the line too.
   expect(beat.mock.calls.length).toBe(send.mock.calls.length);
   expect(post).not.toHaveBeenCalled();
+  // Every position is offered for the route, whether or not it can be sent.
+  expect(kept.mock.calls.length).toBeGreaterThanOrEqual(send.mock.calls.length);
 });
 
 it.each([

@@ -25,7 +25,12 @@ export interface ShellPlugin {
   allow(): Promise<{ allowed: boolean }>;
   download(o: { url: string; version: number }): Promise<void>;
   install(o: { version: number }): Promise<void>;
-  buzz(o: { pattern: number[] }): Promise<void>;
+  /** `strength` is from 0 to 1. Apps from before it existed buzz at their strongest. */
+  buzz(o: { pattern: number[]; strength?: number }): Promise<void>;
+  /** Lights up the screen and, unless told not to, sounds a siren as loud as the phone's alarm clock. */
+  alarm(o: { sound: boolean }): Promise<void>;
+  /** Keeps the screen and the phone from going to sleep, and the game on top of the lock screen. */
+  awake(o: { on: boolean }): Promise<void>;
   /** No text means stop talking. */
   speak(o: { text: string; now: boolean }): Promise<void>;
   /** Whether Android lets the app run for as long as it likes, and whether the person has turned that off altogether. */
@@ -135,31 +140,6 @@ export async function shareGame(code: string): Promise<'shared' | 'copied' | 'fa
     return 'failed';
   }
 }
-
-let lock: WakeLockSentinel | null = null;
-let wantAwake = false;
-
-/** Browsers stop GPS when the screen sleeps, so hold it on while a game is running. */
-export async function keepAwake(on: boolean) {
-  wantAwake = on;
-  try {
-    if (native) {
-      const { KeepAwake } = await import('@capacitor-community/keep-awake');
-      await (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep());
-    } else if (on) {
-      if (!lock || lock.released) lock = await navigator.wakeLock?.request('screen');
-    } else {
-      await lock?.release();
-      lock = null;
-    }
-  } catch {
-    // Not supported, or refused in low-power mode. The game still works.
-  }
-}
-
-document.addEventListener('visibilitychange', () => {
-  if (wantAwake && document.visibilityState === 'visible') void keepAwake(true);
-});
 
 export const store = {
   get<T>(key: string, fallback: T): T {

@@ -11,6 +11,8 @@ import android.content.IntentFilter;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
@@ -19,6 +21,7 @@ import android.os.Vibrator;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSArray;
@@ -43,8 +46,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * What the website cannot do for itself: put a newer version of this app in place, buzz in a pattern, talk, and
- * ask to keep running in the background.
+ * What the website cannot do for itself: put a newer version of this app in place, buzz in a pattern, talk, sound an
+ * alarm, keep the phone awake, and ask to keep running in the background.
  *
  * The website decides when to update. Android decides whether to allow it: an update is refused unless
  * it is this same app, signed with the same key, and newer. An app sold on Google Play may not update
@@ -62,6 +65,8 @@ public class ShellPlugin extends Plugin {
     /** The newest line asked for, and the newest one that has begun. */
     private int asked;
     private final AtomicInteger begun = new AtomicInteger();
+    private PowerManager.WakeLock awake;
+    private AudioTrack siren;
 
     private final BroadcastReceiver results = new BroadcastReceiver() {
         @Override
@@ -80,6 +85,8 @@ public class ShellPlugin extends Plugin {
         getContext().unregisterReceiver(results);
         work.shutdownNow();
         if (voice != null) voice.shutdown();
+        if (awake != null && awake.isHeld()) awake.release();
+        if (siren != null) siren.release();
     }
 
     @PluginMethod
@@ -248,6 +255,85 @@ public class ShellPlugin extends Plugin {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && apps != null && apps.isBackgroundRestricted();
     }
 
+    /**
+     * Holds the screen on for a game, and the phone awake behind it if somebody presses the power button anyway. The game
+     * then stays on top of the lock screen, so that pressing it again is enough to see it.
+     */
+    @PluginMethod
+    public void awake(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        PowerManager power = ContextCompat.getSystemService(getContext(), PowerManager.class);
+        if (awake == null && power != null) {
+            awake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "skiddadle:game");
+            awake.setReferenceCounted(false);
+        }
+        // No game is longer than this. A phone that was forgotten should not run down for nothing.
+        if (awake != null && on) awake.acquire(4 * 3600_000L);
+        else if (awake != null && awake.isHeld()) awake.release();
+        getBridge().executeOnMainThread(() -> {
+            if (on) getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) getActivity().setShowWhenLocked(on);
+            call.resolve();
+        });
+    }
+
+    /** One round of the alarm: lights up the screen and sounds a siren, as loud as the alarm clock and just as deaf to silent mode. */
+    @SuppressWarnings("deprecation")
+    @PluginMethod
+    public void alarm(PluginCall call) {
+        PowerManager power = ContextCompat.getSystemService(getContext(), PowerManager.class);
+        if (power != null && !power.isInteractive()) {
+            // Nothing newer can light up the screen for an app that is behind the lock screen.
+            power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "skiddadle:alarm").acquire(5000);
+        }
+        if (Boolean.TRUE.equals(call.getBoolean("sound", true))) work.execute(this::sound);
+        call.resolve();
+    }
+
+    private void sound() {
+        try {
+            if (siren == null) siren = makeSiren();
+            siren.stop();
+            siren.reloadStaticData();
+            siren.play();
+        } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
+            // The buzz and the message still say it.
+            siren = null;
+        }
+    }
+
+    /** Three rising wails, the same as on the website. */
+    private static AudioTrack makeSiren() {
+        final int rate = 22_050;
+        short[] wave = new short[(int) (rate * 1.2)];
+        double phase = 0;
+        for (int i = 0; i < wave.length; i++) {
+            double t = i / (double) rate;
+            double into = t % 0.4 / 0.4;
+            phase += (740 * Math.pow(2, into)) / rate;
+            // A square wave is the loudest there is. Its ends are rounded off so that it does not click.
+            double edge = Math.min(1, Math.min(into, 1 - into) * 25);
+            wave[i] = (short) ((phase % 1 < 0.5 ? 1 : -1) * 28_000 * edge);
+        }
+        AudioTrack track = new AudioTrack.Builder()
+            .setAudioAttributes(
+                new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            )
+            .setAudioFormat(
+                new AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(rate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(wave.length * 2)
+            .build();
+        track.write(wave, 0, wave.length);
+        return track;
+    }
+
     /** Milliseconds on, off, on, and so on. Works from a pocket, which a web page's own buzz does not. */
     @PluginMethod
     public void buzz(PluginCall call) {
@@ -257,7 +343,12 @@ public class ShellPlugin extends Plugin {
         Vibrator vibrator = ContextCompat.getSystemService(getContext(), Vibrator.class);
         if (vibrator != null && timings.length > 1) {
             AudioAttributes use = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build();
-            vibrator.vibrate(VibrationEffect.createWaveform(timings, -1), use);
+            // How hard it pushes, where a phone can do that by halves.
+            int push = (int) Math.max(1, Math.min(255, 255 * call.getDouble("strength", 1.0)));
+            int[] pushes = new int[timings.length];
+            for (int i = 1; i < pushes.length; i += 2) pushes[i] = push;
+            boolean halves = push < 255 && vibrator.hasAmplitudeControl();
+            vibrator.vibrate(halves ? VibrationEffect.createWaveform(timings, pushes, -1) : VibrationEffect.createWaveform(timings, -1), use);
         }
         call.resolve();
     }

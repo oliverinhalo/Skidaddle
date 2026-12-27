@@ -4,6 +4,7 @@ import {
   CODE_LENGTH,
   type Channel,
   type ClientMsg,
+  type Replay,
   type Role,
   type ServerMsg,
   type Track,
@@ -128,6 +129,8 @@ const TELL_GAP = 200;
 /** With nobody connected and nothing heard for this long, the clock stops until somebody is back. */
 const EMPTY_AFTER = 60_000;
 const MAX_MESSAGE = 8192;
+/** Steps of a route closer together than this are the same one twice. */
+const STEP_GAP = 2500;
 /** Per connection, per second. Far more than the app ever sends. */
 const MAX_RATE = 30;
 /** Bits of sound per connection. Talking takes 6.25 a second, and a stalled phone catches up in one go. */
@@ -265,11 +268,12 @@ export class GameRoom extends DurableObject<Env> {
     if (!id) return this.greet(ws, m, now);
 
     if (m.t === 'replay') {
-      const { phase, plan } = this.game.d;
       const p = this.game.player(id);
-      if (phase === 'ended' && plan && p && this.game.tookPart(p)) this.send(ws, { t: 'replay', replay: { tracks: this.tracks(), freed: this.game.freed(), late: this.game.late(), log: this.game.log(), plan } });
+      const replay = p && this.game.tookPart(p) && this.replay();
+      if (replay) this.send(ws, { t: 'replay', replay });
       return;
     }
+    if (m.t === 'trail') return this.fillIn(ws, id, m.steps, now);
     if (m.t === 'talk') return this.apply(() => (m.on === true ? this.startTalk(ws, id, m.to) : this.endTalk(id)), ws);
     this.apply(() => this.game!.handle(id, m, now), ws);
 
@@ -279,6 +283,29 @@ export class GameRoom extends DurableObject<Env> {
     // Everyone else can wait a moment, but the next tap goes on from what this one did.
     const p = this.game.player(id);
     if (p && this.game.dirty && m.t !== 'loc' && m.t !== 'leave') this.show(ws, p, now);
+  }
+
+  /** Someone is back who had no signal for a while. If the game is over by now, everyone's replay is missing a piece. */
+  private fillIn(ws: WebSocket, id: string, steps: Track, now: number) {
+    let used = 0;
+    this.apply(() => void (used = this.game!.fillIn(id, steps, now)), ws);
+    const until = Array.isArray(steps) ? Number(steps.at(-1)?.[0]) : NaN;
+    if (Number.isFinite(until)) this.send(ws, { t: 'kept', until });
+    if (!used) return;
+    this.saveSoon();
+    const replay = this.replay();
+    if (!replay) return;
+    const raw = JSON.stringify({ t: 'replay', replay } satisfies ServerMsg);
+    for (const [socket, owner] of this.sockets()) {
+      const p = this.game!.player(owner);
+      if (p && this.game!.tookPart(p)) this.push(socket, raw);
+    }
+  }
+
+  private replay(): Replay | null {
+    const game = this.game!;
+    const { phase, plan } = game.d;
+    return phase === 'ended' && plan ? { tracks: this.tracks(), freed: game.freed(), late: game.late(), log: game.log(), plan } : null;
   }
 
   /** Closes whatever is still open to someone who is no longer in the game. */
@@ -611,8 +638,11 @@ export class GameRoom extends DurableObject<Env> {
     }
     tracks.forEach(add);
     for (const [id, track] of Object.entries(all)) {
-      const every = Math.ceil(track.length / 600);
-      if (every > 1) all[id] = track.filter((_, i) => i % every === 0 || i === track.length - 1);
+      // What a phone kept while it had no signal comes later, and some of it had got through after all.
+      let last = -Infinity;
+      const whole = track.sort((a, b) => a[0] - b[0]).filter(([at]) => at - last >= STEP_GAP && ((last = at), true));
+      const every = Math.ceil(whole.length / 600);
+      all[id] = every > 1 ? whole.filter((_, i) => i % every === 0 || i === whole.length - 1) : whole;
     }
     return all;
   }

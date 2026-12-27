@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { followAlarm } from '../alarm';
+import { keepAwake } from '../awake';
 import { type GameEvent, type Proof, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
@@ -10,7 +12,7 @@ import { PRIZE } from '../log';
 import { MapEngine } from '../map/engine';
 import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
-import { SERVER, keepAwake, native } from '../platform';
+import { SERVER, native } from '../platform';
 import { amWaiting, mySide } from '../rescue';
 import { standingLine, standings, withMe } from '../teams';
 import { toast } from '../ui/kit';
@@ -50,6 +52,7 @@ export function Game({ state }: { state: StateMsg }) {
   useEffect(followGame, []);
   useEffect(followWitness, []);
   useEffect(followBackground, []);
+  useEffect(followAlarm, []);
 
   // Location: asked for in the lobby, shared only while the game is running.
   useEffect(() => {
@@ -68,8 +71,16 @@ export function Game({ state }: { state: StateMsg }) {
       locator.beginWalk(inPlay(game.zone, spot, 5) ? spot : stepOut(game.zone, mid, 5) ?? mid);
     }
     locator.share(running && (playing || helping));
-    void keepAwake(running);
   }, [running, playing, helping]);
+  // The whole game, and while waiting for it to start. A phone left lying in a lobby may go to sleep after a while.
+  const waiting = game.phase === 'lobby' && !game.practice;
+  useEffect(() => {
+    void keepAwake(running || waiting, running && !game.practice
+      ? () => toast('Your browser lets the screen go to sleep, and then you are off the map. Touch it now and then.', 'warn') : undefined);
+    if (!waiting) return;
+    const id = setTimeout(() => void keepAwake(false), 30 * 60_000);
+    return () => clearTimeout(id);
+  }, [running, waiting, game.practice]);
   // A browser stops sharing location when the phone locks. Say so, or nobody would know why they were caught.
   useEffect(() => {
     if (!running || native || game.practice || you.role === 'out') return;
@@ -96,7 +107,7 @@ export function Game({ state }: { state: StateMsg }) {
       )}
       {map && <Mini map={map} state={state} />}
       {!game.practice && <TalkNews state={state} />}
-      {link === 'lost' && <div className="offline" role="alert">Reconnecting</div>}
+      {link === 'lost' && <div className="offline" role="alert">{running && playing && !game.practice && gps === 'ok' ? 'Reconnecting. Your route is kept for the replay.' : 'Reconnecting'}</div>}
     </main>
   );
 }
@@ -199,13 +210,12 @@ function announce(e: GameEvent, s: StateMsg) {
       play('back');
       return say('The zone is closing', 'warn');
     case 'outside':
-      play('alert');
-      return notify(e.off ? 'This spot is off limits. Get out of the hatched area!' : 'You are outside the zone. Get back in!');
+      // See alarm.ts.
+      return;
     case 'back':
       play('back');
       return toast('Back in play');
     case 'exposed':
-      play('alert');
       if (mine(e.id)) {
         const text = `Hunters can see you live until you get ${e.off ? 'out' : 'back in'}`;
         // The alarm at the top says the same, unless there is something open on top of it.
@@ -213,6 +223,7 @@ function announce(e: GameEvent, s: StateMsg) {
         notify(text);
         return speak(text);
       }
+      play('alert');
       return say(`${name(e.id)} ${e.off ? 'went somewhere off limits' : 'is outside the zone'}. You can see them live.`, 'warn');
     case 'freeing':
       // A hunter may be standing right beside them, so nothing is said out loud on their phone.

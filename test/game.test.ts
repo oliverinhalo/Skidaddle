@@ -1772,3 +1772,64 @@ describe('the log', () => {
     for (const p of [ada, bob, cat]) expect(JSON.stringify(view(p))).not.toContain('"log"');
   });
 });
+
+describe('steps taken without signal', () => {
+  const T = 1000;
+  const steps = (from: number, n: number, metres = 6): [number, number, number][] =>
+    Array.from({ length: n }, (_, i) => [from + i * 5 * T, at(i * metres).lat, at(i * metres).lng]);
+  const mine = (p: Player) => game.tracks.filter(([id]) => id === p.id);
+
+  it('fill the hole in the route, and count as distance once', () => {
+    begin();
+    wait(31);
+    go(bob, at(0));
+    const gap = now;
+    wait(60);
+    const before = bob.distance;
+    const had = mine(bob).length;
+    expect(game.fillIn(bob.id, steps(gap + 5 * T, 11, 10), now)).toBe(11);
+    expect(mine(bob).length - had).toBe(11);
+    expect(bob.distance - before).toBeGreaterThan(85);
+    const walked = bob.distance;
+    game.fillIn(bob.id, steps(gap + 5 * T, 11, 10), now);
+    expect(bob.distance).toBe(walked);
+    // Nothing else comes of it: hunters do not learn where he was, or is.
+    expect(bob.fix!.at).toBeLessThan(gap + 1);
+  });
+
+  it('come out at the right time when the clock was stopped meanwhile', () => {
+    begin();
+    wait(31);
+    const start = game.d.startedAt;
+    const t0 = now;
+    wait(20);
+    send(ada, { t: 'pause' });
+    wait(100);
+    send(ada, { t: 'carryOn' });
+    wait(20);
+    // One before, two while everything stood still, one after.
+    const { lat, lng } = CENTER;
+    expect(game.fillIn(bob.id, [[t0 + 10 * T, lat, lng], [t0 + 40 * T, lat, lng], [t0 + 90 * T, lat, lng], [t0 + 130 * T, lat, lng]], now)).toBe(2);
+    expect(mine(bob).slice(-2).map(([, when]) => Math.round((when - (t0 - start)) / T))).toEqual([10, 30]);
+  });
+
+  it('are left out from before the round, after it, after being caught, and when they make no sense', () => {
+    begin({ grace: 5, penalty: 'out' });
+    wait(31);
+    const { lat, lng } = CENTER;
+    expect(game.fillIn(bob.id, [[game.d.startedAt - 5 * T, lat, lng], [now + 60 * T, lat, lng], [now, 95, 0], [now, NaN, 0], 'x', null], now)).toBe(0);
+    expect(game.fillIn(bob.id, 'nonsense', now)).toBe(0);
+    expect(game.fillIn('nobody', steps(now, 1), now)).toBe(0);
+    send(ada, { t: 'catch', tag: bob.tag });
+    const caught = now;
+    wait(20);
+    expect(game.fillIn(bob.id, steps(caught - 5 * T, 4), now)).toBe(2);
+    send(ada, { t: 'end' });
+    const over = now;
+    wait(30);
+    // Hers were still on their way when the game ended.
+    expect(game.fillIn(cat.id, steps(over - 10 * T, 6), now)).toBe(3);
+    send(ada, { t: 'again' });
+    expect(game.fillIn(cat.id, steps(over - 10 * T, 6), now)).toBe(0);
+  });
+});

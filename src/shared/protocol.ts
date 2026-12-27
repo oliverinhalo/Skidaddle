@@ -268,6 +268,8 @@ export type GameEvent =
   | { kind: 'wiped'; team: number }
   | { kind: 'ended'; winner: Side };
 
+/** The most steps in one message. */
+export const TRAIL_PART = 200;
 /** [time, lat, lng] */
 export type Track = [number, number, number][];
 
@@ -315,6 +317,8 @@ export type ServerMsg =
   | { t: 'event'; e: GameEvent }
   | { t: 'error'; msg: string }
   | { t: 'replay'; replay: Replay }
+  /** The steps a phone took without signal have arrived, up to this one. */
+  | { t: 'kept'; until: number }
   /** Sent whole when you connect, and one at a time after that. Only lines that were meant for you. */
   | { t: 'lines'; lines: Line[] }
   /** Someone has started or stopped talking to you. Their sound follows as binary messages: see `Voice`. */
@@ -328,6 +332,8 @@ export type ClientMsg =
   | { t: 'name'; name: string }
   | { t: 'gps'; gps: Gps }
   | { t: 'loc'; lat: number; lng: number; acc: number }
+  /** Where this phone was while it had no signal, by server time. Only the replay and the distance use it. */
+  | { t: 'trail'; steps: Track }
   | { t: 'settings'; patch: Partial<Settings> }
   | { t: 'zone'; zone: Zone }
   | { t: 'pin'; id: string; pin: Pin }

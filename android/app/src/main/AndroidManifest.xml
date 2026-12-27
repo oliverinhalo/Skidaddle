@@ -61,6 +61,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Phones go to sleep in a pocket. See ShellPlugin. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Hold to talk. Android asks the first time someone does. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />

@@ -50,6 +50,7 @@ import {
   type Side,
   type StateMsg,
   TOUCH_DBM,
+  TRAIL_PART,
   type Waiting,
   isKey,
 } from '../shared/protocol';
@@ -229,6 +230,8 @@ export interface GameData {
   freed: Freed[];
   /** What happened in this round, timed from its start. */
   log: LogEntry[];
+  /** When the clock stood still, and for how long, by the time on the wall. */
+  stops: [at: number, by: number][];
   claims: Claim[];
   /** What every hunter's beacon in this round starts with. */
   beacons: string;
@@ -291,6 +294,7 @@ export class Game {
     d.lineId ??= 0;
     d.freed ??= [];
     d.log ??= [];
+    d.stops ??= [];
     d.claims ??= [];
     d.beacons ??= '';
     d.teams ??= newTeams();
@@ -347,6 +351,7 @@ export class Game {
       lineId: 0,
       freed: [],
       log: [],
+      stops: [],
       claims: [],
       beacons: '',
       teams: newTeams(),
@@ -983,6 +988,7 @@ export class Game {
     this.openObjectives(now);
     d.freed = [];
     d.log = [];
+    d.stops = [];
     d.claims = [];
     this.clearTracks = true;
     this.tracks = [];
@@ -1150,6 +1156,7 @@ export class Game {
     const { d } = this;
     if (!d.pause) return;
     const by = now - d.pause.at;
+    d.stops.push([d.pause.at, by]);
     d.pause = null;
     d.startedAt += by;
     d.hideUntil += by;
@@ -1823,16 +1830,47 @@ export class Game {
   private record(p: Player, now: number) {
     const fix = p.fix!;
     this.tryLoot(p, now);
-    if (!p.anchor) p.anchor = { lat: fix.lat, lng: fix.lng };
-    const moved = distance(p.anchor, fix);
-    if (moved > Math.max(8, Math.min(40, fix.acc))) {
-      p.distance += moved;
-      p.anchor = { lat: fix.lat, lng: fix.lng };
-    }
+    this.walk(p, fix, fix.acc);
     if (now - p.trackedAt >= 5000) {
       p.trackedAt = now;
       this.tracks.push([p.id, now - this.d.startedAt, round(fix.lat), round(fix.lng)]);
     }
+  }
+
+  private walk(p: Player, { lat, lng }: LatLng, acc: number) {
+    p.anchor ??= { lat, lng };
+    const moved = distance(p.anchor, { lat, lng });
+    if (moved <= Math.max(8, Math.min(40, acc))) return;
+    p.distance += moved;
+    p.anchor = { lat, lng };
+  }
+
+  /**
+   * Adds where a phone was while it had no signal, and says how many of its steps were of any use. This is only for looking
+   * back: nobody is caught, seen or let off by it. The clock may have been stopped meanwhile, and the phone never knew.
+   */
+  fillIn(id: string, steps: unknown, now: number): number {
+    const { d } = this;
+    const p = this.player(id);
+    if (!p || !Array.isArray(steps) || !this.tookPart(p) || (!this.running && d.phase !== 'ended')) return 0;
+    const end = (d.phase === 'ended' ? d.endedAt : d.pause?.at ?? now) - d.startedAt;
+    const last = p.role === 'out' && p.caughtAt !== null ? Math.min(end, p.caughtAt - d.startedAt) : end;
+    let used = 0;
+    for (const step of steps.slice(0, TRAIL_PART)) {
+      if (!Array.isArray(step) || !step.every(Number.isFinite)) continue;
+      const [when, lat, lng] = step as [number, number, number];
+      if (!(Math.abs(lat) <= 85 && Math.abs(lng) <= 180)) continue;
+      if (d.stops.some(([at, by]) => when >= at && when < at + by)) continue;
+      const at = when - d.startedAt + d.stops.reduce((sum, [from, by]) => (from >= when ? sum + by : sum), 0);
+      if (at < 0 || at > last) continue;
+      this.tracks.push([id, at, round(lat), round(lng)]);
+      used++;
+      // Anything older has been counted already.
+      if (d.startedAt + at <= p.trackedAt) continue;
+      p.trackedAt = d.startedAt + at;
+      this.walk(p, { lat, lng }, 0);
+    }
+    return used;
   }
 
   // ---- bots ------------------------------------------------------------------
