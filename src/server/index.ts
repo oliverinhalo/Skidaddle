@@ -13,7 +13,7 @@ import {
 } from '../shared/protocol';
 import { findPlaces } from './places';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
-import { Scribe } from './scribe';
+import { Scribe, type Speaker } from './scribe';
 
 interface Env {
   GAMES: DurableObjectNamespace<GameRoom>;
@@ -177,6 +177,7 @@ export class GameRoom extends DurableObject<Env> {
   private rates = new WeakMap<WebSocket, { second: number; count: number }>();
   /** By player. */
   private talks = new Map<string, Talk>();
+  private speakers = new Map<string, Speaker>();
   private sound = new WeakMap<WebSocket, { left: number; at: number }>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -443,7 +444,7 @@ export class GameRoom extends DurableObject<Env> {
     frame[0] = talk.n;
     frame.set(new Uint8Array(raw), 1);
     for (const to of this.listeners(id, talk)) if (!(to.bufferedAmount > BACKED_UP)) this.push(to, frame);
-    if (this.env.AI) this.takeNotes(this.env.AI, id, talk, frame.subarray(1));
+    if (this.env.AI && this.game!.d.settings.captions) this.takeNotes(this.env.AI, id, talk, frame.subarray(1));
   }
 
   /** Has it written down for the people who hear it. When those change, what was said to the ones before ends there. */
@@ -456,7 +457,10 @@ export class GameRoom extends DurableObject<Env> {
     }
     if (!talk.notes) {
       const speech = game.speech(p, talk.to, Date.now());
-      const scribe = new Scribe(ai, game.d, game.d.players.map((q) => q.name), (words, over) => {
+      // Friends mostly speak the same language, so the others are a fair guess for somebody who has said nothing yet.
+      const speaker = this.speakers.get(id) ?? { language: [...this.speakers.values()].find((s) => s.language)?.language };
+      this.speakers.set(id, speaker);
+      const scribe = new Scribe(ai, game.d, speaker, game.d.players.map((q) => q.name), (words, over) => {
         // Nothing to add, or the game is gone by now.
         if (this.game === game && (words || speech.id)) this.apply(() => game.writeDown(speech, words, over));
       });

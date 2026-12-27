@@ -26,7 +26,10 @@ const PAUSE = 0.12;
 /** Frames with a voice in them that it takes to be a word. */
 const WORD = 2;
 
-/** What the talk is likely to be about. A sentence is short, and through wind the model has little else to go on. */
+/**
+ * What the talk is likely to be about. A sentence is short, and through wind the model has little else to go on.
+ * Only for somebody who speaks English: it writes bad German when it has just read this.
+ */
 const GAME = 'Hide and seek outdoors: hunters, runners, the zone, a ping, a decoy.';
 /** Names in the hint. It only reads the last 224 tokens, so there is no use in more. */
 const NAMES = 25;
@@ -78,21 +81,29 @@ export function wav(sound: Int16Array[]): string {
 }
 
 /** Asks the model. Whatever goes wrong, such as the day's allowance being used up, there are just no words. */
-async function listen(ai: Ai, audio: string, hint: string): Promise<string> {
+async function listen(ai: Ai, audio: string, names: string, speaker: Speaker): Promise<string> {
   let late: ReturnType<typeof setTimeout> | undefined;
+  const hint = speaker.language === 'en' ? `${GAME} ${names}` : names;
   try {
     const answer = await Promise.race([
       // With `vad_filter` it skips what is not speech. What it wrote before must not talk it into writing that again.
       ai.run(MODEL, { audio, initial_prompt: hint, vad_filter: true, condition_on_previous_text: false }),
       new Promise<never>((_, fail) => (late = setTimeout(() => fail(new Error('Too slow')), PATIENCE))),
     ]);
-    return wordsIn(answer.text);
+    const words = wordsIn(answer.text);
+    if (words) speaker.language = answer.transcription_info?.language;
+    return words;
   } catch (e) {
     console.warn(`No words for what was said: ${e}`);
     return '';
   } finally {
     clearTimeout(late);
   }
+}
+
+/** Somebody who talks, and the language they were last heard in. */
+export interface Speaker {
+  language?: string;
 }
 
 /** Counts what a game has used of the speech model. */
@@ -111,8 +122,8 @@ export class Scribe {
   /** Answers can come in any order, and are passed on in the order they were asked for. */
   private last = Promise.resolve();
 
-  /** With the names of who is playing, it knows how to write them. */
-  constructor(private ai: Ai, private meter: Meter, private names: string[], private write: (words: string, over: boolean) => void) {}
+  /** With the names of who is playing, the model knows how to write them. */
+  constructor(private ai: Ai, private meter: Meter, private speaker: Speaker, private names: string[], private write: (words: string, over: boolean) => void) {}
 
   hear(frame: Uint8Array) {
     const samples = unpack(frame);
@@ -140,7 +151,7 @@ export class Scribe {
     const worth = voiced >= WORD && this.meter.listened < PER_GAME * 60;
     if (worth) this.meter.listened += sound.reduce((sum, s) => sum + s.length, 0) / VOICE.rate;
     if (!worth && !over) return;
-    const words = worth ? listen(this.ai, wav(sound), `${GAME} ${this.names.slice(0, NAMES).join(', ')}.`) : '';
+    const words = worth ? listen(this.ai, wav(sound), `${this.names.slice(0, NAMES).join(', ')}.`, this.speaker) : '';
     this.last = this.last.then(async () => this.write(await words, over));
   }
 }
