@@ -157,7 +157,10 @@ export interface Line {
   name: string;
   to: Channel;
   text: string;
+  /** When it was written, or when they began to say it. */
   at: number;
+  /** Only if it was said out loud: whether these are all the words, or more may still come. */
+  said?: 'part' | 'whole';
 }
 
 /** A spot someone has pointed out to their own side. */
@@ -338,6 +341,8 @@ export type ServerMsg =
   | { t: 'kept'; until: number }
   /** Sent whole when you connect, and one at a time after that. Only lines that were meant for you. */
   | { t: 'lines'; lines: Line[] }
+  /** The same for what people say. A line grows while they talk, so one that you have already takes the place of the old one. */
+  | { t: 'said'; lines: Line[] }
   /** Someone has started or stopped talking to you. Their sound follows as binary messages: see `Voice`. */
   | { t: 'talk'; id: string; n: number; to: Channel; on: boolean }
   | { t: 'bye'; why: 'gone' | 'kicked' | 'full' | 'replaced' };
@@ -448,8 +453,15 @@ export const GRAB_FREE = 15;
 export const GRAB_HOLD = 5_000;
 
 export const LINE_LENGTH = 140;
+/** What somebody can say in one go, talking fast. */
+export const SAID_LENGTH = 1000;
 /** How many lines the server keeps for people who come back. */
 export const LINES_KEPT = 100;
+/** The newest of each kind, because people say more than they write, and it must not push out what was written. */
+export function newest<L extends Line>(lines: L[]): L[] {
+  const room = { said: LINES_KEPT, written: LINES_KEPT };
+  return [...lines].reverse().filter((l) => room[l.said ? 'said' : 'written']-- > 0).reverse();
+}
 
 /**
  * Sound goes through the server live and is never stored. It is 16 kHz mono, packed as 4-bit IMA ADPCM,

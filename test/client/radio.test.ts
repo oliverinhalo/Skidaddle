@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Packer } from '../../src/client/adpcm';
+import { Packer } from '../../src/shared/adpcm';
 import type { ServerMsg } from '../../src/shared/protocol';
 
 type Talk = Extract<ServerMsg, { t: 'talk' }>;
@@ -57,6 +57,8 @@ const net = {
 
 vi.mock('../../src/client/net', () => ({ net }));
 vi.mock('../../src/client/fx', () => ({ play() {}, speaker: () => ctx }));
+const phone = vi.hoisted(() => ({ down: false }));
+vi.mock('../../src/client/sound', () => ({ turnedDown: () => phone.down }));
 vi.mock('../../src/client/voice', () => ({ speakUnder() {} }));
 const app = vi.hoisted(() => ({ old: false }));
 vi.mock('../../src/client/platform', () => ({ store: { get: (_: string, d: unknown) => d, set() {} }, get tooOldToTalk() { return app.old; } }));
@@ -331,6 +333,19 @@ describe('hearing others', () => {
     expect(starts).toEqual([]);
     expect(radio.get().talkers).toHaveLength(1);
     expect(radio.loudness('bob')).toBeGreaterThan(0.5);
+  });
+
+  it('knows when voices do not come out of this phone, so that the words have to do', async () => {
+    const { radio } = await start();
+    expect(radio.silent).toBe(false);
+    radio.setOn(false);
+    expect(radio.silent).toBe(true);
+    radio.setOn(true);
+    phone.down = true;
+    expect(radio.silent).toBe(true);
+    phone.down = false;
+    ctx.state = 'suspended';
+    expect(radio.silent).toBe(true);
   });
 
   it('forgets who was talking when the signal goes, and when they go quiet for good', async () => {

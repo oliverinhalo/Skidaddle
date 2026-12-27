@@ -1,4 +1,4 @@
-import { VOICE } from '../shared/protocol';
+import { VOICE } from './protocol';
 
 /** IMA ADPCM: each sample is a guess from the one before, and 4 bits that say how far off the guess was. */
 const STEPS = [

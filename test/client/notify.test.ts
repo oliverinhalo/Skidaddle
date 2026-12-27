@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const phone = vi.hoisted(() => ({ native: true, hidden: false, mini: false, sent: [] as { body: string; isExactNotification?: boolean }[] }));
+const phone = vi.hoisted(() => ({ native: true, hidden: false, mini: false, sent: [] as { id: number; body: string; isExactNotification?: boolean }[] }));
 vi.stubGlobal('navigator', {});
 vi.stubGlobal('window', { addEventListener() {} });
 vi.stubGlobal('document', {
@@ -37,4 +37,16 @@ describe('news outside the app', () => {
     expect(phone.sent).toEqual([expect.objectContaining({ body: 'Bob: over here', isExactNotification: false })]);
   });
   it('is only for the apps', async () => expect(await news({ native: false, hidden: true })).toBe(0));
+});
+
+it('lets a message that grows take the place of what came before, and no other message', async () => {
+  Object.assign(phone, { native: true, hidden: true, mini: false });
+  phone.sent.length = 0;
+  notify('Bob: behind', { as: 700_001 });
+  notify('Bob: behind you', { as: 700_001 });
+  notify('Cat: on my way');
+  await vi.dynamicImportSettled();
+  const ids = phone.sent.map((n) => n.id);
+  expect(ids[0]).toBe(ids[1]);
+  expect(ids[2]).not.toBe(ids[0]);
 });

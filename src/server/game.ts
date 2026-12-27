@@ -20,7 +20,6 @@ import {
   type Gps,
   type Happening,
   LAST_TEAM,
-  LINES_KEPT,
   LINE_LENGTH,
   type Lead,
   type Line,
@@ -46,6 +45,7 @@ import {
   RESCUE_RANGE,
   RESCUE_SAFE,
   type Role,
+  SAID_LENGTH,
   SAYINGS,
   type Saying,
   type Side,
@@ -53,6 +53,7 @@ import {
   TOUCH_DBM,
   TRAIL_PART,
   type Waiting,
+  newest,
 } from '../shared/protocol';
 import { DEFAULTS, type Settings, huntersFor, infectionOn, mergeSettings, objectivesFor, rescueOn, vipOn } from '../shared/settings';
 import { TEAM_NAMES, type Team, newTeams } from '../shared/teams';
@@ -192,6 +193,14 @@ interface Spot extends LatLng {
 /** A line, and who it was meant for when it was written. Null is everyone, later arrivals too. */
 type Kept = Line & { for: string[] | null };
 
+/** One press of a talk button, as long as the same people can hear it. */
+export interface Speech extends Omit<Line, 'text' | 'said'> {
+  /** Settled while it was said, because by the time there are words for it somebody may have changed sides. */
+  for: string[];
+  /** The round it belongs to, by when that started. */
+  round: number;
+}
+
 /** What is kept of someone whose phone was asleep when the next round was set up. */
 type Away = Pick<Player, 'id' | 'token' | 'name' | 'points' | 'hunts' | 'team'>;
 
@@ -228,6 +237,8 @@ export interface GameData {
   floor: Floor;
   lines: Kept[];
   lineId: number;
+  /** Seconds of sound that went to the speech model, in all rounds together. */
+  listened: number;
   /** Timed from the start of the round, like the routes. */
   freed: Freed[];
   /** What happened in this round, timed from its start. */
@@ -297,6 +308,9 @@ export class Game {
     d.floor ??= { speakers: [], asking: [] };
     d.lines ??= [];
     d.lineId ??= 0;
+    d.listened ??= 0;
+    // Whatever was still to come went with the server that was listening.
+    for (const l of d.lines) if (l.said) l.said = 'whole';
     d.freed ??= [];
     d.log ??= [];
     d.stops ??= [];
@@ -354,6 +368,7 @@ export class Game {
       floor: { speakers: [], asking: [] },
       lines: [],
       lineId: 0,
+      listened: 0,
       freed: [],
       log: [],
       stops: [],
@@ -889,8 +904,38 @@ export class Game {
     if (wroteAt > now) throw new Refused('Not so fast. Wait a moment, then send it again.');
     p.wroteAt = wroteAt;
     const line: Line = { id: ++d.lineId, from: p.id, name: p.name, to, text, at: now };
-    const readers = d.players.filter((q) => q === p || this.reaches(p, to, q)).map((q) => q.id);
-    d.lines = [...d.lines, { ...line, for: to === 'all' ? null : readers }].slice(-LINES_KEPT);
+    const readers = this.readers(p, to);
+    d.lines = newest([...d.lines, { ...line, for: to === 'all' ? null : readers }]);
+    for (const id of readers) this.post.push({ to: id, line });
+  }
+
+  /** Themselves, and everyone their words reach, with or without signal just now. */
+  private readers(p: Player, to: Channel): string[] {
+    return this.d.players.filter((q) => q === p || this.reaches(p, to, q)).map((q) => q.id);
+  }
+
+  /** What somebody has begun to say. Not a line until there are words for it. */
+  speech(p: Player, to: Channel, now: number): Speech {
+    return { id: 0, from: p.id, name: p.name, to, at: now, for: this.readers(p, to), round: this.d.startedAt };
+  }
+
+  /** Whether the same people still hear it. If not, the rest is a line of its own, for others. */
+  sameEars(s: Speech, p: Player): boolean {
+    return s.for.join() === this.readers(p, s.to).join();
+  }
+
+  /** The next words of it, or none and only that it is `over`. They go to whoever could hear them, and nobody else. */
+  writeDown(s: Speech, words: string, over: boolean) {
+    const { d } = this;
+    // The sides were drawn again in the meantime, and what was said to one of the old ones is gone.
+    if (s.to === 'team' && s.round !== d.startedAt) return;
+    const was = d.lines.find((l) => l.id === s.id);
+    if (s.id ? !was : !cleanLine(words)) return;
+    s.id ||= ++d.lineId;
+    const { round: _, for: readers, ...rest } = s;
+    const line: Line = { ...rest, text: cleanLine(`${was?.text ?? ''} ${words}`, SAID_LENGTH), said: over ? 'whole' : 'part' };
+    const kept = { ...line, for: readers };
+    d.lines = was ? d.lines.map((l) => (l === was ? kept : l)) : newest([...d.lines, kept]);
     for (const id of readers) this.post.push({ to: id, line });
   }
 
@@ -1111,7 +1156,7 @@ export class Game {
     d.claims = [];
     d.hunting = null;
     // Sides are drawn again, so what was said to a side goes.
-    d.lines = d.lines.filter((l) => !l.for);
+    d.lines = d.lines.filter((l) => l.to === 'all');
     d.winner = null;
     d.startedAt = d.hideUntil = d.endsAt = d.endedAt = d.nextPing = 0;
     d.players = d.players
@@ -2243,8 +2288,8 @@ export function randomId(n: number): string {
 }
 
 /** Joiners stay, as emoji and some languages are built with them. */
-function cleanLine(text: unknown): string {
+function cleanLine(text: unknown, length = LINE_LENGTH): string {
   const s = typeof text === 'string' ? text : '';
   const clean = s.replace(/(?:(?![\u200C\u200D])[\p{C}\s])+/gu, ' ').trim();
-  return /[^\p{C}\s]/u.test(clean) ? [...clean].slice(0, LINE_LENGTH).join('').trim() : '';
+  return /[^\p{C}\s]/u.test(clean) ? [...clean].slice(0, length).join('').trim() : '';
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Packer, unpack } from '../../src/client/adpcm';
+import { Packer, unpack } from '../../src/shared/adpcm';
 import { Jitter } from '../../src/client/jitter';
 import { Resampler } from '../../src/client/resample';
 import { VOICE } from '../../src/shared/protocol';

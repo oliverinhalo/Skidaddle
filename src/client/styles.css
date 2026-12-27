@@ -653,7 +653,7 @@ dialog .toasts { top: var(--top); }
   .alarm { padding-block: var(--s1); }
   .sheet-body { padding-top: var(--s1); }
   /* Two lines of news would reach down over the help button. */
-  dialog .toast:not(:last-child) { display: none; }
+  dialog .toast:has(~ .toast) { display: none; }
   /* The camera takes the left edge. Colour runs under it, words stay clear. */
   :root { --edge: calc(var(--left) * -1) 0 0; }
   .drop-line:first-child { box-shadow: var(--edge) var(--course); }
