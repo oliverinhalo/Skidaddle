@@ -44,10 +44,37 @@ const server = spawn(
   { stdio: 'ignore', detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } },
 );
 const proxy = process.env.HTTPS_PROXY && { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' };
+/**
+ * What the microphone hears: something like syllables, five a second and each at its own height. The browser's own stand-in
+ * beeps once a second, so how much of it was sent before a button was let go came down to luck.
+ */
+function babble() {
+  const [rate, seconds] = [16_000, 10];
+  const file = Buffer.alloc(44 + rate * seconds * 2);
+  file.write('RIFF', 0);
+  file.writeUInt32LE(file.length - 8, 4);
+  file.write('WAVEfmt ', 8);
+  file.writeUInt32LE(16, 16);
+  file.writeUInt16LE(1, 20);
+  file.writeUInt16LE(1, 22);
+  file.writeUInt32LE(rate, 24);
+  file.writeUInt32LE(rate * 2, 28);
+  file.writeUInt16LE(2, 32);
+  file.writeUInt16LE(16, 34);
+  file.write('data', 36);
+  file.writeUInt32LE(file.length - 44, 40);
+  for (let i = 0; i < rate * seconds; i++) {
+    const [t, syllable] = [i / rate, Math.floor((i / rate) * 5)];
+    const loud = Math.sin(Math.PI * ((t * 5) % 1)) ** 2;
+    file.writeInt16LE(Math.round(12_000 * loud * Math.sin(2 * Math.PI * (180 + ((syllable * 67) % 400)) * t)), 44 + i * 2);
+  }
+  const path = join(scratch, 'babble.wav');
+  writeFileSync(path, file);
+  return path;
+}
 const browser = await chromium.launch({
   ...(proxy ? { proxy } : {}),
-  // The microphone is a stand-in that beeps.
-  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${babble()}`],
 });
 const pages = [];
 const broken = [];
@@ -1352,13 +1379,15 @@ async function ears(page) {
       window.tracks.push(...stream.getTracks());
       return stream;
     };
-    window.loudest = 0;
+    window.loudest = window.heard = 0;
     const { start } = AudioBufferSourceNode.prototype;
     AudioBufferSourceNode.prototype.start = function (...when) {
       // Frames of speech, and not the clicks around them.
       if (this.context.state === 'running' && this.buffer.duration > 0.15) {
         const samples = this.buffer.getChannelData(0);
-        window.loudest = Math.max(window.loudest, Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length));
+        const loud = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
+        window.loudest = Math.max(window.loudest, loud);
+        if (loud > 0.01) window.heard++;
       }
       return start.apply(this, when);
     };
@@ -1366,10 +1395,10 @@ async function ears(page) {
   return Object.assign(page, {
     /** Frames of somebody's voice since the last time this was asked. */
     voices: () => got.splice(0).filter((m) => typeof m !== 'string').length,
-    /** Not just that a voice came, but that it was played, and was more than silence. */
+    /** Not just that a voice came, but that it was played, and was more than silence. Long enough for a word. */
     hears: async () => {
-      await page.evaluate(() => void (window.loudest = 0));
-      await page.waitForFunction(() => window.loudest > 0.01);
+      await page.evaluate(() => void (window.heard = 0));
+      await page.waitForFunction(() => window.heard >= 3);
     },
     quiet: () => page.waitForFunction(() => !document.querySelector('.on-air')),
     micOn: () => page.evaluate(() => window.tracks.some((t) => t.readyState === 'live')),
@@ -1492,8 +1521,7 @@ async function talk() {
   await long.waitFor();
   assert.equal(await bob.getByRole('button', { name: 'Runners can hear you', pressed: true }).count(), 1, 'there were no words until the talk was over');
   model.words = 'and one is coming your way.';
-  // The microphone only beeps now and then, and this has to be long enough for a few.
-  await bob.waitForTimeout(2500);
+  await cat.hears();
   await bob.mouse.up();
   await long.getByText('Two of them went past the bandstand, and one is coming your way.').waitFor();
   assert.equal(await long.count(), 1, 'one talk became more than one line');
