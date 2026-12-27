@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import {
   type ClientMsg,
   type GameEvent,
+  type GameInfo,
   type Line,
   type LivePositions,
   type Replay,
@@ -121,7 +122,7 @@ class Net {
         const res = await fetch(`${SERVER}/api/games/${code}`);
         if (res.status === 404) this.remember(code, null);
         if (!res.ok) continue;
-        const { phase, practice } = (await res.json()) as { phase: string; practice: boolean };
+        const { phase, practice } = (await res.json()) as GameInfo;
         if (!practice && phase !== 'ended') return code;
       }
     } catch {
@@ -171,11 +172,12 @@ class Net {
     this.open({ t: 'join', name, hostKey });
   }
 
-  async exists(code: string): Promise<boolean> {
+  /** The game with this code, if there is one. */
+  async find(code: string): Promise<GameInfo | null> {
     const res = await fetch(`${SERVER}/api/games/${code}`);
-    if (res.status === 404) return false;
+    if (res.status === 404) return null;
     if (!res.ok) throw new Error('Could not reach the server. Check your signal.');
-    return true;
+    return (await res.json()) as GameInfo;
   }
 
   join(name: string) {

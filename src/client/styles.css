@@ -191,6 +191,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .notice { padding: var(--s4) var(--gap); background: var(--sun); color: #111; font-weight: 620; }
 .home-join { padding: var(--s5) var(--gap); display: grid; gap: var(--s5); }
 .home-join .joining { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--s1) var(--s3); }
+.home-join .joining small { flex-basis: 100%; }
 .home-join .joining .code { font-size: var(--t-title); line-height: 0.9; }
 .rejoin { padding: var(--s5) var(--gap) var(--s4); display: grid; gap: var(--s3); font-size: var(--t-lead); font-weight: 700; font-stretch: 84%; }
 .loading { height: 100dvh; display: grid; place-items: center; font-weight: 620; }

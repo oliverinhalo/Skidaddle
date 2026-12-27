@@ -226,15 +226,28 @@ export function Sheet({ title, onClose, children, className = '' }: {
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   /** Where the press began. One that slides off a button or out of a text is not meant to close anything. */
-  const pressed = useRef<EventTarget>(null);
+  const pressed = useRef<{ on: Element; x: number; y: number; early: boolean } | null>(null);
   const id = useId();
   useDialog(ref);
   useBack(onClose);
   return (
     <dialog ref={ref} className={`sheet ${className}`} aria-labelledby={id}
       onCancel={(e) => { e.preventDefault(); if (e.target === ref.current) onClose(); }}
-      onPointerDown={(e) => void (pressed.current = e.target)}
-      onClick={(e) => e.target === ref.current && pressed.current === ref.current && onClose()}>
+      onPointerDown={(e) => {
+        const on = e.target as Element;
+        pressed.current = { on, x: e.clientX, y: e.clientY, early: ref.current!.getAnimations().length > 0 };
+      }}
+      onClickCapture={(e) => {
+        // While the sheet slides up, a button leaves the finger that pressed it, and the tap would go to whatever is there instead.
+        const { on, x, y, early } = pressed.current ?? {};
+        const meant = early && on!.closest<HTMLElement>('button, a');
+        if (!meant || !e.detail || meant.contains(e.target as Node) || Math.hypot(e.clientX - x!, e.clientY - y!) > 12) return;
+        e.stopPropagation();
+        e.preventDefault();
+        pressed.current = null;
+        meant.click();
+      }}
+      onClick={(e) => e.target === ref.current && pressed.current?.on === ref.current && !pressed.current.early && onClose()}>
       <div className="sheet-body">
         <header>
           <h2 id={id} tabIndex={-1}>{title}</h2>

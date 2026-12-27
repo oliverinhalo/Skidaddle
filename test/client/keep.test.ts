@@ -25,6 +25,15 @@ describe('a map that shows the whole zone', () => {
     expect(moved.filter(Boolean)).toHaveLength(1);
   });
 
+  it('closes in at once when the phone has been turned', () => {
+    expect(keeper.moves(is, closer(0.5), 0)).toBe(false);
+    keeper.hurry();
+    expect(keeper.moves(is, closer(0.5), 500)).toBe(true);
+    keeper.hurry();
+    expect(keeper.moves(is, is, 1000)).toBe(false);
+    expect(keeper.moves(is, closer(0.5), 1500)).toBe(false);
+  });
+
   it('is not moved to and fro by a line in the panel that comes and goes', () => {
     for (let t = 0; t < 60_000; t += 500) expect(keeper.moves(is, t % 6000 < 3000 ? closer(0.4) : is, t)).toBe(false);
   });

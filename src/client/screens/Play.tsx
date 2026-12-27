@@ -28,6 +28,7 @@ import { canSpeak, setVoice, speak, voiceOn } from '../voice';
 import { BackgroundLine } from './Background';
 import { CatchSheet, ClaimSheets, GrabAlarm } from './Catching';
 import { Compass, LeadReadout, NO_PING } from './Compass';
+import { Latecomer } from './Latecomer';
 import { ObjectiveLine, useHeld } from './objectives';
 import { CaughtScreen, FreeScreen, RescueLine, useRescues } from './Rescue';
 import { useSoundWarning } from './Sound';
@@ -494,6 +495,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       </div>
 
       <div ref={panel} className="panel play">
+        <Latecomer state={state} />
         {pause ? <>{talk}
           <PausePanel state={state} me={me} bearingOf={map.map.getBearing()} onPick={(at) => { setFollow(false); map.goTo(at, 16.5); }} />
         </> : <>
@@ -531,7 +533,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
         ) : (
           <p className="watching">{waiting && game.teams ? <><b>{friendsFree} of your team {friendsFree === 1 ? 'is' : 'are'} still free.</b> <span>If everyone is caught, your team is out.</span></> : waiting ? <><b>{left} runner{left === 1 ? ' is' : 's are'} still free.</b> <span>If everyone is caught, the hunters win.</span></>
             : players.find((p) => p.id === you.id)?.startRole === 'out'
-            ? 'This game started without you. Ask the host to give you a side and the map comes alive.'
+            ? `This game started without you. ${you.host ? 'Give yourself a side in the menu' : `${byId.get(game.hostId)?.name ?? 'The host'} can give you a side`}, and the map comes alive.`
             : 'You are out of this one. Watch the hunt from here.'}</p>
         )}
         {you.role === 'out' && talk}
@@ -539,7 +541,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       </div>
 
       {!pause && deadline - now < 11_500 && <LastSeconds at={deadline} ground={map.ground} />}
-      <RoleReveal role={mySide(state)} startedAt={game.startedAt} waits={game.hideUntil > game.startedAt} now={now} objectives={objectivesFor(game.settings)}
+      <RoleReveal role={mySide(state)} startedAt={game.startedAt} waits={game.hideUntil > now} now={now} objectives={objectivesFor(game.settings)}
         vip={vipOn(game.settings) ? (game.vip === you.id ? 'you' : byId.get(game.vip!)?.name ?? 'someone') : undefined}
         team={myTeam(state)?.name} against={game.teams?.list[game.teams.hunting].name} />
       {(open === 'team' || open === 'all') && <TalkSheet state={state} start={open} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
@@ -744,11 +746,12 @@ function RoleReveal({ role, startedAt, waits, now, objectives, vip, team, agains
   const [shown, setShown] = useState<{ role: Role; turned: boolean } | null>(null);
   const last = useRef<Role | null>(null);
   useEffect(() => {
-    const first = last.current === null;
+    const before = last.current;
+    const first = before === null;
     const changed = last.current !== role;
     last.current = role;
     if (role === 'out' || !changed || (first && now - startedAt > REVEAL)) return;
-    setShown({ role, turned: !first });
+    setShown({ role, turned: !first && before !== 'out' });
     const id = setTimeout(() => setShown(null), REVEAL);
     return () => clearTimeout(id);
   }, [role]);

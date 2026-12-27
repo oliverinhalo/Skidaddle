@@ -223,6 +223,17 @@ it('carries on after an update, with the routes a version before kept another wa
   }
 });
 
+it('tells whoever has the code whose game it is and how far it has got, and nothing else', async () => {
+  await begin(3, { headStart: 0 });
+  const [ada] = phones;
+  await sleep(180);
+  expect(room.object.info()).toEqual({ phase: 'active', practice: false, host: ada.state.players.find((p) => p.id === ada.state.game.hostId)!.name, players: 3, full: false, ago: expect.closeTo(180_000, -4) });
+  await ada.say({ t: 'end' });
+  expect(room.object.info()).toMatchObject({ phase: 'ended', players: 3 });
+  await ada.say({ t: 'again' });
+  expect(room.object.info()).toMatchObject({ phase: 'lobby', players: 3, ago: 0 });
+});
+
 it('hands a lobby on while it sleeps, and forgets a finished game', async () => {
   await begin(2, { headStart: 0 });
   const [ada, bob] = phones;

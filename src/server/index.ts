@@ -4,6 +4,8 @@ import {
   CODE_LENGTH,
   type Channel,
   type ClientMsg,
+  type GameInfo,
+  MAX_PLAYERS,
   type Replay,
   type Role,
   type ServerMsg,
@@ -220,9 +222,17 @@ export class GameRoom extends DurableObject<Env> {
     this.ctx.storage.sql.exec('INSERT INTO trail VALUES (?)', JSON.stringify(steps));
   }
 
-  info() {
+  info(): GameInfo | null {
     const d = this.game?.d;
-    return d ? { code: d.code, phase: d.phase, players: d.players.length, practice: d.practice } : null;
+    if (!d) return null;
+    const { phase, practice, players } = d;
+    return {
+      phase, practice,
+      host: players.find((p) => p.id === d.hostId)?.name ?? '',
+      players: players.length,
+      full: players.length >= MAX_PLAYERS,
+      ago: phase === 'lobby' ? 0 : Date.now() - d.startedAt,
+    };
   }
 
   /** Used by the native apps while backgrounded, when their WebSocket may be asleep. */

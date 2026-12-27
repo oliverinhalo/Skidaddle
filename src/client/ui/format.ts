@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { GameInfo } from '../../shared/protocol';
 import type { Circle, Zone } from '../../shared/zone';
 import { net } from '../net';
 
@@ -37,6 +38,15 @@ export function seconds(s: number): string {
 
 export const minutes = (m: number) =>
   m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+
+/** What it means to join now. */
+export function aboutGame({ phase, players, full, ago }: GameInfo): string {
+  if (full) return `It is full, with ${players} players.`;
+  if (phase === 'ended') return 'It is over. Join for the next one.';
+  if (phase === 'lobby') return players === 1 ? 'You are the first to arrive.' : `${players} players are here. It has not begun.`;
+  const began = ago < 60_000 ? 'It has just begun' : `It began ${minutes(Math.floor(ago / 60_000))} ago`;
+  return `${began}, so you watch first.`;
+}
 
 /** Server time, refreshed on an interval. */
 export function useClock(every = 500): number {

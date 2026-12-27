@@ -172,6 +172,7 @@ export class MapEngine {
     this.map.on('click', (e) => !this.held && this.onTap?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }));
     this.watchHolds(el);
     this.map.on('dragstart', () => this.onPan?.());
+    this.map.on('resize', () => this.keeper.hurry());
     this.map.on('movestart', (e) => e.originalEvent && (this.whole = null));
     this.map.on('rotate', () => this.turnHeadings());
     this.map.on('move', () => this.draw());

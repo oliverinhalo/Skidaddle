@@ -9,6 +9,18 @@ export type Pin = 'auto' | 'hunter' | 'runner';
 export type Gps = 'none' | 'ok' | 'denied';
 export type Side = 'hunters' | 'runners';
 
+/** What someone with the code can know about a game before they join it. */
+export interface GameInfo {
+  phase: Phase;
+  practice: boolean;
+  /** The host's name. */
+  host: string;
+  players: number;
+  full: boolean;
+  /** Milliseconds since it began, if it has. */
+  ago: number;
+}
+
 /** A frozen position handed to the other side. */
 export interface Ping extends LatLng {
   at: number;

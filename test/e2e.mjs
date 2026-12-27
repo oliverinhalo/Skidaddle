@@ -193,6 +193,8 @@ async function door() {
   await bob.locator('.scanner video').waitFor();
   await bob.locator('.joining .code').waitFor();
   assert.equal(await bob.locator('.joining .code').textContent(), code);
+  await bob.getByText('Ada’s game').waitFor();
+  await bob.getByText('You are the first to arrive.').waitFor();
   assert.ok(await bob.evaluate(() => window.camera.getTracks().every((track) => track.readyState === 'ended')), 'the camera is still on');
   await bob.getByLabel('Your name').fill('Bob');
   await bob.press('Join game');
@@ -624,7 +626,16 @@ async function rounds() {
 
   // Somebody who comes now gets no replay, but the map does show where they will play.
   const late = await phone('late', { at: metres(0, 100) });
+  let answer;
+  await late.route('**/api/games/*', (route) => void (answer = () => route.continue()));
   await late.goto(`${SITE}/${code}`);
+  const top = async () => (await late.locator('.joining').boundingBox()).y;
+  await late.getByText('You are joining').waitFor();
+  while (!answer) await late.waitForTimeout(50);
+  const before = await top();
+  answer();
+  await late.getByText('It is over. Join for the next one.').waitFor();
+  assert.equal(await top(), before, 'the code jumped when the answer came');
   await late.getByLabel('Your name').fill('Late');
   await late.press('Join game');
   await late.locator('.latecomer').waitFor();
@@ -984,14 +995,21 @@ async function rescue() {
     await bob.press('Caught?');
     return bob.locator('.tag-code').textContent();
   };
-  const type = async (tag) => {
-    await ada.press('Their code');
+  const enter = async (tag) => {
+    // Tapped while the sheet slides up. By the time the finger lifts, somebody's name is under it.
+    const sliding = await ada.addStyleTag({ content: '.sheet[open] { animation-play-state: paused; animation-delay: -0.05s; }' });
+    await ada.press('Catch a runner');
+    const { x, y } = await ada.getByRole('button', { name: 'Their code' }).boundingBox();
+    const finger = await ada.context().newCDPSession(ada);
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 20, y: y + 20 }] });
+    await sliding.evaluate((style) => void (style.textContent = style.textContent.replace('0.05s', '0.15s')));
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sliding.evaluate((style) => style.remove());
     for (const digit of tag) await ada.locator('.keypad').getByRole('button', { name: digit, exact: true }).click();
   };
   await ada.stand(150, 5);
   const tag = await showTag();
-  await ada.press('Catch a runner');
-  await type(tag);
+  await enter(tag);
 
   // Bob is told to stay put, and nothing about where Cat is.
   await bob.getByRole('heading', { name: 'Stay where you are' }).waitFor();
@@ -1056,8 +1074,7 @@ async function rescue() {
   assert.notEqual(again, tag, 'the old code still works');
   await bob.screenshot({ path: `${SHOTS}/freed.png` });
   assert.equal(await bob.locator('.reveal').count(), 0, 'told they are a runner all over again');
-  await ada.press('Catch a runner');
-  await type(again);
+  await enter(again);
   await ada.locator('.problem').getByText(/^Bob was only just set free\. Wait \d+ seconds?\.$/).waitFor();
   assert.equal(await ada.locator('.toast', { hasText: 'only just set free' }).count(), 0, 'the same problem was told twice');
   await ada.press('Close');
@@ -1066,8 +1083,7 @@ async function rescue() {
   await bob.locator('.free-band').getByText(again).waitFor();
   await bob.locator('.map-tools').getByRole('button', { name: 'Follow me' }).waitFor();
   await bob.locator('.free-band').waitFor({ state: 'detached', timeout: 25_000 });
-  await ada.press('Catch a runner');
-  await type(again);
+  await enter(again);
   await bob.getByRole('heading', { name: 'Stay where you are' }).waitFor();
   await ada.press('Menu');
   await ada.press('End game');
@@ -1146,6 +1162,27 @@ async function teams() {
   await dan.getByText('Bob: Hunter near me').waitFor();
   assert.equal(await cat.getByText('Bob: Hunter near me').count(), 0, 'another team heard it');
 
+  // Eve comes late, and the host puts them on the side that hunts without leaving the map.
+  const eve = await phone('teams-eve', { at: metres(0, 20) });
+  await eve.goto(`${SITE}/${code}`);
+  await eve.getByText(/^It has just begun|^It began 1 min ago/).waitFor();
+  await eve.getByLabel('Your name').fill('Eve');
+  await eve.press('Join game');
+  await eve.getByText('This game started without you. Ada can give you a side').waitFor();
+  const line = ada.getByRole('group', { name: 'A side for Eve' });
+  await line.waitFor();
+  assert.equal(await bob.getByText('came late').count(), 0, 'somebody else was asked to give Eve a side');
+  await ada.screenshot({ path: `${SHOTS}/came-late.png` });
+  await line.getByRole('button', { name: 'Hunter' }).click();
+  await eve.locator('.reveal').getByText(/^You are with Blue\./).waitFor();
+  await line.waitFor({ state: 'detached' });
+  await ada.locator('.pip-hunter').getByText('Eve').waitFor();
+  // Someone who only wants to look is left to that.
+  const fay = new WebSocket(`ws://localhost:${PORT}/api/games/${code}/ws`);
+  fay.onopen = () => fay.send(JSON.stringify({ t: 'join', name: 'Fay' }));
+  await ada.press('Let Fay watch');
+  await ada.getByText('Fay came late').waitFor({ state: 'detached' });
+
   const grab = async (page) => {
     await page.press('Caught?');
     const tag = await page.locator('.tag-code').textContent();
@@ -1174,7 +1211,7 @@ async function teams() {
   await team(bob, 'Green').getByText('Hunts').waitFor();
   await ada.press('Badgers runs. Let them hunt.');
   await team(bob, 'Badgers').getByText('Hunts').waitFor();
-  await team(bob, 'Blue').getByText('1 player · 3 points').waitFor();
+  await team(bob, 'Blue').getByText('2 players · 3 points').waitFor();
   await ada.press('Start the game');
   await cat.locator('.side-chip').getByText('Hunter').waitFor();
   await bob.locator('.side-chip').getByText('Runner').waitFor();

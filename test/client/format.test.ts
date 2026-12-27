@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { initialOf, metres, wide } from '../../src/client/ui/format';
+import type { GameInfo } from '../../src/shared/protocol';
+import { aboutGame, initialOf, metres, wide } from '../../src/client/ui/format';
 
 vi.hoisted(() => vi.stubGlobal('navigator', { language: 'en-GB' }));
 vi.mock('../../src/client/net', () => ({ net: {} }));
@@ -8,6 +9,16 @@ it('rounds the size of a zone, but not how far away something is', () => {
   expect([555, 600, 1000, 83, 97, 326].map(wide)).toEqual(['560 m', '600 m', '1.0 km', '85 m', '95 m', '330 m']);
   expect(wide(996)).toBe('1.0 km');
   expect(metres(83)).toBe('83 m');
+});
+
+it('says at the door what joining now means', () => {
+  const about = (over: Partial<GameInfo>) => aboutGame({ phase: 'lobby', practice: false, host: 'Ada', players: 4, full: false, ago: 0, ...over });
+  expect(about({})).toBe('4 players are here. It has not begun.');
+  expect(about({ players: 1 })).toBe('You are the first to arrive.');
+  expect(about({ phase: 'hiding', ago: 40_000 })).toBe('It has just begun, so you watch first.');
+  expect(about({ phase: 'active', ago: 12.8 * 60_000 })).toBe('It began 12 min ago, so you watch first.');
+  expect(about({ phase: 'ended', ago: 40 * 60_000 })).toBe('It is over. Join for the next one.');
+  expect(about({ phase: 'active', players: 50, full: true })).toBe('It is full, with 50 players.');
 });
 
 it('shows one whole character for somebody', () => {
