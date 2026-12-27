@@ -514,9 +514,12 @@ async function rounds() {
   await bob.stand(50, 20);
   await bob.locator('.alarm').waitFor({ state: 'detached' });
 
+  // Pressed while the menu is still sliding up, as somebody in a hurry does. It is stopped on its way for as long as that takes.
+  const halfway = await bob.addStyleTag({ content: '.sheet[open] { animation-play-state: paused; animation-delay: -0.12s; }' });
   await bob.press('Menu');
   await bob.getByRole('button', { name: 'Hold if you need help' }).hover();
   await bob.mouse.down();
+  await halfway.evaluate((style) => style.remove());
   await bob.getByText('Everyone can see you').waitFor();
   await bob.mouse.up();
   await ada.getByRole('button', { name: /^Bob needs help .* away$/ }).waitFor();

@@ -172,6 +172,7 @@ export function IconButton({ icon, label, onClick, className = '', turn }: {
   );
 }
 
+/** Only lifting the finger lets go. Somebody in a hurry presses while the sheet is still sliding up, and the button leaves their finger behind. */
 export function HoldButton({ children, onHeld, className = '' }: {
   children: ReactNode; onHeld: () => void; className?: string;
 }) {
@@ -193,7 +194,14 @@ export function HoldButton({ children, onHeld, className = '' }: {
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <button type="button" className={`button hold ${holding ? 'holding' : ''} ${className}`}
-      onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}
+      onPointerDown={(e) => {
+        if (e.button) return;
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch { /* It had already gone. */ }
+        start();
+      }}
+      onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && !e.repeat && start()} onKeyUp={stop} onBlur={stop}
       onContextMenu={(e) => e.preventDefault()}>
       <span>{children}</span>

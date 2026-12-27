@@ -1113,6 +1113,15 @@ describe('objectives', () => {
     expect(game.d.winner).toBe('runners');
   });
 
+  it('is not got away with when the host ends the game before all are taken', () => {
+    begin({ objectives: 2 });
+    wait(31);
+    stand(cat, open()[0], 15);
+    send(ada, { t: 'end' });
+    expect(game.d.winner).toBe('runners');
+    expect(Object.fromEntries(view(ada).players.map((p) => [p.name, p.points]))).toEqual({ Ada: 0, Bob: 0, Cat: 1 });
+  });
+
   it('moves one that nobody can reach, though never from under anyone, and waits through a pause', () => {
     begin({ objectives: 3 });
     const first = open().map((o) => o.id);

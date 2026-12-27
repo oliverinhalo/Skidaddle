@@ -1865,6 +1865,8 @@ export class Game {
     d.endedAt = now;
     d.claims = [];
     const earned = new Map<Player, number>();
+    // Getting away takes every objective, also when the host ends it early or the hunters go home.
+    const left = !!d.objectives && d.objectives.taken < d.objectives.total;
     for (const p of d.players) {
       p.exposed = false;
       p.outsideSince = null;
@@ -1872,8 +1874,7 @@ export class Game {
       p.safeUntil = 0;
       p.grab = null;
       p.heard = {};
-      // Hiding until the end is not getting away if they left the objectives.
-      const away = winner === 'runners' && p.startRole === 'runner' && p.caughtAt === null;
+      const away = winner === 'runners' && p.startRole === 'runner' && p.caughtAt === null && !left;
       const prize = winner === 'hunters' && !!d.vip && this.player(d.vip)?.caughtBy === p.id;
       earned.set(p, p.catches * POINTS.catch + p.took * POINTS.objective + p.rescues * POINTS.rescue + (away ? POINTS.away : 0) + (prize ? POINTS.vip : 0));
       p.points += earned.get(p)!;
