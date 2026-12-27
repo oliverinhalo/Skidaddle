@@ -1,5 +1,5 @@
 import { type LatLng, distance } from '../shared/geo';
-import { type PublicPlayer, RESCUE_RANGE, type Role, type StateMsg } from '../shared/protocol';
+import { type GameEvent, type PublicPlayer, RESCUE_RANGE, type Role, type StateMsg } from '../shared/protocol';
 import type { Pip } from './map/engine';
 import { nearestOf, onIt } from './objectives';
 import { withMe } from './teams';
@@ -12,6 +12,10 @@ export const sideOf = (p: Pick<PublicPlayer, 'role' | 'waiting'>): Role => (p.wa
 /** Whether I was caught and can still be set free. */
 export const amWaiting = ({ you, players }: Pick<StateMsg, 'you' | 'players'>) => players.some((p) => p.id === you.id && p.waiting);
 export const mySide = (s: Pick<StateMsg, 'you' | 'players'>): Role => (amWaiting(s) ? 'runner' : s.you.role);
+
+/** For whoever is on the move. Someone who has to stay where they are has no map to see it on. */
+const AFOOT = new Set<GameEvent['kind']>(['pinged', 'ghosted', 'zone', 'closing', 'dropped', 'looted', 'exposed', 'marked']);
+export const isNews = (e: Pick<GameEvent, 'kind'>, s: Pick<StateMsg, 'you' | 'players'>) => !amWaiting(s) || !AFOOT.has(e.kind);
 
 /** The server's own rule, which forgives a phone that is not sure where it is. */
 export const beside = (me: LatLng & { acc: number }, spot: LatLng) => distance(me, spot) <= RESCUE_RANGE + Math.min(15, me.acc / 2);

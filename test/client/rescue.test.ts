@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Holding } from '../../src/client/objectives';
-import { amWaiting, beside, friendFirst, friendsWaiting, mySide, sideOf, waitingPips } from '../../src/client/rescue';
+import { amWaiting, beside, friendFirst, friendsWaiting, isNews, mySide, sideOf, waitingPips } from '../../src/client/rescue';
 import { offset } from '../../src/shared/geo';
 import { RESCUE_HOLD, type StateMsg } from '../../src/shared/protocol';
 
@@ -27,6 +27,15 @@ describe('being caught, but not for good', () => {
     mine.players[0].waiting = true;
     expect([amWaiting(mine), mySide(mine)]).toEqual([true, 'runner']);
     expect(mySide(state('hunter', [bob]))).toBe('hunter');
+  });
+
+  it('keeps back news that only matters to whoever can move', () => {
+    const mine = state('out', []);
+    const told = () => (['pinged', 'closing', 'dropped', 'caught', 'freed', 'paused'] as const).filter((kind) => isNews({ kind }, mine));
+    // Somebody who is out for good watches the map.
+    expect(told()).toEqual(['pinged', 'closing', 'dropped', 'caught', 'freed', 'paused']);
+    mine.players[0].waiting = true;
+    expect(told()).toEqual(['caught', 'freed', 'paused']);
   });
 });
 

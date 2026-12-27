@@ -15,9 +15,9 @@ import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
 import { endCall } from '../objectives';
 import { SERVER, native } from '../platform';
-import { amWaiting, mySide } from '../rescue';
+import { amWaiting, isNews, mySide } from '../rescue';
 import { standingLine, standings, withMe } from '../teams';
-import { clearToasts, toast } from '../ui/kit';
+import { clearNews, clearToasts, toast } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { speak } from '../voice';
 import { followWitness } from '../witness';
@@ -51,6 +51,7 @@ export function Game({ state }: { state: StateMsg }) {
   const toKeep = game.zone && game.phase !== 'ended' && !game.practice && link === 'open' ? JSON.stringify(game.zone) : '';
   useEffect(() => (map && toKeep ? keepMap(JSON.parse(toKeep) as Zone, map.askAgain) : undefined), [map, toKeep]);
   useEffect(() => net.onEvent(announce), []);
+  useEffect(clearNews, [running, game.phase === 'ended']);
   useEffect(followGame, []);
   useEffect(followWitness, []);
   useEffect(followBackground, []);
@@ -161,12 +162,15 @@ const WHY: Record<Proof, string> = {
 function announce(e: GameEvent, s: StateMsg) {
   const mine = (id: string | null) => id === s.you.id;
   const name = (id: string | null) => s.players.find((p) => p.id === id)?.name ?? 'Someone';
-  const say = (text: string, tone?: Parameters<typeof toast>[1]) => {
-    toast(text, tone);
+  // The result says it all, and the last thing to happen would only cover it.
+  const show = (text: string, tone?: Parameters<typeof toast>[1], still = false) => (still || s.game.phase !== 'ended') && toast(text, tone);
+  const say = (text: string, tone?: Parameters<typeof toast>[1], still?: boolean) => {
+    show(text, tone, still);
     notify(text);
     // Pings and the zone edge have better words of their own. See the callouts in Play.
     if (e.kind !== 'pinged' || s.you.role === 'runner') speak(text);
   };
+  if (!isNews(e, s)) return;
   switch (e.kind) {
     case 'joined':
       if (s.game.phase !== 'lobby') return;
@@ -204,14 +208,14 @@ function announce(e: GameEvent, s: StateMsg) {
       return say(mine(e.id) ? 'You slipped that ping' : `${name(e.id)} slipped that ping`, 'runner');
     case 'scan':
       play('scan');
-      return toast(mine(e.id) ? 'Scan sent' : `${name(e.id)} used a scan`, 'hunter');
+      return show(mine(e.id) ? 'Scan sent' : `${name(e.id)} used a scan`, 'hunter');
     case 'dropped':
       play('drop');
       return say('A supply drop has landed. First one there gets it.', 'warn');
     case 'looted':
       if (e.id && e.what) {
         play(mine(e.id) ? 'back' : 'tap');
-        return toast(`${mine(e.id) ? 'You' : name(e.id)} picked up ${PRIZE[e.what]}`, mine(e.id) ? 'warn' : 'plain');
+        return show(`${mine(e.id) ? 'You' : name(e.id)} picked up ${PRIZE[e.what]}`, mine(e.id) ? 'warn' : 'plain');
       }
       return say(e.side === 'runners' ? 'A runner took the supply drop' : 'A hunter took the supply drop', e.side === 'runners' ? 'runner' : 'hunter');
     case 'taken': {
@@ -230,7 +234,7 @@ function announce(e: GameEvent, s: StateMsg) {
       play('said');
       return say(`${name(e.id)} marked a spot`, s.you.role === 'hunter' ? 'hunter' : 'runner');
     case 'zone':
-      return e.stage > 1 ? toast('The next zone is on the map') : undefined;
+      return e.stage > 1 ? show('The next zone is on the map') : undefined;
     case 'closing':
       play('back');
       return say('The zone is closing', 'warn');
@@ -239,7 +243,7 @@ function announce(e: GameEvent, s: StateMsg) {
       return;
     case 'back':
       play('back');
-      return toast('Back in play');
+      return show('Back in play');
     case 'exposed':
       if (mine(e.id)) {
         const text = `Hunters can see you live until you get ${e.off ? 'out' : 'back in'}`;
@@ -253,7 +257,7 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'freeing':
       // A hunter may be standing right beside them, so nothing is said out loud on their phone.
       if (mine(e.id)) return nudge();
-      return mine(e.by) ? undefined : toast(`${name(e.by)} is setting ${name(e.id)} free`, 'runner');
+      return mine(e.by) ? undefined : show(`${name(e.by)} is setting ${name(e.id)} free`, 'runner');
     case 'freed':
       if (mine(e.id)) {
         const text = `${name(e.by)} set you free. Nobody can catch you for 20 seconds.`;
@@ -297,7 +301,8 @@ function announce(e: GameEvent, s: StateMsg) {
       const caught = s.players.find((p) => p.id === e.id);
       if (e.how === 'left') return;
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
-      if (e.how === 'host') return say(`${who} ${SIDES[caught?.role ?? 'out']}`);
+      // Nobody was caught, so without this nobody would know why it is over.
+      if (e.how === 'host') return say(`${who} ${SIDES[caught?.role ?? 'out']}`, undefined, true);
       return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}${e.vip === false && s.you.role === 'hunter' ? '. Not the VIP.' : ''}`, 'hunter');
     }
     case 'vip': {
@@ -305,7 +310,7 @@ function announce(e: GameEvent, s: StateMsg) {
       play('alert');
       const text = mine(e.id) ? 'You are the VIP now. Do not get caught.' : `${name(e.id)} is the VIP now`;
       notify(text);
-      return toast(text, 'warn');
+      return show(text, 'warn');
     }
     case 'wiped': {
       const team = s.game.teams?.list[e.team];
@@ -318,7 +323,9 @@ function announce(e: GameEvent, s: StateMsg) {
       const side = me?.startRole === 'hunter' ? 'hunters' : 'runners';
       play(side === e.winner ? 'win' : 'lose');
       const line = s.game.teams ? ` ${standingLine(standings(s))}.` : '';
-      return notify(line.length > 2 ? `${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}` : endCall(s.game, s.players));
+      const text = line.length > 2 ? `${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}` : endCall(s.game, s.players);
+      notify(text);
+      return speak(text, true);
     }
   }
 }

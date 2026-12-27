@@ -513,6 +513,7 @@ async function rounds() {
   await ada.screenshot({ path: `${SHOTS}/paused.png` });
   await ada.press('Carry on');
   await bob.locator('.paused').waitFor({ state: 'detached' });
+  await bob.getByText('The game is back on').first().waitFor();
   await ada.locator('.pip-runner').first().waitFor({ state: 'detached' });
 
   // A record from an older version, with a part of it broken. It is put in now because a best is told only once.
@@ -523,6 +524,7 @@ async function rounds() {
     await ada.press('End game');
     await ada.press('End it for everyone');
     await ada.getByRole('heading', { name: 'Runners win' }).waitFor();
+    for (const page of [ada, bob]) assert.deepEqual(await page.locator('.toast').allTextContents(), [], 'news of the game is on top of the result');
     if (round === 2) break;
     await bob.getByText('Your longest time free yet').waitFor();
     assert.equal(await ada.locator('.best').count(), 0, 'a first game was called a best');
@@ -845,6 +847,7 @@ async function vip() {
   await caught(star, isBob ? 150 : -150);
   await Promise.all([ada, bob, cat].map((page) => page.getByText(new RegExp(`^${name}, the VIP, was caught in `)).first().waitFor()));
   await ada.getByRole('heading', { name: 'Hunters win' }).waitFor();
+  for (const page of [ada, bob, cat]) assert.deepEqual(await page.locator('.toast').allTextContents(), [], 'the last news of the game is on top of the result');
   await ada.getByText('VIP. Caught at').waitFor();
   await star.press('Leave');
   await star.getByRole('button', { name: 'Start a game' }).waitFor();
@@ -981,6 +984,8 @@ async function rescue() {
   await ada.press('End game');
   await ada.press('End it for everyone');
   await ada.getByText(/set free once/).waitFor();
+  // For a phone in a pocket.
+  await bob.heard(/Runners win!$/);
   await ada.getByRole('button', { name: /^First caught, .*Bob/ }).waitFor();
   await bob.screenshot({ path: `${SHOTS}/rescue-results.png` });
 }
