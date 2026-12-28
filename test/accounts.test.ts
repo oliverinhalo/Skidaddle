@@ -101,7 +101,7 @@ describe('account storage', () => {
     expect(await store.adminForSession('session-hash')).toBe(true);
     expect(await store.adminForSession('bad-session')).toBe(false);
     expect(store.availableHostPasses('user-1')).toBe(1);
-    expect(store.consumeHostPass('user-1', 'admin@example.com', 'GAME1')).toBe(true);
+    expect(store.claimHostPass('user-1', 'GAME1')).toBe(true);
     expect(store.availableHostPasses('user-1')).toBe(0);
     store.createChallenge('challenge-2', 'user-1', 'next-hash', Date.now() + 60_000);
     await store.verifyChallenge('challenge-2', 'next-hash', 'session-2', Date.now() + 60_000);
@@ -176,7 +176,7 @@ describe('account storage', () => {
     expect(store.searchAccounts('player')).toEqual([{
       name: 'Player', email: 'player@example.com', lifetime: 1, gamePasses: 3, paidGamePasses: 2,
     }]);
-    expect(store.consumeHostPass('player', 'player@example.com', 'GAME1')).toBe(true);
+    expect(store.claimHostPass('player', 'GAME1')).toBe(true);
     expect(store.revokeHostingAccess('player@example.com')).toBe(true);
     expect(store.hasLifetimePass('player', 'player@example.com')).toBe(false);
     expect(store.availableHostPasses('player')).toBe(0);
@@ -196,7 +196,8 @@ describe('account storage', () => {
     expect(store.completePayment('sumup-game', 50, 'GBP')).toBe(true);
     expect(store.completePayment('sumup-game', 50, 'GBP')).toBe(true);
     expect(store.availableHostPasses('player')).toBe(2);
-    expect(store.consumeHostPass('player', 'player@example.com', 'GAME2')).toBe(true);
+    expect(store.claimHostPass('player', 'GAME2:1')).toBe(true);
+    expect(store.claimHostPass('player', 'GAME2:1')).toBe(true);
     expect(store.availableHostPasses('player')).toBe(1);
     expect(store.completePayment('sumup-game', 500, 'GBP')).toBe(false);
 
@@ -204,7 +205,7 @@ describe('account storage', () => {
     store.setPaymentReference('payment-life', 'sumup-life');
     expect(store.completePayment('sumup-life', 500, 'GBP')).toBe(true);
     expect(store.canHost('player', 'player@example.com')).toBe(true);
-    expect(store.consumeHostPass('player', 'player@example.com', 'GAME3')).toBe(true);
+    expect(store.claimHostPass('player', 'GAME3:1')).toBe(true);
     expect(store.hasLifetimePass('player', 'player@example.com')).toBe(true);
   });
 });

@@ -1048,10 +1048,33 @@ export class Game {
 
   // ---- match flow ------------------------------------------------------------
 
+  /** Why the host cannot start now, or null if they can. Leaves the game unchanged. */
+  startBlocker(): string | null {
+    const { d } = this;
+    if (!d.zone) return 'Set the zone first.';
+    if (d.players.length < 2) return 'You need at least 2 players.';
+    if (d.settings.teams) {
+      const team = d.hunting ?? this.nextToHunt();
+      const hunters = this.members(team);
+      const { name } = d.teams[team];
+      if (!hunters.length) return `Nobody is in ${name}. Pick another team to hunt.`;
+      if (hunters.length === d.players.length) return `Everyone is in ${name}. Someone has to run.`;
+      return null;
+    }
+    const pinned = d.players.filter((p) => p.pin === 'hunter').length;
+    const auto = d.players.filter((p) => p.pin === 'auto').length;
+    const want = huntersFor(d.settings, d.players.length);
+    const hunters = pinned + Math.min(auto, Math.max(0, want - pinned));
+    if (!hunters) return 'Everyone is set as a runner. Pick a hunter.';
+    if (hunters === d.players.length) return 'Everyone is set as a hunter. Pick a runner.';
+    return null;
+  }
+
   start(now: number) {
     const { d } = this;
     if (!d.zone) throw new Refused('Set the zone first.');
-    if (d.players.length < 2) throw new Refused('You need at least 2 players.');
+    const blocker = this.startBlocker();
+    if (blocker) throw new Refused(blocker);
 
     const hunters = d.settings.teams ? this.huntingTeam() : this.pickHunters();
     if (hunters.size === d.players.length) throw new Refused('Everyone is set as a hunter. Pick a runner.');

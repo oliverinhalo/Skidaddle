@@ -298,9 +298,17 @@ export class AccountStore extends DurableObject<Env> {
     return this.hasLifetimePass(accountId, email) || this.availableHostPasses(accountId) > 0;
   }
 
-  consumeHostPass(accountId: string, email: string, gameId: string) {
+  /** Claims one unused pass when a hosted game starts, without charging the same game twice. */
+  claimHostPass(accountId: string, gameId: string): boolean {
+    const sql = this.ctx.storage.sql;
+    const email = sql.exec<{ email: string }>('SELECT email FROM accounts WHERE id = ?', accountId).toArray()[0]?.email ?? '';
     if (this.hasLifetimePass(accountId, email)) return true;
-    return this.ctx.storage.sql.exec<{ id: string }>(
+    const alreadyClaimed = sql.exec<{ id: string }>(
+      'SELECT id FROM host_passes WHERE account_id = ? AND used_game_id = ? LIMIT 1',
+      accountId, gameId,
+    ).toArray().length > 0;
+    if (alreadyClaimed) return true;
+    return sql.exec<{ id: string }>(
       `UPDATE host_passes SET used_game_id = ?
        WHERE id = (
          SELECT id FROM host_passes

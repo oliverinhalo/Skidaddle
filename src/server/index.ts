@@ -459,13 +459,8 @@ export default {
       }
       for (let i = 0; i < 5; i++) {
         const code = newCode();
-        const hostKey = await env.GAMES.getByName(code).create(code, practice);
-        if (hostKey) {
-          if (account && accounts && !(await accounts.consumeHostPass(account.id, account.email, code))) {
-            return json({ error: 'Your game pass was used in another request. Choose another pass to host.' }, 402);
-          }
-          return json({ code, hostKey }, 201);
-        }
+        const hostKey = await env.GAMES.getByName(code).create(code, practice, account?.id ?? null);
+        if (hostKey) return json({ code, hostKey }, 201);
       }
       return json({ error: 'Could not make a game. Try again.' }, 503);
     }
@@ -555,6 +550,8 @@ export class GameRoom extends DurableObject<Env> {
   private speakers = new Map<string, Speaker>();
   private sound = new WeakMap<WebSocket, { left: number; at: number }>();
   private accountPlayers: Record<string, string> = {};
+  /** Whose hosting pass pays for this room, claimed when the game actually starts. */
+  private ownerAccountId: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -562,6 +559,7 @@ export class GameRoom extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       const saved = await ctx.storage.get<GameData>('game');
       this.accountPlayers = await ctx.storage.get<Record<string, string>>('accountPlayers') ?? {};
+      this.ownerAccountId = await ctx.storage.get<string | null>('ownerAccountId') ?? null;
       if (!saved) return;
       this.game = new Game(saved);
       this.makeTrail(saved.startedAt);
@@ -573,13 +571,24 @@ export class GameRoom extends DurableObject<Env> {
     });
   }
 
-  async create(code: string, practice: boolean): Promise<string | null> {
+  async create(code: string, practice: boolean, ownerAccountId: string | null = null): Promise<string | null> {
     if (this.game) return null;
     const hostKey = randomId(24);
     this.makeTrail(0);
     this.game = new Game(Game.create(code, hostKey, practice, Date.now()));
+    this.ownerAccountId = ownerAccountId;
+    if (ownerAccountId) await this.ctx.storage.put('ownerAccountId', ownerAccountId);
     await this.save();
     return hostKey;
+  }
+
+  /** Claims the host's pass the first time this room starts, not when the lobby is created. */
+  private async startPassProblem(): Promise<string | null> {
+    const game = this.game;
+    if (!game || game.d.practice || this.env.DEV_UNPAID_HOSTING === 'true' || !this.ownerAccountId) return null;
+    const claimed = await this.env.ACCOUNTS.getByName('global')
+      .claimHostPass(this.ownerAccountId, `${game.d.code}:${game.d.createdAt}`);
+    return claimed ? null : 'Buy a single-game or lifetime hosting pass to start a game.';
   }
 
   /** Everyone's steps, a batch to a row, because writes are what the free plan has least of. */
@@ -668,6 +677,11 @@ export class GameRoom extends DurableObject<Env> {
     }
     if (m.t === 'trail') return this.fillIn(ws, id, m.steps, now);
     if (m.t === 'talk') return this.apply(() => (m.on === true ? this.startTalk(ws, id, m.to) : this.endTalk(id)), ws);
+    if (m.t === 'start' && this.game.d.hostId === id && this.game.d.phase === 'lobby' && !this.game.startBlocker()) {
+      const passProblem = await this.startPassProblem();
+      if (passProblem) return this.send(ws, { t: 'error', msg: passProblem });
+      if (!this.game) return ws.close(4004, 'gone');
+    }
     this.apply(() => this.game!.handle(id, m, now), ws);
 
     const target = m.t === 'leave' ? id : m.t === 'kick' ? m.id : null;

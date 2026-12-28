@@ -64,10 +64,10 @@ export class Room {
   /** `env` is whatever else Cloudflare lends it. */
   constructor(private env: Record<string, unknown> = {}) {}
 
-  static async open(practice = false, env?: Record<string, unknown>) {
+  static async open(practice = false, env?: Record<string, unknown>, ownerAccountId: string | null = null) {
     const room = new Room(env);
     await room.wake();
-    room.hostKey = (await room.object.create('BCDFG', practice))!;
+    room.hostKey = (await room.object.create('BCDFG', practice, ownerAccountId))!;
     return room;
   }
 
