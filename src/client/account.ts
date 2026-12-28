@@ -1,0 +1,80 @@
+import { useSyncExternalStore } from 'react';
+import { SERVER, store } from './platform';
+
+export interface AccountInfo {
+  id: string;
+  email: string;
+  name: string;
+  admin: boolean;
+  lifetime: boolean;
+  gamePasses: number;
+}
+
+export interface AccountSnapshot {
+  account: AccountInfo | null;
+  /** Whether the account is known well enough to show either the account or sign-in form without waiting. */
+  checked: boolean;
+}
+
+const cached = store.get<Partial<AccountInfo> | null>('account', null);
+const initial = cached
+  && typeof cached.id === 'string'
+  && typeof cached.name === 'string'
+  && typeof cached.email === 'string'
+  && typeof cached.gamePasses === 'number'
+  ? cached as AccountInfo
+  : null;
+
+let snapshot: AccountSnapshot = { account: initial, checked: !!initial };
+let inFlight: Promise<AccountInfo | null> | null = null;
+let generation = 0;
+const subscribers = new Set<() => void>();
+
+function publish(next: AccountSnapshot) {
+  snapshot = next;
+  subscribers.forEach((fn) => fn());
+}
+
+const subscribe = (fn: () => void) => {
+  subscribers.add(fn);
+  return () => {
+    subscribers.delete(fn);
+  };
+};
+
+const getSnapshot = () => snapshot;
+
+export function useAccount(): AccountSnapshot {
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/** Updates the account everywhere at once, without a loading flash. */
+export function updateAccount(account: AccountInfo | null) {
+  if (account) {
+    store.set('account', account);
+    store.set('name', account.name);
+  } else {
+    store.drop('account');
+  }
+  publish({ account, checked: true });
+}
+
+async function fetchAccount(): Promise<AccountInfo | null> {
+  const response = await fetch(`${SERVER}/api/auth/me`, { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) throw new Error('Could not check your account. Try again.');
+  return await response.json() as AccountInfo | null;
+}
+
+/** Checks the session with the server, sharing one request between everything that asks at once. */
+export function refreshAccount(force = false): Promise<AccountInfo | null> {
+  if (inFlight && !force) return inFlight;
+  const run = ++generation;
+  const request = fetchAccount().then((account) => {
+    if (run === generation) updateAccount(account);
+    return account;
+  }).finally(() => {
+    if (inFlight === request) inFlight = null;
+  });
+  inFlight = request;
+  return request;
+}

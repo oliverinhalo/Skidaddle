@@ -1,18 +1,10 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { Replay, StateMsg } from '../../shared/protocol';
-import { SERVER, store } from '../platform';
+import { refreshAccount, updateAccount, useAccount, type AccountInfo } from '../account';
+import { SERVER } from '../platform';
 import { Icon } from '../ui/icons';
 import { Sheet, toast } from '../ui/kit';
 import './account.css';
-
-interface AccountInfo {
-  id: string;
-  email: string;
-  name: string;
-  admin: boolean;
-  lifetime: boolean;
-  gamePasses: number;
-}
 
 interface BoardRow {
   name: string;
@@ -52,6 +44,10 @@ interface AdminAccount {
   paidGamePasses: number;
 }
 
+// Kept for the life of the page so reopening the sheet refreshes quietly instead of flashing empty.
+const runCache = new Map<string, RunSummary[]>();
+let leadersCache: BoardRow[] | null = null;
+
 const accessSource = (source: string) => source === 'internal' ? 'Within Skiddadle'
   : source === 'direct' ? 'Direct or unknown' : source === 'search' ? 'Search engine' : source;
 
@@ -66,11 +62,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void; onAccountChange?: (account: AccountInfo | null) => void }) {
-  const [account, setAccount] = useState<AccountInfo | null>(null);
-  const [accountLoading, setAccountLoading] = useState(true);
-  const [leaders, setLeaders] = useState<BoardRow[]>([]);
-  const [runs, setRuns] = useState<RunSummary[]>([]);
+export function AccountSheet({ onClose }: { onClose: () => void }) {
+  const { account, checked } = useAccount();
+  const [checking, setChecking] = useState(!checked);
+  const [leaders, setLeaders] = useState<BoardRow[] | null>(() => leadersCache);
+  const [runs, setRuns] = useState<RunSummary[] | null>(() => account ? runCache.get(account.id) ?? null : null);
   const [pickedRun, setPickedRun] = useState<{ state: StateMsg; replay: Replay } | null>(null);
   const [removingRun, setRemovingRun] = useState<string | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -97,21 +93,48 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
   const [paymentTimedOut, setPaymentTimedOut] = useState(false);
   const [paymentFailed, setPaymentFailed] = useState(false);
 
-  const refresh = async () => {
-    const me = await request<AccountInfo | null>('/api/auth/me');
-    setAccount(me);
-    onAccountChange?.(me);
-    setAccountLoading(false);
-    if (me) {
-      store.set('name', me.name);
-      setRuns((await request<{ runs: RunSummary[] }>('/api/account/runs')).runs);
-    } else setRuns([]);
-    const board = await request<{ leaders: BoardRow[] }>('/api/leaderboard');
-    setLeaders(board.leaders);
-  };
+  const accountId = account?.id ?? null;
+
   useEffect(() => {
-    void refresh().catch((e: Error) => setProblem(e.message)).finally(() => setAccountLoading(false));
+    let here = true;
+    void refreshAccount()
+      .catch((e: Error) => { if (here) setProblem(e.message); })
+      .finally(() => { if (here) setChecking(false); });
+    if (leadersCache) setLeaders(leadersCache);
+    void request<{ leaders: BoardRow[] }>('/api/leaderboard')
+      .then((board) => {
+        leadersCache = board.leaders;
+        if (here) setLeaders(board.leaders);
+      })
+      .catch((e: Error) => {
+        if (here) {
+          setProblem(e.message);
+          setLeaders((current) => current ?? []);
+        }
+      });
+    return () => { here = false; };
   }, []);
+
+  useEffect(() => {
+    if (!accountId) {
+      setRuns(null);
+      return;
+    }
+    let here = true;
+    setRuns(runCache.get(accountId) ?? null);
+    void request<{ runs: RunSummary[] }>('/api/account/runs')
+      .then(({ runs }) => {
+        runCache.set(accountId, runs);
+        if (here) setRuns(runs);
+      })
+      .catch((e: Error) => {
+        if (here) {
+          setProblem(e.message);
+          setRuns((current) => current ?? []);
+        }
+      });
+    return () => { here = false; };
+  }, [accountId]);
 
   const begin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,11 +150,8 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
       if ('challenge' in result) {
         setChallenge(result.challenge);
       } else {
-        setAccount(result);
-        onAccountChange?.(result);
-        store.set('name', result.name);
+        updateAccount(result);
         setPassword('');
-        setRuns((await request<{ runs: RunSummary[] }>('/api/account/runs')).runs);
         toast(`Welcome back, ${result.name}.`);
       }
     } catch (error) {
@@ -150,10 +170,7 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
         method: 'POST',
         body: JSON.stringify({ challenge, code }),
       });
-      setAccount(next);
-      onAccountChange?.(next);
-      store.set('name', next.name);
-      setRuns((await request<{ runs: RunSummary[] }>('/api/account/runs')).runs);
+      updateAccount(next);
       setChallenge('');
       setPassword('');
       toast(creating ? `Welcome, ${next.name}. Your free game pass is ready.` : `Welcome, ${next.name}.`);
@@ -266,9 +283,7 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
       try {
         const status = await request<{ status: 'paid' | 'pending' | 'failed' }>(`/api/payments/status?reference=${encodeURIComponent(paymentReference)}`);
         if (status.status === 'paid') {
-          const next = await request<AccountInfo | null>('/api/auth/me');
-          setAccount(next);
-          onAccountChange?.(next);
+          await refreshAccount(true);
           setPaymentConfirmed(true);
           clearInterval(timer);
         } else if (status.status === 'failed') {
@@ -296,7 +311,7 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
         : paymentTimedOut ? 'Payment confirmation is taking longer than expected. Use Refresh pass status to check again.'
           : 'Checking your payment with SumUp…'}</p>}
       {paymentReturn === 'cancelled' && <p className="aside" role="status">Payment cancelled. You have not been charged.</p>}
-      {accountLoading ? <p className="aside" role="status">Checking your account…</p> : account ? <>
+      {!checked && checking ? <p className="aside" role="status">Checking your account…</p> : account ? <>
         <p className="account-hello"><b>{account.name}</b><small>Signed in · {account.email}</small></p>
         {account.lifetime && <p className="account-pass">Lifetime pass</p>}
         <section>
@@ -308,9 +323,7 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
               try {
                 const status = await request<{ status: 'paid' | 'pending' | 'failed' }>(`/api/payments/status?reference=${encodeURIComponent(paymentReference)}`);
                 if (status.status === 'paid') {
-                  const next = await request<AccountInfo | null>('/api/auth/me');
-                  setAccount(next);
-                  onAccountChange?.(next);
+                  await refreshAccount(true);
                   setPaymentConfirmed(true);
                   setPaymentTimedOut(false);
                   setPaymentFailed(false);
@@ -339,9 +352,9 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
         <button type="button" className="button account-logout" onClick={async () => {
           try {
             await request('/api/auth/logout', { method: 'POST' });
-            setAccount(null);
-            onAccountChange?.(null);
-            setRuns([]);
+            runCache.clear();
+            updateAccount(null);
+            setRuns(null);
             setStats(null);
           } catch (error) {
             setProblem((error as Error).message);
@@ -349,7 +362,7 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
         }}>Sign out</button>
         <section>
           <h3>Saved runs</h3>
-          {runs.length ? <ul className="account-runs">{runs.map((run) => (
+          {runs === null ? <p className="aside" role="status">Loading saved runs…</p> : runs.length ? <ul className="account-runs">{runs.map((run) => (
             <li key={run.id}>
               <button type="button" onClick={async () => {
                 try {
@@ -366,7 +379,9 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
                 Remove this replay? <button type="button" className="text-button" onClick={async () => {
                   try {
                     await request(`/api/account/runs/${encodeURIComponent(run.id)}`, { method: 'DELETE' });
-                    setRuns((all) => all.filter((item) => item.id !== run.id));
+                    const next = (runs ?? []).filter((item) => item.id !== run.id);
+                    setRuns(next);
+                    if (accountId) runCache.set(accountId, next);
                     setRemovingRun(null);
                   } catch (error) {
                     setProblem((error as Error).message);
@@ -420,7 +435,7 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
 
       <section>
         <h3>Leaderboard</h3>
-        {leaders.length ? <ol className="account-leaders">
+        {leaders === null ? <p className="aside" role="status">Loading leaderboard…</p> : leaders.length ? <ol className="account-leaders">
           {leaders.map((row, i) => <li key={`${row.name}-${i}`}><i>{i + 1}</i><b>{row.name}</b><span>{row.wins} wins · {row.score} points</span></li>)}
         </ol> : <p className="aside">No saved runs yet. Players who leave replay saving on receive a replay; anyone who opts out is anonymous and their route is excluded.</p>}
       </section>

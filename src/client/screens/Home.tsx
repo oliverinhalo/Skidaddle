@@ -3,7 +3,8 @@ import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../.
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
 import { canDraw } from '../map/can';
 import { net, useNet } from '../net';
-import { APK_URL, SERVER, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
+import { refreshAccount, useAccount } from '../account';
+import { APK_URL, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
@@ -17,6 +18,7 @@ import { AccountSheet } from './Account';
 
 export function Home() {
   const { code, link, bye } = useNet();
+  const { account } = useAccount();
   const theme = useTheme();
   const canvas = useRef<HTMLCanvasElement>(null);
   const update = useAppUpdate();
@@ -25,19 +27,13 @@ export function Home() {
   const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'more' | null>(
     () => new URLSearchParams(location.search).get('payment') === 'complete' ? 'account' : null,
   );
-  const [accountName, setAccountName] = useState('');
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => startChase(canvas.current!, () => themeRef.current), []);
 
   useEffect(() => {
-    let here = true;
-    void fetch(`${SERVER}/api/auth/me`, { credentials: 'same-origin' })
-      .then((response) => response.ok ? response.json() as Promise<{ name?: string } | null> : null)
-      .then((account) => { if (here) setAccountName(account?.name ?? ''); })
-      .catch(() => { if (here) setAccountName(''); });
-    return () => { here = false; };
+    void refreshAccount().catch(() => {});
   }, []);
 
   const [unfinished, setUnfinished] = useState<string | null>(null);
@@ -107,7 +103,7 @@ export function Home() {
           <nav className="home-links">
             <button type="button" className="text-button" disabled={busy} onClick={() => make(savedName() || 'Player 1', true)}>Play against bots</button>
             <button type="button" className="text-button" onClick={() => setOpen('account')}>
-              {accountName ? `Signed in as ${accountName}` : 'Accounts & scores'}
+              {account ? `Signed in as ${account.name}` : 'Accounts & scores'}
             </button>
             <button type="button" className="text-button" onClick={() => setOpen('more')}>More</button>
           </nav>
@@ -133,7 +129,7 @@ export function Home() {
         </Sheet>
       )}
       {open === 'join' && <JoinSheet onClose={() => setOpen(null)} />}
-      {open === 'account' && <AccountSheet onClose={() => setOpen(null)} onAccountChange={(account) => setAccountName(account?.name ?? '')} />}
+      {open === 'account' && <AccountSheet onClose={() => setOpen(null)} />}
       {open === 'start' && (
         <Sheet title="Start a game" onClose={() => setOpen(null)}>
           <NameForm action="Make the game" onDone={(name) => { setOpen(null); void make(name, false); }} />
