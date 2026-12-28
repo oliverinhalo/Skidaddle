@@ -40,7 +40,7 @@
   --t-head: 1.3125rem;
   --t-figure: 1.5rem;
   --t-title: min(2.125rem, 11vw);
-  --t-display: min(2.5rem, 12.5vw);
+  --t-display: min(2rem, 10vw);
   /* How much of the map the scoreboard and the panel cover during a game. Play.tsx keeps these up to date. */
   --hud: 0px;
   --deck: 0px;
@@ -183,6 +183,11 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .slab.go { background: var(--hunter); color: var(--on-hunter); }
 .slab.ink { background: var(--ink); color: var(--paper); }
 .home-links { display: flex; justify-content: space-between; flex-wrap: wrap; column-gap: var(--s5); padding: var(--s2) var(--gap) calc(var(--bottom) + var(--s2)); }
+.home-more { position: relative; }
+.home-more > summary { list-style: none; cursor: pointer; }
+.home-more > summary::-webkit-details-marker { display: none; }
+.home-more-options { position: absolute; z-index: 5; right: 0; bottom: calc(100% + var(--s2)); width: min(88vw, 340px); padding: 0 var(--gap); background: var(--paper); border: 1px solid var(--line); box-shadow: 0 8px 24px #0002; }
+.home-more-options .menu-row { width: calc(100% + var(--gap) * 2); }
 .slab.back { background: var(--sun); color: #111; }
 .update-line { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--s4); width: 100%; min-height: 64px; padding: var(--s3) var(--gap); background: var(--sun); color: #111; text-align: left; text-decoration: none; }
 .update-line b { display: block; font-size: var(--t-lead); font-weight: 800; font-stretch: 80%; line-height: 1.1; }
@@ -625,7 +630,7 @@ dialog .toasts { top: var(--top); }
   :root { --side: calc(400px + var(--left)); }
   .home { grid-template: 1fr auto / minmax(calc(400px + var(--left)), 0.85fr) minmax(0, 1fr); column-gap: var(--s6); }
   .home-head { padding: 0 0 var(--s5) calc(var(--s6) + var(--left)); align-self: end; background: none; }
-  .wordmark { font-size: 4.75rem; }
+  .wordmark { font-size: 3.75rem; }
   .lede { font-size: var(--t-lead); margin-top: var(--s2); }
   .chase-box { grid-area: 1 / 2 / 3 / 3; }
   .home-foot { grid-area: 2 / 1; margin-left: calc(var(--s6) + var(--left)); margin-bottom: var(--s6); background: none; }
@@ -660,7 +665,7 @@ dialog .toasts { top: var(--top); }
 /* A phone on its side. */
 @media (orientation: landscape) and (max-height: 640px) {
   .home-head { padding: var(--s4) 0 var(--s3) calc(var(--s5) + var(--left)); }
-  .wordmark { font-size: 3.375rem; }
+  .wordmark { font-size: 2.75rem; }
   .home-foot { margin: 0 0 var(--bottom) calc(var(--s5) + var(--left)); }
   .home-links { padding-top: var(--s1); }
   .lobby, .results { top: 0; }

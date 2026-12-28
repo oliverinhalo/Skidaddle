@@ -3,7 +3,7 @@ import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../.
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
 import { canDraw } from '../map/can';
 import { net, useNet } from '../net';
-import { APK_URL, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
+import { APK_URL, SERVER, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
@@ -22,13 +22,23 @@ export function Home() {
   const update = useAppUpdate();
   const themeRef = useRef(theme);
   themeRef.current = theme;
-  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'more' | null>(
+  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | null>(
     () => new URLSearchParams(location.search).get('payment') === 'complete' ? 'account' : null,
   );
+  const [accountName, setAccountName] = useState('');
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => startChase(canvas.current!, () => themeRef.current), []);
+
+  useEffect(() => {
+    let here = true;
+    void fetch(`${SERVER}/api/auth/me`, { credentials: 'same-origin' })
+      .then((response) => response.ok ? response.json() as Promise<{ name?: string } | null> : null)
+      .then((account) => { if (here) setAccountName(account?.name ?? ''); })
+      .catch(() => { if (here) setAccountName(''); });
+    return () => { here = false; };
+  }, []);
 
   const [unfinished, setUnfinished] = useState<string | null>(null);
   useEffect(() => {
@@ -96,17 +106,27 @@ export function Home() {
           </div>
           <nav className="home-links">
             <button type="button" className="text-button" disabled={busy} onClick={() => make(savedName() || 'Player 1', true)}>Play against bots</button>
-            <button type="button" className="text-button" onClick={() => setOpen('account')}>Accounts & scores</button>
-            <button type="button" className="text-button" onClick={() => setOpen('more')}>More</button>
+            <button type="button" className="text-button" onClick={() => setOpen('account')}>
+              {accountName ? `Signed in as ${accountName}` : 'Accounts & scores'}
+            </button>
+            <details className="home-more">
+              <summary className="text-button">More</summary>
+              <div className="home-more-options">
+                <button type="button" className="menu-row" onClick={(event) => {
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                  setOpen('help');
+                }}>How to play <Icon name="chevron" turn={-90} /></button>
+                {iPhoneBrowser && <button type="button" className="menu-row" onClick={(event) => {
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                  setOpen('iphone');
+                }}>iPhone app <Icon name="chevron" turn={-90} /></button>}
+                {APK_URL && <a className="menu-row" href={androidAppLink(APK_URL)}>Open or get the Android app <Icon name="arrow" turn={180} /></a>}
+              </div>
+            </details>
           </nav>
         </>}
       </section>
       {open === 'help' && <Help onClose={() => setOpen(null)} />}
-      {open === 'more' && <Sheet title="More" onClose={() => setOpen(null)}>
-        <button type="button" className="menu-row" onClick={() => setOpen('help')}>How to play <Icon name="chevron" turn={-90} /></button>
-        {iPhoneBrowser && <button type="button" className="menu-row" onClick={() => setOpen('iphone')}>iPhone app <Icon name="chevron" turn={-90} /></button>}
-        {APK_URL && <a className="menu-row" href={androidAppLink(APK_URL)}>Open or get the Android app <Icon name="arrow" turn={180} /></a>}
-      </Sheet>}
       {open === 'iphone' && (
         <Sheet title="Put it on your iPhone" onClose={() => setOpen(null)}>
           <ol className="steps">
@@ -118,7 +138,7 @@ export function Home() {
         </Sheet>
       )}
       {open === 'join' && <JoinSheet onClose={() => setOpen(null)} />}
-      {open === 'account' && <AccountSheet onClose={() => setOpen(null)} />}
+      {open === 'account' && <AccountSheet onClose={() => setOpen(null)} onAccountChange={(account) => setAccountName(account?.name ?? '')} />}
       {open === 'start' && (
         <Sheet title="Start a game" onClose={() => setOpen(null)}>
           <NameForm action="Make the game" onDone={(name) => { setOpen(null); void make(name, false); }} />
