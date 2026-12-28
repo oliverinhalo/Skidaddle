@@ -48,6 +48,9 @@ interface AdminAccount {
 const runCache = new Map<string, RunSummary[]>();
 let leadersCache: BoardRow[] | null = null;
 
+type PaymentStatus = 'paid' | 'pending' | 'failed';
+type PaymentState = 'checking' | 'confirmed' | 'failed' | 'timedOut';
+
 const accessSource = (source: string) => source === 'internal' ? 'Within Skiddadle'
   : source === 'direct' ? 'Direct or unknown' : source === 'search' ? 'Search engine' : source;
 
@@ -60,6 +63,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const body = await response.json().catch(() => null) as { error?: string } | null;
   if (!response.ok) throw new Error(body?.error || 'That did not work. Try again.');
   return body as T;
+}
+
+const checkPayment = (reference: string) =>
+  request<{ status: PaymentStatus }>(`/api/payments/status?reference=${encodeURIComponent(reference)}`);
+
+function ConsentField({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="consent-field">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} required />
+      <span>I agree to the <a href="/terms">Terms of Service</a>, <a href="/privacy">Privacy Policy</a>, and the <a href="/refunds">digital refund waiver</a></span>
+    </label>
+  );
 }
 
 export function AccountSheet({ onClose }: { onClose: () => void }) {
@@ -89,9 +104,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [agree, setAgree] = useState(false);
   const [payAgree, setPayAgree] = useState(false);
   const [problem, setProblem] = useState('');
-  const [paymentConfirmed, setPaymentConfirmed] = useState(false);
-  const [paymentTimedOut, setPaymentTimedOut] = useState(false);
-  const [paymentFailed, setPaymentFailed] = useState(false);
+  const [paymentState, setPaymentState] = useState<PaymentState>('checking');
 
   const accountId = account?.id ?? null;
 
@@ -281,16 +294,16 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
     const check = async () => {
       attempts++;
       try {
-        const status = await request<{ status: 'paid' | 'pending' | 'failed' }>(`/api/payments/status?reference=${encodeURIComponent(paymentReference)}`);
-        if (status.status === 'paid') {
+        const { status } = await checkPayment(paymentReference);
+        if (status === 'paid') {
           await refreshAccount(true);
-          setPaymentConfirmed(true);
+          setPaymentState('confirmed');
           clearInterval(timer);
-        } else if (status.status === 'failed') {
-          setPaymentFailed(true);
+        } else if (status === 'failed') {
+          setPaymentState('failed');
           clearInterval(timer);
         } else if (attempts >= 30) {
-          setPaymentTimedOut(true);
+          setPaymentState('timedOut');
           clearInterval(timer);
         }
       } catch (error) {
@@ -301,15 +314,16 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
     const timer = window.setInterval(() => void check(), 2000);
     void check();
     return () => clearInterval(timer);
-  }, []);
+  }, [paymentReturn, paymentReference]);
+
+  const paymentMessage = paymentState === 'confirmed' ? 'Payment confirmed. Your pass is ready.'
+    : paymentState === 'failed' ? 'Payment did not complete. No pass was issued; you can try again below.'
+    : paymentState === 'timedOut' ? 'Payment confirmation is taking longer than expected. Use Refresh pass status to check again.'
+    : 'Checking your payment with SumUp…';
 
   return (
     <Sheet title="Accounts & scores" onClose={onClose} className="account-sheet">
-      {paymentReturn === 'complete' && <p className="aside" role="status">{paymentConfirmed
-        ? 'Payment confirmed. Your pass is ready.'
-        : paymentFailed ? 'Payment did not complete. No pass was issued; you can try again below.'
-        : paymentTimedOut ? 'Payment confirmation is taking longer than expected. Use Refresh pass status to check again.'
-          : 'Checking your payment with SumUp…'}</p>}
+      {paymentReturn === 'complete' && <p className="aside" role="status">{paymentMessage}</p>}
       {paymentReturn === 'cancelled' && <p className="aside" role="status">Payment cancelled. You have not been charged.</p>}
       {!checked && checking ? <p className="aside" role="status">Checking your account…</p> : account ? <>
         <p className="account-hello"><b>{account.name}</b><small>Signed in · {account.email}</small></p>
@@ -321,23 +335,18 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
             <p className="aside">Payments are processed by SumUp. Paid passes may not be available until your merchant account is verified and online payments are enabled.</p>
             {paymentReturn === 'complete' && <button type="button" className="text-button" onClick={async () => {
               try {
-                const status = await request<{ status: 'paid' | 'pending' | 'failed' }>(`/api/payments/status?reference=${encodeURIComponent(paymentReference)}`);
-                if (status.status === 'paid') {
+                const { status } = await checkPayment(paymentReference);
+                if (status === 'paid') {
                   await refreshAccount(true);
-                  setPaymentConfirmed(true);
-                  setPaymentTimedOut(false);
-                  setPaymentFailed(false);
-                } else if (status.status === 'failed') {
-                  setPaymentFailed(true);
+                  setPaymentState('confirmed');
+                } else if (status === 'failed') {
+                  setPaymentState('failed');
                 }
               } catch (error) {
                 setProblem((error as Error).message);
               }
             }}>Refresh pass status</button>}
-            <label className="field">
-              <span>I agree to the <a href="/terms" style={{ color: '#ffd700' }}>Terms of Service</a>, <a href="/privacy" style={{ color: '#ffd700' }}>Privacy Policy</a>, and the <a href="/refunds" style={{ color: '#ffd700' }}>digital refund waiver</a></span>
-              <input type="checkbox" checked={payAgree} onChange={(e) => setPayAgree(e.target.checked)} required />
-            </label>
+            <ConsentField checked={payAgree} onChange={setPayAgree} />
             <div className="host-pass-options">
               <button type="button" className="button" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass('game')}>
                 {buyingPass === 'game' ? 'Opening checkout…' : 'Buy one game · £1'}
@@ -409,12 +418,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
             <button type="button" aria-pressed={!creating} disabled={starting} onClick={() => setCreating(false)}>Sign in</button>
             <button type="button" aria-pressed={creating} disabled={starting} onClick={() => setCreating(true)}>Create account</button>
           </div>
-          {creating && (
-            <label className="field">
-              <span>I agree to the <a href="/terms" style={{ color: '#ffd700' }}>Terms of Service</a>, <a href="/privacy" style={{ color: '#ffd700' }}>Privacy Policy</a>, and the <a href="/refunds" style={{ color: '#ffd700' }}>digital refund waiver</a></span>
-              <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required />
-            </label>
-          )}
+          {creating && <ConsentField checked={agree} onChange={setAgree} />}
           {creating && <label className="field"><span>Your name</span>
             <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={40} required />
           </label>}

@@ -1,7 +1,6 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { CookieConsent } from './ui/cookieConsent';
-import { loadAnalytics } from './analytics';
 import { cleanCode, isCode } from '../shared/protocol';
+import { loadAnalytics } from './analytics';
 import { goBack } from './back';
 import { locator } from './location';
 import { canDraw } from './map/can';
@@ -9,6 +8,7 @@ import { net, useNet } from './net';
 import { native } from './platform';
 import { Home } from './screens/Home';
 import { NoMap } from './screens/NoMap';
+import { CookieConsent } from './ui/cookieConsent';
 import { Toasts, tellProblem } from './ui/kit';
 
 // The map is most of the download, so the first screen does not wait for it.
@@ -69,14 +69,7 @@ export function App() {
 
   return (
     <>
-      <CookieConsent
-        onAccept={() => {
-          loadAnalytics();
-        }}
-        onReject={() => {
-          // Rejected: nothing to do; no analytics will load.
-        }}
-      />
+      <CookieConsent onAccept={loadAnalytics} />
       {state && !canDraw() ? <main className="broken"><NoMap onLeave={() => net.leave()} /></main> : state ? (
         <Suspense fallback={<div className="loading">Loading the map</div>}>
           <Game key={state.game.code} state={state} />

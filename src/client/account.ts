@@ -16,14 +16,15 @@ export interface AccountSnapshot {
   checked: boolean;
 }
 
+const isAccount = (value: Partial<AccountInfo> | null): value is AccountInfo =>
+  !!value
+  && typeof value.id === 'string'
+  && typeof value.name === 'string'
+  && typeof value.email === 'string'
+  && typeof value.gamePasses === 'number';
+
 const cached = store.get<Partial<AccountInfo> | null>('account', null);
-const initial = cached
-  && typeof cached.id === 'string'
-  && typeof cached.name === 'string'
-  && typeof cached.email === 'string'
-  && typeof cached.gamePasses === 'number'
-  ? cached as AccountInfo
-  : null;
+const initial = isAccount(cached) ? cached : null;
 
 let snapshot: AccountSnapshot = { account: initial, checked: !!initial };
 let inFlight: Promise<AccountInfo | null> | null = null;

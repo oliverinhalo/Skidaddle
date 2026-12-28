@@ -13,6 +13,9 @@
 .account-leaders li b, .account-stats li b { margin-left: auto; }
 .account-leaders li span, .account-stats li span { color: var(--soft); font-size: var(--t-small); }
 .account-grant { display: grid; gap: var(--s2); margin: var(--s3) 0; }
+.consent-field { display: flex; align-items: flex-start; gap: var(--s2); color: var(--soft); font-size: var(--t-small); }
+.consent-field input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--hunter); }
+.consent-field a { color: var(--course); }
 .host-pass-options { display: grid; gap: var(--s2); margin-top: var(--s2); }
 .host-pass-options .button { width: 100%; }
 .account-search { display: grid; gap: var(--s2); margin: var(--s3) 0; }
