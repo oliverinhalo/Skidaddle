@@ -115,8 +115,8 @@ async function currentAccount(request: Request, env: Env) {
 }
 
 const HOST_PASSES = {
-  game: { amount: 50, pounds: 0.5, description: 'Skiddadle single-game hosting pass' },
-  lifetime: { amount: 500, pounds: 5, description: 'Skiddadle lifetime hosting pass' },
+  game: { amount: 100, pounds: 1, description: 'Skiddadle single-game hosting pass' },
+  lifetime: { amount: 1000, pounds: 10, description: 'Skiddadle lifetime hosting pass' },
 } as const;
 
 async function verifySumupCheckout(

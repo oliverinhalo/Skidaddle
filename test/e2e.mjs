@@ -94,6 +94,8 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
   }));
   // Remembers every buzz, since there is no phone here to feel one.
   await context.addInitScript(() => {
+    // Tests run as a visitor who has already answered the cookie banner.
+    try { localStorage.setItem('cookie-consent', 'reject'); } catch {}
     window.buzzes = [];
     navigator.vibrate = (pattern) => !!window.buzzes.push([pattern].flat().join());
     // And everything said out loud.

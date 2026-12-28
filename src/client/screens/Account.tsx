@@ -327,10 +327,10 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
             </label>
             <div className="host-pass-options">
               <button type="button" className="button" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass('game')}>
-                {buyingPass === 'game' ? 'Opening checkout…' : 'Buy one game · £0.50'}
+                {buyingPass === 'game' ? 'Opening checkout…' : 'Buy one game · £1'}
               </button>
               <button type="button" className="button" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass('lifetime')}>
-                {buyingPass === 'lifetime' ? 'Opening checkout…' : 'Buy lifetime hosting · £5'}
+                {buyingPass === 'lifetime' ? 'Opening checkout…' : 'Buy lifetime hosting · £10'}
               </button>
             </div>
           </>}

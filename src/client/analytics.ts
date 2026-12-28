@@ -12,7 +12,7 @@ export function loadAnalytics(): void {
 }
 
 function loadGoogleAnalytics(): void {
-  if (!GA_MEASUREMENT_ID || GA_MEASUREMENT_ID.startsWith('[')) return;
+  if (!GA_MEASUREMENT_ID) return;
   if (document.querySelector(`script[src*="${GA_MEASUREMENT_ID}"]`)) return;
 
   const script = document.createElement('script');
@@ -32,7 +32,7 @@ function loadGoogleAnalytics(): void {
 }
 
 function loadCloudflareAnalytics(): void {
-  if (!CLOUDFLARE_ANALYTICS_TOKEN || CLOUDFLARE_ANALYTICS_TOKEN.startsWith('[')) return;
+  if (!CLOUDFLARE_ANALYTICS_TOKEN) return;
   if (document.querySelector('script[data-cf-beacon]')) return;
 
   const script = document.createElement('script');
