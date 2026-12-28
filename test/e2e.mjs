@@ -918,6 +918,7 @@ async function vip() {
   await star.waitForTimeout(500);
   await Promise.all([[ada, 'hunter'], [star, 'star'], [friend, 'friend']].map(([page, who]) => page.screenshot({ path: `${SHOTS}/vip-reveal-${who}.png` })));
   await Promise.all([ada, bob, cat].map((page) => page.locator('.reveal').waitFor({ state: 'detached' })));
+  await ada.getByText('The hunt is on').first().waitFor();
   assert.equal(await star.locator('.side-chip').textContent(), 'VIP');
   assert.equal(await friend.locator('.side-chip').textContent(), 'Runner');
   await friend.locator('.pip-runner', { hasText: 'VIP' }).locator('b').first().waitFor();
@@ -931,7 +932,6 @@ async function vip() {
     await ada.press('Their code');
     for (const digit of tag) await ada.locator('.keypad').getByRole('button', { name: digit, exact: true }).click();
   };
-  await ada.getByText('The hunt is on').first().waitFor();
   await caught(friend, isBob ? -150 : 150);
   await ada.getByText(`${other} was caught by you. Not the VIP.`).first().waitFor();
   await ada.screenshot({ path: `${SHOTS}/vip-not.png` });
