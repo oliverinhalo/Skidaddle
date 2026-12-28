@@ -322,7 +322,7 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
               }
             }}>Refresh pass status</button>}
             <label className="field">
-              <span>I agree to the <a href="/terms.html" style={{ color: '#ffd700' }}>Terms of Service</a>, <a href="/privacy.html" style={{ color: '#ffd700' }}>Privacy Policy</a>, and the <a href="/refunds.html" style={{ color: '#ffd700' }}>digital refund waiver</a></span>
+              <span>I agree to the <a href="/terms" style={{ color: '#ffd700' }}>Terms of Service</a>, <a href="/privacy" style={{ color: '#ffd700' }}>Privacy Policy</a>, and the <a href="/refunds" style={{ color: '#ffd700' }}>digital refund waiver</a></span>
               <input type="checkbox" checked={payAgree} onChange={(e) => setPayAgree(e.target.checked)} required />
             </label>
             <div className="host-pass-options">
@@ -396,7 +396,7 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
           </div>
           {creating && (
             <label className="field">
-              <span>I agree to the <a href="/terms.html" style={{ color: '#ffd700' }}>Terms of Service</a>, <a href="/privacy.html" style={{ color: '#ffd700' }}>Privacy Policy</a>, and the <a href="/refunds.html" style={{ color: '#ffd700' }}>digital refund waiver</a></span>
+              <span>I agree to the <a href="/terms" style={{ color: '#ffd700' }}>Terms of Service</a>, <a href="/privacy" style={{ color: '#ffd700' }}>Privacy Policy</a>, and the <a href="/refunds" style={{ color: '#ffd700' }}>digital refund waiver</a></span>
               <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required />
             </label>
           )}

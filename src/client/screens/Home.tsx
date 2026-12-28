@@ -118,9 +118,9 @@ export function Home() {
         <button type="button" className="menu-row" onClick={() => setOpen('help')}>How to play <Icon name="chevron" turn={-90} /></button>
         {iPhoneBrowser && <button type="button" className="menu-row" onClick={() => setOpen('iphone')}>iPhone app <Icon name="chevron" turn={-90} /></button>}
         {APK_URL && <a className="menu-row" href={androidAppLink(APK_URL)}>Open or get the Android app <Icon name="arrow" turn={180} /></a>}
-        <a className="menu-row" href="/terms.html" target="_blank" rel="noopener noreferrer">Terms of Service</a>
-        <a className="menu-row" href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
-        <a className="menu-row" href="/refunds.html" target="_blank" rel="noopener noreferrer">Refund & Virtual Goods Policy</a>
+        <a className="menu-row" href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a>
+        <a className="menu-row" href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+        <a className="menu-row" href="/refunds" target="_blank" rel="noopener noreferrer">Refund & Virtual Goods Policy</a>
       </Sheet>}
       {open === 'iphone' && (
         <Sheet title="Put it on your iPhone" onClose={() => setOpen(null)}>

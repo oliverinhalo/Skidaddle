@@ -6,17 +6,17 @@
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://skiddadle.jacoblevy.co.uk/terms.html</loc>
+    <loc>https://skiddadle.jacoblevy.co.uk/terms</loc>
     <changefreq>monthly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://skiddadle.jacoblevy.co.uk/privacy.html</loc>
+    <loc>https://skiddadle.jacoblevy.co.uk/privacy</loc>
     <changefreq>monthly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://skiddadle.jacoblevy.co.uk/refunds.html</loc>
+    <loc>https://skiddadle.jacoblevy.co.uk/refunds</loc>
     <changefreq>monthly</changefreq>
     <priority>0.3</priority>
   </url>

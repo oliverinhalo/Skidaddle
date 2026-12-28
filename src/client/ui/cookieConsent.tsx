@@ -34,7 +34,7 @@ export function CookieConsent({ onAccept, onReject }: { onAccept: () => void; on
 
   return (
     <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, background: '#111', color: '#fff', padding: '1rem', textAlign: 'center', fontSize: '.9rem', zIndex: 9999 }}>
-      <p>We use cookies to make Skiddadle work better. <a href="/privacy.html" style={{ color: '#ffd700' }}>Learn more</a>.</p>
+      <p>We use cookies to make Skiddadle work better. <a href="/privacy" style={{ color: '#ffd700' }}>Learn more</a>.</p>
       <button onClick={() => decide('accept')}>Accept</button>
       <button onClick={() => decide('reject')}>Reject</button>
     </div>
