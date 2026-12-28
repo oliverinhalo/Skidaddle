@@ -18,8 +18,18 @@
 .account-search { display: grid; gap: var(--s2); margin: var(--s3) 0; }
 .admin-accounts { list-style: none; padding: 0; margin: 0 0 var(--s4); }
 .admin-accounts li { display: flex; align-items: center; gap: var(--s2); min-height: 46px; border-top: 1px solid var(--line); }
-.admin-accounts li > span { display: grid; gap: var(--s1); overflow-wrap: anywhere; }
-.admin-accounts li > small { margin-left: auto; color: var(--soft); text-align: right; }
+.admin-accounts .admin-account-details { display: grid; gap: var(--s1); overflow-wrap: anywhere; }
+.admin-accounts .admin-account-details small { color: var(--soft); }
+.admin-account-passes { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1); margin-left: auto; }
+.admin-pass { padding: 4px 7px; border-radius: 99px; font-size: var(--t-small); font-weight: 700; text-align: center; }
+.admin-pass-lifetime { background: #d9f3df; color: #155c28; }
+.admin-pass-purchased { background: #dceaff; color: #164a91; }
+.admin-pass-free { background: var(--well); color: var(--soft); }
+.admin-pass-none { color: var(--soft); font-size: var(--t-small); }
+.admin-revoke { color: #a52222; }
+.admin-load-more { justify-content: center; }
+[data-theme='night'] .admin-pass-lifetime { background: #153b20; color: #a6e4b3; }
+[data-theme='night'] .admin-pass-purchased { background: #172e4d; color: #aacbff; }
 .admin-accounts li .aside { margin: var(--s2) 0; }
 .account-stats { margin-bottom: var(--s4); }
 .account-sheet .slab { width: 100%; }

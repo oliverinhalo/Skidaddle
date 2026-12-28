@@ -100,8 +100,38 @@ describe('account storage', () => {
     await store.verifyChallenge('grace-challenge', 'grace-code', 'grace-session', Date.now() + 60_000);
     store.grantLifetime('ada@example.com', 'grant-2');
 
-    expect(store.searchAccounts('lovelace')).toEqual([{ name: 'Ada Lovelace', email: 'ada@example.com', lifetime: 1 }]);
-    expect(store.searchAccounts('GRACE@')).toEqual([{ name: 'Grace Hopper', email: 'grace@example.com', lifetime: 0 }]);
+    expect(store.searchAccounts('lovelace')).toEqual([{
+      name: 'Ada Lovelace', email: 'ada@example.com', lifetime: 1, gamePasses: 1, paidGamePasses: 0,
+    }]);
+    expect(store.searchAccounts('GRACE@')).toEqual([{
+      name: 'Grace Hopper', email: 'grace@example.com', lifetime: 0, gamePasses: 1, paidGamePasses: 0,
+    }]);
+    expect(store.searchAccounts('')).toHaveLength(2);
+    expect(store.searchAccounts('', 1)).toHaveLength(1);
+  });
+
+  it('counts available purchased passes and revokes all unused hosting access', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    store.createAccount('player@example.com', 'Player', 'salt', 'hash', 'player');
+    store.createChallenge('player-challenge', 'player', 'player-code', Date.now() + 60_000);
+    await store.verifyChallenge('player-challenge', 'player-code', 'player-session', Date.now() + 60_000);
+    for (const [id, reference] of [['game-1', 'sumup-1'], ['game-2', 'sumup-2']]) {
+      store.createPayment(id, 'player', 'player@example.com', 'game', 50);
+      store.setPaymentReference(id, reference);
+      expect(store.completePayment(reference, 50, 'GBP')).toBe(true);
+    }
+    store.grantLifetime('player@example.com', 'lifetime-1');
+
+    expect(store.searchAccounts('player')).toEqual([{
+      name: 'Player', email: 'player@example.com', lifetime: 1, gamePasses: 3, paidGamePasses: 2,
+    }]);
+    expect(store.consumeHostPass('player', 'player@example.com', 'GAME1')).toBe(true);
+    expect(store.revokeHostingAccess('player@example.com')).toBe(true);
+    expect(store.hasLifetimePass('player', 'player@example.com')).toBe(false);
+    expect(store.availableHostPasses('player')).toBe(0);
+    expect(store.canHost('player', 'player@example.com')).toBe(false);
+    expect(store.revokeHostingAccess('missing@example.com')).toBe(false);
   });
 
   it('grants a paid game pass once, consumes it once, and makes a lifetime pass unlimited', async () => {

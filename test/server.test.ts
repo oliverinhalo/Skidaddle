@@ -103,7 +103,12 @@ it('keeps account APIs private and requires email delivery before signup', async
     body: JSON.stringify({ email: 'player@example.com', password: 'a secure password', name: 'Player', create: true }),
   })).status).toBe(503);
   expect((await fetch(`${URL}/api/admin/stats`)).status).toBe(403);
-  expect((await fetch(`${URL}/api/admin/accounts?q=player`)).status).toBe(403);
+  expect((await fetch(`${URL}/api/admin/accounts`)).status).toBe(403);
+  expect((await fetch(`${URL}/api/admin/revoke`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'player@example.com' }),
+  })).status).toBe(403);
   expect((await fetch(`${URL}/api/payments/checkout`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
