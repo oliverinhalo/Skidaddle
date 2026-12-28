@@ -172,9 +172,9 @@ async function sendCode(env: Env, email: string, code: string): Promise<boolean>
     body: JSON.stringify({
       from: env.EMAIL_FROM ?? 'Skiddadle <onboarding@resend.dev>',
       to: [email],
-      subject: 'Your Skiddadle sign-in code',
-      text: `Your Skiddadle code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`,
-      html: `<p>Your Skiddadle code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. If you did not request it, you can ignore this email.</p>`,
+      subject: 'Verify your Skiddadle email',
+      text: `Your Skiddadle email verification code is ${code}. It expires in 10 minutes. You only need to verify your email once.`,
+      html: `<p>Your Skiddadle email verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. You only need to verify your email once.</p>`,
     }),
   });
   return response.ok;
@@ -197,7 +197,6 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return new Response(null, { status: 204, headers: { 'cache-control': 'no-store', 'set-cookie': sessionCookie('', 0) } });
   }
   if (path === '/api/auth/start' && request.method === 'POST') {
-    if (!env.RESEND_API_KEY) return json({ error: 'Email sign-in is not configured yet.' }, 503);
     const body = await request.json().catch(() => null) as { email?: unknown; password?: unknown; name?: unknown; create?: unknown } | null;
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body?.password === 'string' ? body.password : '';
@@ -208,23 +207,38 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     if (create && !name) return json({ error: 'Add your name.' }, 400);
     let userId: string;
     if (create) {
+      if (!env.RESEND_API_KEY) return json({ error: 'Email verification is not configured yet.' }, 503);
       userId = randomHex(16);
       const salt = randomHex(16);
       if (!(await accounts.createAccount(email, name, salt, await passwordHash(password, salt), userId))) {
-        return json({ error: 'An account already uses that email. Choose Sign in to request a verification code.' }, 409);
+        return json({ error: 'An account already uses that email. Choose Sign in instead.' }, 409);
       }
     } else {
       const stored = await accounts.loginAccount(email);
       if (!stored || !same(await passwordHash(password, stored.salt), stored.password)) {
         return json({ error: 'Email or password is not correct.' }, 401);
       }
+      if (stored.verified === 1) {
+        const token = randomHex(32);
+        const account = await accounts.createSessionForVerifiedAccount(email, await sha256(token), Date.now() + SESSION_FOR);
+        if (!account) return json({ error: 'This account still needs email verification.' }, 403);
+        return new Response(JSON.stringify({
+          ...account,
+          admin: await accounts.isAdmin(account.email),
+          lifetime: await accounts.hasLifetimePass(account.id, account.email),
+          gamePasses: await accounts.availableHostPasses(account.id),
+        }), {
+          headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': sessionCookie(token, SESSION_FOR / 1000) },
+        });
+      }
+      if (!env.RESEND_API_KEY) return json({ error: 'Email verification is not configured yet.' }, 503);
       userId = stored.id;
     }
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
     const challenge = randomHex(16);
     await accounts.createChallenge(challenge, userId, await sha256(`${challenge}:${code}`), Date.now() + CODE_FOR);
-    if (!(await sendCode(env, email, code))) return json({ error: 'Could not send an email code. Check the email service configuration.' }, 502);
-    return json({ challenge, message: 'Check your email for a six-digit code.' });
+    if (!(await sendCode(env, email, code))) return json({ error: 'Could not send the verification email. Check the email service configuration.' }, 502);
+    return json({ challenge, message: 'Check your email for a six-digit verification code.' });
   }
   if (path === '/api/auth/verify' && request.method === 'POST') {
     const body = await request.json().catch(() => null) as { challenge?: unknown; code?: unknown } | null;
@@ -308,7 +322,9 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
         hosted_checkout: { enabled: true },
       }),
     });
-    if (!response.ok) return json({ error: 'SumUp could not start checkout. Try again shortly.' }, 502);
+    if (!response.ok) return json({
+      error: 'SumUp could not start checkout. Confirm your merchant identity is verified and online payments are enabled, then try again.',
+    }, 502);
     const checkout = await response.json() as { id?: string; hosted_checkout_url?: string };
     if (!checkout.id || !checkout.hosted_checkout_url || !checkout.hosted_checkout_url.startsWith('https://checkout.sumup.com/')) {
       return json({ error: 'SumUp returned an invalid checkout. Try again shortly.' }, 502);

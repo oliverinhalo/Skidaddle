@@ -66,8 +66,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export function AccountSheet({ onClose }: { onClose: () => void }) {
+export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void; onAccountChange?: (account: AccountInfo | null) => void }) {
   const [account, setAccount] = useState<AccountInfo | null>(null);
+  const [accountLoading, setAccountLoading] = useState(true);
   const [leaders, setLeaders] = useState<BoardRow[]>([]);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [pickedRun, setPickedRun] = useState<{ state: StateMsg; replay: Replay } | null>(null);
@@ -95,19 +96,19 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [paymentFailed, setPaymentFailed] = useState(false);
 
   const refresh = async () => {
-    const [me, board] = await Promise.all([
-      request<AccountInfo | null>('/api/auth/me'),
-      request<{ leaders: BoardRow[] }>('/api/leaderboard'),
-    ]);
+    const me = await request<AccountInfo | null>('/api/auth/me');
     setAccount(me);
-    setLeaders(board.leaders);
+    onAccountChange?.(me);
+    setAccountLoading(false);
     if (me) {
       store.set('name', me.name);
       setRuns((await request<{ runs: RunSummary[] }>('/api/account/runs')).runs);
     } else setRuns([]);
+    const board = await request<{ leaders: BoardRow[] }>('/api/leaderboard');
+    setLeaders(board.leaders);
   };
   useEffect(() => {
-    void refresh().catch((e: Error) => setProblem(e.message));
+    void refresh().catch((e: Error) => setProblem(e.message)).finally(() => setAccountLoading(false));
   }, []);
 
   const begin = async (e: React.FormEvent) => {
@@ -117,11 +118,20 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
     setStarting(true);
     setProblem('');
     try {
-      const result = await request<{ challenge: string }>('/api/auth/start', {
+      const result = await request<{ challenge: string; message: string } | AccountInfo>('/api/auth/start', {
         method: 'POST',
         body: JSON.stringify({ email, password, name, create: creating }),
       });
-      setChallenge(result.challenge);
+      if ('challenge' in result) {
+        setChallenge(result.challenge);
+      } else {
+        setAccount(result);
+        onAccountChange?.(result);
+        store.set('name', result.name);
+        setPassword('');
+        setRuns((await request<{ runs: RunSummary[] }>('/api/account/runs')).runs);
+        toast(`Welcome back, ${result.name}.`);
+      }
     } catch (error) {
       setProblem((error as Error).message);
     } finally {
@@ -139,6 +149,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
         body: JSON.stringify({ challenge, code }),
       });
       setAccount(next);
+      onAccountChange?.(next);
       store.set('name', next.name);
       setRuns((await request<{ runs: RunSummary[] }>('/api/account/runs')).runs);
       setChallenge('');
@@ -252,7 +263,9 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
       try {
         const status = await request<{ status: 'paid' | 'pending' | 'failed' }>(`/api/payments/status?reference=${encodeURIComponent(paymentReference)}`);
         if (status.status === 'paid') {
-          setAccount(await request<AccountInfo | null>('/api/auth/me'));
+          const next = await request<AccountInfo | null>('/api/auth/me');
+          setAccount(next);
+          onAccountChange?.(next);
           setPaymentConfirmed(true);
           clearInterval(timer);
         } else if (status.status === 'failed') {
@@ -280,18 +293,21 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
         : paymentTimedOut ? 'Payment confirmation is taking longer than expected. Use Refresh pass status to check again.'
           : 'Checking your payment with SumUp…'}</p>}
       {paymentReturn === 'cancelled' && <p className="aside" role="status">Payment cancelled. You have not been charged.</p>}
-      {account ? <>
-        <p className="account-hello"><b>{account.name}</b><small>{account.email}</small></p>
+      {accountLoading ? <p className="aside" role="status">Checking your account…</p> : account ? <>
+        <p className="account-hello"><b>{account.name}</b><small>Signed in · {account.email}</small></p>
         {account.lifetime && <p className="account-pass">Lifetime pass</p>}
         <section>
           <h3>Host passes</h3>
           {account.lifetime ? <p className="aside">Your lifetime pass lets you host as many games as you like.</p> : <>
             <p className="aside">{account.gamePasses} single-game pass{account.gamePasses === 1 ? '' : 'es'} available. Each covers one new hosted game. Joining games is free.</p>
+            <p className="aside">Payments are processed by SumUp. Paid passes may not be available until your merchant account is verified and online payments are enabled.</p>
             {paymentReturn === 'complete' && <button type="button" className="text-button" onClick={async () => {
               try {
                 const status = await request<{ status: 'paid' | 'pending' | 'failed' }>(`/api/payments/status?reference=${encodeURIComponent(paymentReference)}`);
                 if (status.status === 'paid') {
-                  setAccount(await request<AccountInfo | null>('/api/auth/me'));
+                  const next = await request<AccountInfo | null>('/api/auth/me');
+                  setAccount(next);
+                  onAccountChange?.(next);
                   setPaymentConfirmed(true);
                   setPaymentTimedOut(false);
                   setPaymentFailed(false);
@@ -317,6 +333,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
           try {
             await request('/api/auth/logout', { method: 'POST' });
             setAccount(null);
+            onAccountChange?.(null);
             setRuns([]);
             setStats(null);
           } catch (error) {
@@ -355,7 +372,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
         </section>
       </> : challenge ? (
         <form onSubmit={verify}>
-          <p className="aside">Enter the six-digit code sent to <b>{email}</b>. This verifies your email and is required each time you sign in.</p>
+          <p className="aside">Enter the six-digit code sent to <b>{email}</b> to verify your email. You only need to do this once.</p>
           <label className="field"><span>Email code</span>
             <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
               inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} />
@@ -365,7 +382,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
         </form>
       ) : (
         <form onSubmit={begin}>
-          <p className="aside">Accounts are free. Verify your email and get one free game pass to host your first game.</p>
+          <p className="aside">Accounts are free. Verify your email once and get one free game pass to host your first game.</p>
           <div className="account-choice">
             <button type="button" aria-pressed={!creating} disabled={starting} onClick={() => setCreating(false)}>Sign in</button>
             <button type="button" aria-pressed={creating} disabled={starting} onClick={() => setCreating(true)}>Create account</button>
@@ -380,10 +397,10 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
             <input value={password} onChange={(e) => setPassword(e.target.value)} type="password"
               autoComplete={creating ? 'new-password' : 'current-password'} minLength={12} maxLength={128} required />
           </label>
-          <p className="aside">Use at least 12 characters. A code is emailed on every sign-in.</p>
+          <p className="aside">Use at least 12 characters. We only email a code when you create your account to verify your email.</p>
           {problem && <p className="problem" role="alert">{problem}</p>}
           <button className="slab go" disabled={starting}>
-            {starting ? 'Sending code…' : creating ? 'Create account' : 'Continue'} <Icon name="arrow" size={22} turn={90} />
+            {starting ? (creating ? 'Creating account…' : 'Signing in…') : creating ? 'Create account' : 'Sign in'} <Icon name="arrow" size={22} turn={90} />
           </button>
         </form>
       )}

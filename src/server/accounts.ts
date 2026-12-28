@@ -236,6 +236,19 @@ export class AccountStore extends DurableObject<Env> {
     this.ctx.storage.sql.exec('DELETE FROM sessions WHERE token_hash = ?', tokenHash);
   }
 
+  createSessionForVerifiedAccount(email: string, tokenHash: string, expiresAt: number): Account | null {
+    const account = this.ctx.storage.sql.exec<{ id: string }>(
+      'SELECT id FROM accounts WHERE email = ? AND verified = 1',
+      email,
+    ).toArray()[0];
+    if (!account) return null;
+    this.ctx.storage.sql.exec(
+      'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
+      tokenHash, account.id, expiresAt,
+    );
+    return this.accountById(account.id);
+  }
+
   async recordRun(id: string, accountId: string, state: StateMsg, replay: Replay) {
     const mine = state.players.find((p) => p.id === state.you.id);
     if (!mine) return;

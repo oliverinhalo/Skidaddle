@@ -89,11 +89,15 @@ describe('account storage', () => {
     expect(store.createAccount('admin@example.com', 'Duplicate', 'salt', 'hash', 'user-2')).toBe(false);
     expect(() => store.createAccount('other@example.com', 'Other', 'salt', 'hash', 'user-1'))
       .toThrow(/UNIQUE constraint failed: accounts\.id/);
+    expect(store.createSessionForVerifiedAccount('admin@example.com', 'early-session', Date.now() + 60_000)).toBeNull();
     store.createChallenge('challenge-1', 'user-1', 'good-hash', Date.now() + 60_000);
     expect(await store.verifyChallenge('challenge-1', 'wrong-hash', 'bad-session', Date.now() + 60_000)).toBeNull();
     const account = await store.verifyChallenge('challenge-1', 'good-hash', 'session-hash', Date.now() + 60_000);
     expect(account).toMatchObject({ id: 'user-1', email: 'admin@example.com', name: 'Admin' });
     expect(await store.accountForSession('session-hash')).toMatchObject({ id: 'user-1' });
+    expect(store.createSessionForVerifiedAccount('admin@example.com', 'password-session', Date.now() + 60_000))
+      .toMatchObject({ id: 'user-1', email: 'admin@example.com' });
+    expect(await store.accountForSession('password-session')).toMatchObject({ id: 'user-1' });
     expect(await store.adminForSession('session-hash')).toBe(true);
     expect(await store.adminForSession('bad-session')).toBe(false);
     expect(store.availableHostPasses('user-1')).toBe(1);
