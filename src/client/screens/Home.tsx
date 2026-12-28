@@ -22,7 +22,7 @@ export function Home() {
   const update = useAppUpdate();
   const themeRef = useRef(theme);
   themeRef.current = theme;
-  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | null>(
+  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'more' | null>(
     () => new URLSearchParams(location.search).get('payment') === 'complete' ? 'account' : null,
   );
   const [accountName, setAccountName] = useState('');
@@ -109,24 +109,16 @@ export function Home() {
             <button type="button" className="text-button" onClick={() => setOpen('account')}>
               {accountName ? `Signed in as ${accountName}` : 'Accounts & scores'}
             </button>
-            <details className="home-more">
-              <summary className="text-button">More</summary>
-              <div className="home-more-options">
-                <button type="button" className="menu-row" onClick={(event) => {
-                  event.currentTarget.closest('details')?.removeAttribute('open');
-                  setOpen('help');
-                }}>How to play <Icon name="chevron" turn={-90} /></button>
-                {iPhoneBrowser && <button type="button" className="menu-row" onClick={(event) => {
-                  event.currentTarget.closest('details')?.removeAttribute('open');
-                  setOpen('iphone');
-                }}>iPhone app <Icon name="chevron" turn={-90} /></button>}
-                {APK_URL && <a className="menu-row" href={androidAppLink(APK_URL)}>Open or get the Android app <Icon name="arrow" turn={180} /></a>}
-              </div>
-            </details>
+            <button type="button" className="text-button" onClick={() => setOpen('more')}>More</button>
           </nav>
         </>}
       </section>
       {open === 'help' && <Help onClose={() => setOpen(null)} />}
+      {open === 'more' && <Sheet title="More" onClose={() => setOpen(null)}>
+        <button type="button" className="menu-row" onClick={() => setOpen('help')}>How to play <Icon name="chevron" turn={-90} /></button>
+        {iPhoneBrowser && <button type="button" className="menu-row" onClick={() => setOpen('iphone')}>iPhone app <Icon name="chevron" turn={-90} /></button>}
+        {APK_URL && <a className="menu-row" href={androidAppLink(APK_URL)}>Open or get the Android app <Icon name="arrow" turn={180} /></a>}
+      </Sheet>}
       {open === 'iphone' && (
         <Sheet title="Put it on your iPhone" onClose={() => setOpen(null)}>
           <ol className="steps">
