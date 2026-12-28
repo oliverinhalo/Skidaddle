@@ -5,12 +5,12 @@ for (let i = 1; ; i++) {
   try {
     const live = await (await fetch(`${url}/version.json`, { cache: 'no-store' })).json();
     if (build && live.build !== build) throw new Error(`still serving ${live.build}`);
-    const made = await fetch(`${url}/api/games`, { method: 'POST', body: '{}' });
+    const made = await fetch(`${url}/api/games`, { method: 'POST', body: JSON.stringify({ practice: true }) });
     if (made.status !== 201) throw new Error(`making a game returned ${made.status}`);
     const { code } = await made.json();
     const page = await fetch(`${url}/${code}`);
     if (!page.ok || !(await page.text()).includes('id="root"')) throw new Error('join links do not open the site');
-    console.log(`${url} is live and can make games (try ${i}).`);
+    console.log(`${url} is live and can make practice games (try ${i}).`);
     break;
   } catch (e) {
     if (i === tries) throw e;
