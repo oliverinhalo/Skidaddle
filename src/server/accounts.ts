@@ -7,6 +7,52 @@ export interface Account extends Record<string, string | number> {
   name: string;
 }
 
+const ARCHIVE_TRACK_LIMIT = 300;
+
+export function prepareArchivedRun(state: StateMsg, replay: Replay, anonymousIds: Set<string>) {
+  const tracks = Object.fromEntries(Object.entries(replay.tracks)
+    .filter(([id]) => !anonymousIds.has(id))
+    .map(([id, track]) => {
+      if (track.length <= ARCHIVE_TRACK_LIMIT) return [id, track];
+      const compact = Array.from({ length: ARCHIVE_TRACK_LIMIT }, (_, i) =>
+        track[Math.round(i * (track.length - 1) / (ARCHIVE_TRACK_LIMIT - 1))]);
+      return [id, compact];
+    }));
+  const late = replay.late && Object.fromEntries(Object.entries(replay.late).filter(([id]) => !anonymousIds.has(id)));
+  const archivedState: StateMsg = {
+    ...state,
+    game: { ...state.game, live: null, drop: null, objectives: null, waiting: [], pause: null, claims: [] },
+    you: {
+      ...state.you,
+      tag: '',
+      powerups: { ghost: 0, decoy: 0, scan: 0 },
+      armed: null,
+      lastPing: null,
+      outsideSince: null,
+      lead: null,
+      safeUntil: null,
+      grab: null,
+      beacon: null,
+      listen: [],
+    },
+    players: state.players.map((player) => anonymousIds.has(player.id)
+      ? { ...player, name: 'Anonymous' }
+      : player),
+    pings: {},
+    marks: {},
+    live: {},
+  };
+  return {
+    state: archivedState,
+    replay: {
+      ...replay,
+      tracks,
+      freed: replay.freed.filter(({ id }) => !anonymousIds.has(id)),
+      ...(late && { late }),
+    },
+  };
+}
+
 interface StoredAccount extends Account, Record<string, string | number> {
   salt: string;
   password: string;
@@ -126,7 +172,7 @@ export class AccountStore extends DurableObject<Env> {
       );
       return true;
     } catch (error) {
-      if (error instanceof Error && /UNIQUE constraint failed/.test(error.message)) return false;
+      if (error instanceof Error && /UNIQUE constraint failed/.test(error.message) && this.accountByEmail(email)) return false;
       throw error;
     }
   }

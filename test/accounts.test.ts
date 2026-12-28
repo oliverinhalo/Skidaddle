@@ -13,7 +13,50 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
-const { AccountStore } = await import('../src/server/accounts');
+const { AccountStore, prepareArchivedRun } = await import('../src/server/accounts');
+
+describe('archived replay privacy and size', () => {
+  it('anonymizes opted-out players, omits their routes, and compacts stored replay data', () => {
+    const anonymousId = 'anon-1';
+    const consentedId = 'player-1';
+    const state = {
+      game: {
+        live: { radius: 500 }, drop: { at: 1, until: 2, lat: 51.5, lng: -0.1 },
+        objectives: { spots: [{ lat: 51.5, lng: -0.1 }] }, waiting: [anonymousId],
+        pause: { by: anonymousId }, claims: [{ id: anonymousId }],
+      },
+      you: { id: consentedId, lastPing: { lat: 51.5, lng: -0.1 }, lead: { bearing: 90 } },
+      players: [
+        { id: consentedId, name: 'Player' },
+        { id: anonymousId, name: 'Real name' },
+      ],
+      pings: { [anonymousId]: [{ lat: 1, lng: 2 }] },
+      marks: { [anonymousId]: { lat: 1, lng: 2 } },
+      live: { [anonymousId]: [1, 2, 3] },
+    } as unknown as StateMsg;
+    const track = Array.from({ length: 601 }, (_, i) => [i, 51 + i / 100_000, -0.1] as [number, number, number]);
+    const replay = {
+      tracks: { [consentedId]: track, [anonymousId]: [[1, 51.5, -0.1]] },
+      freed: [{ id: anonymousId, by: consentedId, at: 1, until: 2 }],
+      late: { [anonymousId]: 1, [consentedId]: 2 },
+      plan: {},
+    } as unknown as Replay;
+
+    const prepared = prepareArchivedRun(state, replay, new Set([anonymousId]));
+    expect(prepared.state.players[1].name).toBe('Anonymous');
+    expect(prepared.state.game).toMatchObject({ live: null, drop: null, objectives: null, waiting: [], pause: null, claims: [] });
+    expect(prepared.state.you).toMatchObject({ lastPing: null, lead: null });
+    expect(prepared.state.pings).toEqual({});
+    expect(prepared.state.marks).toEqual({});
+    expect(prepared.state.live).toEqual({});
+    expect(prepared.replay.tracks[anonymousId]).toBeUndefined();
+    expect(prepared.replay.tracks[consentedId]).toHaveLength(300);
+    expect(prepared.replay.tracks[consentedId][0]).toEqual(track[0]);
+    expect(prepared.replay.tracks[consentedId].at(-1)).toEqual(track.at(-1));
+    expect(prepared.replay.freed).toEqual([]);
+    expect(prepared.replay.late).toEqual({ [consentedId]: 2 });
+  });
+});
 
 function storeFor(adminEmail = 'admin@example.com') {
   const db = new DatabaseSync(':memory:');
@@ -43,6 +86,9 @@ describe('account storage', () => {
     const { store, ready } = storeFor();
     await ready;
     expect(store.createAccount('admin@example.com', 'Admin', 'salt', 'hash', 'user-1')).toBe(true);
+    expect(store.createAccount('admin@example.com', 'Duplicate', 'salt', 'hash', 'user-2')).toBe(false);
+    expect(() => store.createAccount('other@example.com', 'Other', 'salt', 'hash', 'user-1'))
+      .toThrow(/UNIQUE constraint failed: accounts\.id/);
     store.createChallenge('challenge-1', 'user-1', 'good-hash', Date.now() + 60_000);
     expect(await store.verifyChallenge('challenge-1', 'wrong-hash', 'bad-session', Date.now() + 60_000)).toBeNull();
     const account = await store.verifyChallenge('challenge-1', 'good-hash', 'session-hash', Date.now() + 60_000);

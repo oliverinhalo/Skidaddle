@@ -96,7 +96,7 @@ export default function ArchivedRun({ run, onClose }: {
         </div>
         <b>{clock(at * span)}</b>
       </div>
-      <p className="aside">Saved with everyone’s consent. This replay contains every player’s route.</p>
+      <p className="aside">Players who opted out appear as Anonymous, and their routes are not included.</p>
       <button type="button" className="button" onClick={onClose}><Icon name="close" /> Close replay</button>
     </Sheet>
   );
