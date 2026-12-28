@@ -74,6 +74,17 @@ export class AccountStore extends DurableObject<Env> {
         id TEXT PRIMARY KEY, account_id TEXT, email TEXT NOT NULL, kind TEXT NOT NULL,
         source TEXT NOT NULL, payment_id TEXT, created_at INTEGER NOT NULL
       )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS host_passes (
+        id TEXT PRIMARY KEY, account_id TEXT NOT NULL, payment_id TEXT,
+        source TEXT NOT NULL, used_game_id TEXT, created_at INTEGER NOT NULL
+      )`);
+      sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS host_pass_payment ON host_passes (payment_id) WHERE payment_id IS NOT NULL');
+      sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS entitlement_payment ON entitlements (payment_id) WHERE payment_id IS NOT NULL');
+      sql.exec(
+        `INSERT OR IGNORE INTO host_passes (id, account_id, source, created_at)
+         SELECT 'welcome:' || id, id, 'signup', ? FROM accounts WHERE verified = 1`,
+        Date.now(),
+      );
       sql.exec(`CREATE TABLE IF NOT EXISTS access_daily (
         day TEXT NOT NULL, source TEXT NOT NULL, device TEXT NOT NULL, count INTEGER NOT NULL,
         PRIMARY KEY (day, source, device)
@@ -142,9 +153,20 @@ export class AccountStore extends DurableObject<Env> {
       sql.exec('UPDATE challenges SET attempts = attempts + 1 WHERE id = ?', id);
       return null;
     }
+    const wasVerified = sql.exec<{ verified: number }>(
+      'SELECT verified FROM accounts WHERE id = ?',
+      challenge.userId,
+    ).toArray()[0]?.verified === 1;
     sql.exec('UPDATE accounts SET verified = 1 WHERE id = ?', challenge.userId);
     const account = this.accountById(challenge.userId);
     if (!account) return null;
+    if (!wasVerified) {
+      sql.exec(
+        `INSERT OR IGNORE INTO host_passes (id, account_id, source, created_at)
+         VALUES (?, ?, 'signup', ?)`,
+        `welcome:${account.id}`, account.id, Date.now(),
+      );
+    }
     sql.exec('DELETE FROM challenges WHERE id = ?', id);
     sql.exec('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', tokenHash, account.id, sessionExpires);
     return account;
@@ -204,6 +226,88 @@ export class AccountStore extends DurableObject<Env> {
       'SELECT id FROM entitlements WHERE kind = ? AND (account_id = ? OR email = ?) LIMIT 1',
       'lifetime', accountId, email,
     ).toArray().length > 0;
+  }
+
+  availableHostPasses(accountId: string) {
+    return this.ctx.storage.sql.exec<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM host_passes WHERE account_id = ? AND used_game_id IS NULL',
+      accountId,
+    ).toArray()[0]?.total ?? 0;
+  }
+
+  canHost(accountId: string, email: string) {
+    return this.hasLifetimePass(accountId, email) || this.availableHostPasses(accountId) > 0;
+  }
+
+  consumeHostPass(accountId: string, email: string, gameId: string) {
+    if (this.hasLifetimePass(accountId, email)) return true;
+    return this.ctx.storage.sql.exec<{ id: string }>(
+      `UPDATE host_passes SET used_game_id = ?
+       WHERE id = (
+         SELECT id FROM host_passes
+         WHERE account_id = ? AND used_game_id IS NULL ORDER BY created_at, id LIMIT 1
+       ) AND used_game_id IS NULL
+       RETURNING id`,
+      gameId, accountId,
+    ).toArray().length > 0;
+  }
+
+  createPayment(id: string, accountId: string, email: string, kind: 'lifetime' | 'game', amount: number) {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO payments (id, account_id, email, kind, status, amount, currency, provider, created_at)
+       VALUES (?, ?, ?, ?, 'pending', ?, 'GBP', 'sumup', ?)`,
+      id, accountId, email, kind, amount, Date.now(),
+    );
+  }
+
+  setPaymentReference(id: string, providerReference: string) {
+    this.ctx.storage.sql.exec(
+      'UPDATE payments SET provider_ref = ? WHERE id = ? AND status = ?',
+      providerReference, id, 'pending',
+    );
+  }
+
+  paymentForReference(providerReference: string) {
+    return this.ctx.storage.sql.exec<{
+      id: string; accountId: string; email: string; kind: string; amount: number; currency: string; status: string;
+    }>(
+      `SELECT id, account_id AS accountId, email, kind, amount, currency, status
+       FROM payments WHERE provider = 'sumup' AND provider_ref = ?`,
+      providerReference,
+    ).toArray()[0] ?? null;
+  }
+
+  paymentById(id: string, accountId: string) {
+    return this.ctx.storage.sql.exec<{
+      id: string; accountId: string; email: string; kind: string; amount: number; currency: string; status: string; providerRef: string | null;
+    }>(
+      `SELECT id, account_id AS accountId, email, kind, amount, currency, status, provider_ref AS providerRef
+       FROM payments WHERE id = ? AND account_id = ? AND provider = 'sumup'`,
+      id, accountId,
+    ).toArray()[0] ?? null;
+  }
+
+  completePayment(providerReference: string, amount: number, currency: string) {
+    const payment = this.paymentForReference(providerReference);
+    if (!payment || !['pending', 'paid'].includes(payment.status)
+      || payment.amount !== amount || payment.currency !== currency || currency !== 'GBP') return false;
+
+    if (payment.kind === 'lifetime') {
+      this.ctx.storage.sql.exec(
+        `INSERT OR IGNORE INTO entitlements (id, account_id, email, kind, source, payment_id, created_at)
+         VALUES (?, ?, ?, 'lifetime', 'sumup', ?, ?)`,
+        payment.id, payment.accountId, payment.email, payment.id, Date.now(),
+      );
+    } else if (payment.kind === 'game') {
+      this.ctx.storage.sql.exec(
+        `INSERT OR IGNORE INTO host_passes (id, account_id, payment_id, source, created_at)
+         VALUES (?, ?, ?, 'sumup', ?)`,
+        payment.id, payment.accountId, payment.id, Date.now(),
+      );
+    } else return false;
+
+    this.ctx.storage.sql.exec('UPDATE payments SET status = ? WHERE id = ?', 'paid', payment.id);
+    return true;
   }
 
   recordAccess(day: string, source: string, device: string) {

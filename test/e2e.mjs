@@ -36,7 +36,7 @@ writeFileSync(join(scratch, 'wrangler.json'), JSON.stringify({
   main: resolve('test/model.ts'),
   assets: { ...config.assets, directory: resolve(config.assets.directory) },
   services: [{ binding: ai.binding, service: config.name, entrypoint: 'Model' }],
-  vars: { WORDS: `http://127.0.0.1:${listener.address().port}` },
+  vars: { WORDS: `http://127.0.0.1:${listener.address().port}`, DEV_UNPAID_HOSTING: 'true' },
 }));
 const server = spawn(
   process.execPath,

@@ -27,6 +27,10 @@ interface Env {
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   ADMIN_EMAIL?: string;
+  SUMUP_API_KEY?: string;
+  SUMUP_MERCHANT_CODE?: string;
+  /** Local tests only; never set on the deployed Worker. */
+  DEV_UNPAID_HOSTING?: string;
   AUTH: RateLimit;
   /** Turns speech into words. The game works without. */
   AI?: Ai;
@@ -110,6 +114,56 @@ async function currentAccount(request: Request, env: Env) {
   return token ? env.ACCOUNTS.getByName('global').accountForSession(await sha256(token)) : null;
 }
 
+const HOST_PASSES = {
+  game: { amount: 50, pounds: 0.5, description: 'Skiddadle single-game hosting pass' },
+  lifetime: { amount: 500, pounds: 5, description: 'Skiddadle lifetime hosting pass' },
+} as const;
+
+async function verifySumupCheckout(
+  payment: NonNullable<ReturnType<AccountStore['paymentForReference']>>,
+  checkoutId: string,
+  env: Env,
+): Promise<'paid' | 'pending' | 'failed' | 'invalid' | null> {
+  const checked = await fetch(`https://api.sumup.com/v0.1/checkouts/${encodeURIComponent(checkoutId)}`, {
+    headers: { authorization: `Bearer ${env.SUMUP_API_KEY}` },
+  });
+  if (!checked.ok) return null;
+  const checkout = await checked.json() as {
+    checkout_reference?: string; status?: string; amount?: number; currency?: string; merchant_code?: string;
+  };
+  if (checkout.checkout_reference !== payment.id || checkout.merchant_code !== env.SUMUP_MERCHANT_CODE
+    || Math.round(Number(checkout.amount) * 100) !== payment.amount || checkout.currency !== payment.currency) return 'invalid';
+  if (checkout.status === 'PAID') {
+    const granted = await env.ACCOUNTS.getByName('global').completePayment(checkoutId, payment.amount, payment.currency);
+    return granted ? 'paid' : 'invalid';
+  }
+  return checkout.status === 'PENDING' ? 'pending' : 'failed';
+}
+
+async function sumupNotify(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
+  if (!env.SUMUP_API_KEY || !env.SUMUP_MERCHANT_CODE) return json({ error: 'Payments are not configured.' }, 503);
+  const text = await request.text();
+  if (text.length > 4096) return json({ error: 'Invalid notification.' }, 400);
+  let event: { event_type?: unknown; id?: unknown };
+  try {
+    event = JSON.parse(text) as typeof event;
+  } catch {
+    return json({ error: 'Invalid notification.' }, 400);
+  }
+  if (event.event_type !== 'CHECKOUT_STATUS_CHANGED' || typeof event.id !== 'string' || event.id.length > 100) {
+    return json({ error: 'Invalid notification.' }, 400);
+  }
+
+  const accounts = env.ACCOUNTS.getByName('global');
+  const payment = await accounts.paymentForReference(event.id);
+  if (!payment) return json({ ok: true });
+  const verified = await verifySumupCheckout(payment, event.id, env);
+  if (verified === null) return json({ error: 'Could not confirm payment with SumUp.' }, 503);
+  if (verified === 'invalid') return json({ error: 'Payment details did not match.' }, 400);
+  return json({ ok: true });
+}
+
 async function sendCode(env: Env, email: string, code: string): Promise<boolean> {
   if (!env.RESEND_API_KEY) return false;
   const response = await fetch('https://api.resend.com/emails', {
@@ -134,6 +188,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
       ...account,
       admin: await accounts.isAdmin(account.email),
       lifetime: await accounts.hasLifetimePass(account.id, account.email),
+      gamePasses: await accounts.availableHostPasses(account.id),
     } : null);
   }
   if (path === '/api/auth/logout' && request.method === 'POST') {
@@ -188,6 +243,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
       ...account,
       admin: await accounts.isAdmin(account.email),
       lifetime: await accounts.hasLifetimePass(account.id, account.email),
+      gamePasses: await accounts.availableHostPasses(account.id),
     }), {
       headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': sessionCookie(token, SESSION_FOR / 1000) },
     });
@@ -226,6 +282,56 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return json({ state: JSON.parse(run.state), replay: run.replay });
   }
   if (path === '/api/leaderboard' && request.method === 'GET') return json({ leaders: await accounts.leaderboard() });
+  if (path === '/api/payments/checkout' && request.method === 'POST') {
+    const account = await currentAccount(request, env);
+    if (!account) return json({ error: 'Sign in to buy a hosting pass.' }, 401);
+    if (!env.SUMUP_API_KEY || !env.SUMUP_MERCHANT_CODE) return json({ error: 'Payments are not configured yet.' }, 503);
+    const body = await request.json().catch(() => null) as { pass?: unknown } | null;
+    if (body?.pass !== 'game' && body?.pass !== 'lifetime') return json({ error: 'Choose a valid hosting pass.' }, 400);
+    const pass = HOST_PASSES[body.pass];
+    const id = randomHex(16);
+    const accounts = env.ACCOUNTS.getByName('global');
+    await accounts.createPayment(id, account.id, account.email, body.pass, pass.amount);
+    const origin = new URL(request.url).origin;
+    const response = await fetch('https://api.sumup.com/v0.1/checkouts', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.SUMUP_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        checkout_reference: id,
+        amount: pass.pounds,
+        currency: 'GBP',
+        merchant_code: env.SUMUP_MERCHANT_CODE,
+        description: pass.description,
+        valid_until: new Date(Date.now() + 30 * 60_000).toISOString(),
+        redirect_url: `${origin}/?payment=complete&reference=${encodeURIComponent(id)}`,
+        return_url: `${origin}/api/payments/sumup-notify`,
+        hosted_checkout: { enabled: true },
+      }),
+    });
+    if (!response.ok) return json({ error: 'SumUp could not start checkout. Try again shortly.' }, 502);
+    const checkout = await response.json() as { id?: string; hosted_checkout_url?: string };
+    if (!checkout.id || !checkout.hosted_checkout_url || !checkout.hosted_checkout_url.startsWith('https://checkout.sumup.com/')) {
+      return json({ error: 'SumUp returned an invalid checkout. Try again shortly.' }, 502);
+    }
+    await accounts.setPaymentReference(id, checkout.id);
+    return json({ url: checkout.hosted_checkout_url });
+  }
+  if (path === '/api/payments/status' && request.method === 'GET') {
+    const account = await currentAccount(request, env);
+    if (!account) return json({ error: 'Sign in to check your pass.' }, 401);
+    if (!env.SUMUP_API_KEY || !env.SUMUP_MERCHANT_CODE) return json({ error: 'Payments are not configured yet.' }, 503);
+    const reference = new URL(request.url).searchParams.get('reference') ?? '';
+    if (!/^[a-f0-9]{32}$/.test(reference)) return json({ error: 'Invalid payment reference.' }, 400);
+    const accounts = env.ACCOUNTS.getByName('global');
+    const payment = await accounts.paymentById(reference, account.id);
+    if (!payment) return json({ error: 'Payment not found.' }, 404);
+    if (payment.status === 'paid') return json({ status: 'paid' });
+    if (!payment.providerRef) return json({ status: 'pending' });
+    const verified = await verifySumupCheckout(payment, payment.providerRef, env);
+    if (verified === null) return json({ error: 'Could not confirm payment with SumUp.' }, 503);
+    if (verified === 'invalid') return json({ error: 'Payment details did not match.' }, 502);
+    return json({ status: verified });
+  }
   if (path === '/api/admin/stats' && request.method === 'GET') {
     const token = sessionToken(request);
     if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
@@ -265,11 +371,13 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     if (!path.startsWith('/api/')) return page(request, env, url, ctx);
-    if (path.startsWith('/api/auth/') || path.startsWith('/api/account/') || path.startsWith('/api/admin/') || path === '/api/leaderboard') {
+    if (path === '/api/payments/sumup-notify') return sumupNotify(request, env);
+    if (path.startsWith('/api/auth/') || path.startsWith('/api/account/') || path.startsWith('/api/admin/')
+      || path.startsWith('/api/payments/') || path === '/api/leaderboard') {
       const origin = request.headers.get('origin');
       if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
-      if ((path === '/api/auth/start' || path === '/api/auth/verify')
-        && await tooMany(request, env.AUTH, 'auth')) return json({ error: 'Too many sign-in attempts. Wait a minute.' }, 429);
+      if ((path === '/api/auth/start' || path === '/api/auth/verify' || path === '/api/payments/checkout')
+        && await tooMany(request, env.AUTH, 'auth')) return json({ error: 'Too many attempts. Wait a minute.' }, 429);
       const auth = await authApi(request, env, path);
       if (auth) return auth;
     }
@@ -296,10 +404,24 @@ export default {
     if (path === '/api/games' && request.method === 'POST') {
       if (await tooMany(request, env.LIMITER, 'games')) return json({ error: 'Too many games. Wait a minute.' }, 429);
       const body = (await request.json().catch(() => ({}))) as { practice?: unknown };
+      const practice = body?.practice === true;
+      const account = !practice && env.DEV_UNPAID_HOSTING !== 'true' ? await currentAccount(request, env) : null;
+      if (!practice && env.DEV_UNPAID_HOSTING !== 'true' && !account) {
+        return json({ error: 'Sign in to host a game. Creating an account is free.' }, 401);
+      }
+      const accounts = account && env.ACCOUNTS.getByName('global');
+      if (account && accounts && !(await accounts.canHost(account.id, account.email))) {
+        return json({ error: 'Buy a single-game or lifetime hosting pass to start a game.' }, 402);
+      }
       for (let i = 0; i < 5; i++) {
         const code = newCode();
-        const hostKey = await env.GAMES.getByName(code).create(code, body?.practice === true);
-        if (hostKey) return json({ code, hostKey }, 201);
+        const hostKey = await env.GAMES.getByName(code).create(code, practice);
+        if (hostKey) {
+          if (account && accounts && !(await accounts.consumeHostPass(account.id, account.email, code))) {
+            return json({ error: 'Your game pass was used in another request. Choose another pass to host.' }, 402);
+          }
+          return json({ code, hostKey }, 201);
+        }
       }
       return json({ error: 'Could not make a game. Try again.' }, 503);
     }

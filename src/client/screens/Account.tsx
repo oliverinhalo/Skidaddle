@@ -11,6 +11,7 @@ interface AccountInfo {
   name: string;
   admin: boolean;
   lifetime: boolean;
+  gamePasses: number;
 }
 
 interface BoardRow {
@@ -73,6 +74,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [accountSearch, setAccountSearch] = useState('');
   const [accountResults, setAccountResults] = useState<AdminAccount[] | null>(null);
   const [searchingAccounts, setSearchingAccounts] = useState(false);
+  const [buyingPass, setBuyingPass] = useState<'game' | 'lifetime' | null>(null);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -81,6 +83,9 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [grant, setGrant] = useState('');
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState('');
+  const [paymentConfirmed, setPaymentConfirmed] = useState(false);
+  const [paymentTimedOut, setPaymentTimedOut] = useState(false);
+  const [paymentFailed, setPaymentFailed] = useState(false);
 
   const refresh = async () => {
     const [me, board] = await Promise.all([
@@ -125,7 +130,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
       setRuns((await request<{ runs: RunSummary[] }>('/api/account/runs')).runs);
       setChallenge('');
       setPassword('');
-      toast(`Welcome, ${next.name}.`);
+      toast(creating ? `Welcome, ${next.name}. Your free game pass is ready.` : `Welcome, ${next.name}.`);
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -165,11 +170,93 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const buyPass = async (pass: 'game' | 'lifetime') => {
+    setProblem('');
+    setBuyingPass(pass);
+    try {
+      const result = await request<{ url: string }>('/api/payments/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ pass }),
+      });
+      location.assign(result.url);
+    } catch (error) {
+      setProblem((error as Error).message);
+      setBuyingPass(null);
+    }
+  };
+
+  const params = new URLSearchParams(location.search);
+  const paymentReturn = params.get('payment');
+  const paymentReference = params.get('reference') ?? '';
+  useEffect(() => {
+    if (paymentReturn !== 'complete' || !/^[a-f0-9]{32}$/.test(paymentReference)) return;
+    let attempts = 0;
+    const check = async () => {
+      attempts++;
+      try {
+        const status = await request<{ status: 'paid' | 'pending' | 'failed' }>(`/api/payments/status?reference=${encodeURIComponent(paymentReference)}`);
+        if (status.status === 'paid') {
+          setAccount(await request<AccountInfo | null>('/api/auth/me'));
+          setPaymentConfirmed(true);
+          clearInterval(timer);
+        } else if (status.status === 'failed') {
+          setPaymentFailed(true);
+          clearInterval(timer);
+        } else if (attempts >= 30) {
+          setPaymentTimedOut(true);
+          clearInterval(timer);
+        }
+      } catch (error) {
+        setProblem((error as Error).message);
+        if (attempts >= 30) clearInterval(timer);
+      }
+    };
+    const timer = window.setInterval(() => void check(), 2000);
+    void check();
+    return () => clearInterval(timer);
+  }, []);
+
   return (
     <Sheet title="Accounts & scores" onClose={onClose} className="account-sheet">
+      {paymentReturn === 'complete' && <p className="aside" role="status">{paymentConfirmed
+        ? 'Payment confirmed. Your pass is ready.'
+        : paymentFailed ? 'Payment did not complete. No pass was issued; you can try again below.'
+        : paymentTimedOut ? 'Payment confirmation is taking longer than expected. Use Refresh pass status to check again.'
+          : 'Checking your payment with SumUp…'}</p>}
+      {paymentReturn === 'cancelled' && <p className="aside" role="status">Payment cancelled. You have not been charged.</p>}
       {account ? <>
         <p className="account-hello"><b>{account.name}</b><small>{account.email}</small></p>
         {account.lifetime && <p className="account-pass">Lifetime pass</p>}
+        <section>
+          <h3>Host passes</h3>
+          {account.lifetime ? <p className="aside">Your lifetime pass lets you host as many games as you like.</p> : <>
+            <p className="aside">{account.gamePasses} single-game pass{account.gamePasses === 1 ? '' : 'es'} available. Each covers one new hosted game. Joining games is free.</p>
+            {paymentReturn === 'complete' && <button type="button" className="text-button" onClick={async () => {
+              try {
+                const status = await request<{ status: 'paid' | 'pending' | 'failed' }>(`/api/payments/status?reference=${encodeURIComponent(paymentReference)}`);
+                if (status.status === 'paid') {
+                  setAccount(await request<AccountInfo | null>('/api/auth/me'));
+                  setPaymentConfirmed(true);
+                  setPaymentTimedOut(false);
+                  setPaymentFailed(false);
+                } else if (status.status === 'failed') {
+                  setPaymentFailed(true);
+                }
+              } catch (error) {
+                setProblem((error as Error).message);
+              }
+            }}>Refresh pass status</button>}
+            <div className="host-pass-options">
+              <button type="button" className="button" disabled={!!buyingPass} onClick={() => void buyPass('game')}>
+                {buyingPass === 'game' ? 'Opening checkout…' : 'Buy one game · £0.50'}
+              </button>
+              <button type="button" className="button" disabled={!!buyingPass} onClick={() => void buyPass('lifetime')}>
+                {buyingPass === 'lifetime' ? 'Opening checkout…' : 'Buy lifetime hosting · £5'}
+              </button>
+            </div>
+          </>}
+          {problem && <p className="problem" role="alert">{problem}</p>}
+        </section>
         <button type="button" className="button account-logout" onClick={async () => {
           try {
             await request('/api/auth/logout', { method: 'POST' });
@@ -222,6 +309,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
         </form>
       ) : (
         <form onSubmit={begin}>
+          <p className="aside">Accounts are free. Verify your email and get one free game pass to host your first game.</p>
           <div className="account-choice">
             <button type="button" aria-pressed={!creating} onClick={() => setCreating(false)}>Sign in</button>
             <button type="button" aria-pressed={creating} onClick={() => setCreating(true)}>Create account</button>
@@ -254,7 +342,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
           Admin panel <Icon name="chevron" turn={stats ? 180 : 0} />
         </button>
         {stats && <>
-          <p className="aside">{stats.accounts} verified accounts. Free lifetime passes are active; paid checkout is not set up yet.</p>
+          <p className="aside">{stats.accounts} verified accounts. Lifetime and single-game hosting passes are available; creating accounts and joining games are free.</p>
           <form className="account-grant" onSubmit={addGrant}>
             <label className="field"><span>Grant lifetime access by email</span>
               <input value={grant} onChange={(e) => setGrant(e.target.value)} type="email" required />
