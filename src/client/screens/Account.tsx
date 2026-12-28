@@ -74,6 +74,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [removingRun, setRemovingRun] = useState<string | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [accountSearch, setAccountSearch] = useState('');
+  const [accountResultsQuery, setAccountResultsQuery] = useState('');
   const [accountResults, setAccountResults] = useState<AdminAccount[] | null>(null);
   const [accountNextOffset, setAccountNextOffset] = useState<number | null>(null);
   const [searchingAccounts, setSearchingAccounts] = useState(false);
@@ -168,12 +169,14 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     setProblem('');
     setSearchingAccounts(true);
+    const query = accountSearch.trim();
     try {
       const result = await request<{ accounts: AdminAccount[]; nextOffset: number | null }>(
-        `/api/admin/accounts?q=${encodeURIComponent(accountSearch.trim())}`,
+        `/api/admin/accounts?q=${encodeURIComponent(query)}`,
       );
       setAccountResults(result.accounts);
       setAccountNextOffset(result.nextOffset);
+      setAccountResultsQuery(query);
     } catch (error) {
       setProblem((error as Error).message);
     } finally {
@@ -187,7 +190,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
     setSearchingAccounts(true);
     try {
       const result = await request<{ accounts: AdminAccount[]; nextOffset: number | null }>(
-        `/api/admin/accounts?q=${encodeURIComponent(accountSearch.trim())}&offset=${accountNextOffset}`,
+        `/api/admin/accounts?q=${encodeURIComponent(accountResultsQuery)}&offset=${accountNextOffset}`,
       );
       setAccountResults((current) => [...(current ?? []), ...result.accounts]);
       setAccountNextOffset(result.nextOffset);
