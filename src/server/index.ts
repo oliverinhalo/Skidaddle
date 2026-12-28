@@ -18,7 +18,7 @@ import { findPlaces } from './places';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
 import { passwordHash } from './password';
 import { Scribe, type Speaker } from './scribe';
-import { AccountStore } from './accounts';
+import { AccountStore, prepareArchivedRun } from './accounts';
 export { AccountStore };
 
 interface Env {
@@ -211,7 +211,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
       userId = randomHex(16);
       const salt = randomHex(16);
       if (!(await accounts.createAccount(email, name, salt, await passwordHash(password, salt), userId))) {
-        return json({ error: 'An account already uses that email. Sign in instead.' }, 409);
+        return json({ error: 'An account already uses that email. Choose Sign in to request a verification code.' }, 409);
       }
     } else {
       const stored = await accounts.loginAccount(email);
@@ -1032,14 +1032,17 @@ export class GameRoom extends DurableObject<Env> {
     await this.env.ACCOUNTS.getByName('global').recordModes(runId, day, modes);
 
     const people = game.d.players.filter((p) => !p.bot);
-    if (!people.length || !people.every((p) => p.archiveConsent) || await this.ctx.storage.get<boolean>('archived')) return;
+    const consenting = people.filter((p) => p.archiveConsent !== false);
+    if (!consenting.length || await this.ctx.storage.get<boolean>('archived')) return;
     const replay = this.replay();
     if (!replay) return;
+    const anonymousIds = new Set(people.filter((p) => p.archiveConsent === false).map((p) => p.id));
     const accounts = this.env.ACCOUNTS.getByName('global');
-    for (const p of people) {
+    for (const p of consenting) {
       const accountId = this.accountPlayers[p.id];
       if (!accountId || p.startRole === 'out') continue;
-      await accounts.recordRun(runId, accountId, game.viewFor(p, Date.now()), replay);
+      const prepared = prepareArchivedRun(game.viewFor(p, Date.now()), replay, anonymousIds);
+      await accounts.recordRun(runId, accountId, prepared.state, prepared.replay);
     }
     await this.ctx.storage.put('archived', true);
   }

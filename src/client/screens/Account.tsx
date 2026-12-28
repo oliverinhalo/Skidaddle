@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { Replay, StateMsg } from '../../shared/protocol';
 import { SERVER, store } from '../platform';
 import { Icon } from '../ui/icons';
@@ -87,6 +87,8 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [challenge, setChallenge] = useState('');
   const [grant, setGrant] = useState('');
   const [creating, setCreating] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
   const [problem, setProblem] = useState('');
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   const [paymentTimedOut, setPaymentTimedOut] = useState(false);
@@ -110,6 +112,9 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
 
   const begin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setStarting(true);
     setProblem('');
     try {
       const result = await request<{ challenge: string }>('/api/auth/start', {
@@ -119,6 +124,9 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
       setChallenge(result.challenge);
     } catch (error) {
       setProblem((error as Error).message);
+    } finally {
+      startingRef.current = false;
+      setStarting(false);
     }
   };
 
@@ -359,8 +367,8 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
         <form onSubmit={begin}>
           <p className="aside">Accounts are free. Verify your email and get one free game pass to host your first game.</p>
           <div className="account-choice">
-            <button type="button" aria-pressed={!creating} onClick={() => setCreating(false)}>Sign in</button>
-            <button type="button" aria-pressed={creating} onClick={() => setCreating(true)}>Create account</button>
+            <button type="button" aria-pressed={!creating} disabled={starting} onClick={() => setCreating(false)}>Sign in</button>
+            <button type="button" aria-pressed={creating} disabled={starting} onClick={() => setCreating(true)}>Create account</button>
           </div>
           {creating && <label className="field"><span>Your name</span>
             <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={40} required />
@@ -374,7 +382,9 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
           </label>
           <p className="aside">Use at least 12 characters. A code is emailed on every sign-in.</p>
           {problem && <p className="problem" role="alert">{problem}</p>}
-          <button className="slab go">{creating ? 'Create account' : 'Continue'} <Icon name="arrow" size={22} turn={90} /></button>
+          <button className="slab go" disabled={starting}>
+            {starting ? 'Sending code…' : creating ? 'Create account' : 'Continue'} <Icon name="arrow" size={22} turn={90} />
+          </button>
         </form>
       )}
 
@@ -382,7 +392,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
         <h3>Leaderboard</h3>
         {leaders.length ? <ol className="account-leaders">
           {leaders.map((row, i) => <li key={`${row.name}-${i}`}><i>{i + 1}</i><b>{row.name}</b><span>{row.wins} wins · {row.score} points</span></li>)}
-        </ol> : <p className="aside">No saved runs yet. Replays and leaderboard entries are added when every player opts in to saving a run.</p>}
+        </ol> : <p className="aside">No saved runs yet. Players who leave replay saving on receive a replay; anyone who opts out is anonymous and their route is excluded.</p>}
       </section>
 
       {account?.admin && <section>

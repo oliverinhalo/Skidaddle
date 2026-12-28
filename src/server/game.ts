@@ -158,7 +158,7 @@ export interface Player {
   left?: boolean;
   /** Nothing heard of where they are for a while. */
   lost?: boolean;
-  /** Explicit consent to keep the full replay in account storage. */
+  /** Full replay saving defaults on; false means their identity is anonymized and route omitted. */
   archiveConsent?: boolean;
   /** Hunters in a compass-only game. */
   lead: Lead | null;
@@ -523,6 +523,7 @@ export class Game {
       claimAfter: 0,
       grab: null,
       team: -1,
+      archiveConsent: !bot,
     };
   }
 
@@ -633,7 +634,7 @@ export class Game {
         break;
       case 'archive':
         lobby();
-        if (p.bot || !!p.archiveConsent === (m.on === true)) return;
+        if (p.bot || (p.archiveConsent !== false) === (m.on === true)) return;
         p.archiveConsent = m.on === true;
         break;
       case 'name': {
@@ -2237,7 +2238,7 @@ export class Game {
         witness: p.witness,
         team: d.settings.teams ? p.team : null,
         stops: !this.running && !!p.stops,
-        archiveConsent: !!p.archiveConsent,
+        archiveConsent: p.archiveConsent !== false,
         battery: !this.running || p.id === viewer.id || this.together(p, viewer) ? p.battery ?? null : null,
       })),
       pings,

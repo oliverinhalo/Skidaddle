@@ -156,10 +156,10 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
         <SoundCard state={state} />
         <WitnessLine state={state} />
         {!game.practice && <section className="archive-option">
-          <Toggle label="Save full replay" hint={`${players.filter((p) => !p.bot && p.archiveConsent).length} of ${players.filter((p) => !p.bot).length} players agree`}
-            value={!!players.find((p) => p.id === you.id)?.archiveConsent}
+          <Toggle label="Save full replay" hint={`${players.filter((p) => !p.bot && p.archiveConsent !== false).length} of ${players.filter((p) => !p.bot).length} players opted in`}
+            value={players.find((p) => p.id === you.id)?.archiveConsent !== false}
             onChange={(on) => net.send({ t: 'archive', on })} />
-          <p className="aside">Only saved if everyone opts in. It keeps every player’s route and the game log in the accounts of signed-in players who agreed.</p>
+          <p className="aside">Saved in the accounts of players who keep this on. Anyone who turns it off appears as Anonymous, and their route is left out.</p>
         </section>}
 
         {you.host ? (

@@ -77,14 +77,15 @@ describe('lobby', () => {
     expect(() => send(bob, { t: 'kick', id: cat.id })).toThrow(Refused);
   });
 
-  it('only keeps account replay consent when each player opts in before the game starts', () => {
-    send(ada, { t: 'archive', on: true });
-    send(bob, { t: 'archive', on: true });
+  it('saves replays by default and lets each player opt out before the game starts', () => {
+    cat.archiveConsent = undefined;
     expect(view(ada).players.find((p) => p.id === ada.id)?.archiveConsent).toBe(true);
     expect(view(ada).players.find((p) => p.id === bob.id)?.archiveConsent).toBe(true);
+    expect(view(ada).players.find((p) => p.id === cat.id)?.archiveConsent).toBe(true);
+    send(cat, { t: 'archive', on: false });
     expect(view(ada).players.find((p) => p.id === cat.id)?.archiveConsent).toBe(false);
     begin();
-    expect(() => send(cat, { t: 'archive', on: true })).toThrow(/already started/);
+    expect(() => send(cat, { t: 'archive', on: false })).toThrow(/already started/);
   });
 
   it('will not start without a zone, or with one side empty', () => {
