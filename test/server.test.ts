@@ -118,6 +118,19 @@ it('keeps account APIs private and requires email delivery before signup', async
   expect((await fetch(`${URL}/api/leaderboard`)).status).toBe(200);
 });
 
+it('keeps the smoke-tested practice game free and publicly joinable', async () => {
+  const response = await fetch(`${URL}/api/games`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ practice: true }),
+  });
+  expect(response.status).toBe(201);
+  const { code } = await response.json() as { code: string };
+  const page = await fetch(`${URL}/${code}`);
+  expect(page.status).toBe(200);
+  expect(await page.text()).toContain('id="root"');
+});
+
 it('turns away codes that do not exist', async () => {
   expect((await fetch(`${URL}/api/games/BBBBB`)).status).toBe(404);
   expect((await fetch(`${URL}/api/games/hello`)).status).toBe(404);
