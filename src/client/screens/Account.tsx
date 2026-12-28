@@ -48,6 +48,8 @@ interface AdminAccount {
   name: string;
   email: string;
   lifetime: number;
+  gamePasses: number;
+  paidGamePasses: number;
 }
 
 const accessSource = (source: string) => source === 'internal' ? 'Within Skiddadle'
@@ -73,7 +75,9 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [accountSearch, setAccountSearch] = useState('');
   const [accountResults, setAccountResults] = useState<AdminAccount[] | null>(null);
+  const [accountNextOffset, setAccountNextOffset] = useState<number | null>(null);
   const [searchingAccounts, setSearchingAccounts] = useState(false);
+  const [revokingEmail, setRevokingEmail] = useState<string | null>(null);
   const [buyingPass, setBuyingPass] = useState<'game' | 'lifetime' | null>(null);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -148,8 +152,12 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const addGrant = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await request('/api/admin/grant', { method: 'POST', body: JSON.stringify({ email: grant }) });
+      const targetEmail = grant.trim().toLowerCase();
+      await request('/api/admin/grant', { method: 'POST', body: JSON.stringify({ email: targetEmail }) });
       setGrant('');
+      setAccountResults((current) => current?.map((result) => result.email === targetEmail
+        ? { ...result, lifetime: 1 }
+        : result) ?? null);
       toast('Lifetime access granted.');
     } catch (error) {
       setProblem((error as Error).message);
@@ -161,12 +169,49 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
     setProblem('');
     setSearchingAccounts(true);
     try {
-      const result = await request<{ accounts: AdminAccount[] }>(`/api/admin/accounts?q=${encodeURIComponent(accountSearch.trim())}`);
+      const result = await request<{ accounts: AdminAccount[]; nextOffset: number | null }>(
+        `/api/admin/accounts?q=${encodeURIComponent(accountSearch.trim())}`,
+      );
       setAccountResults(result.accounts);
+      setAccountNextOffset(result.nextOffset);
     } catch (error) {
       setProblem((error as Error).message);
     } finally {
       setSearchingAccounts(false);
+    }
+  };
+
+  const loadMoreAccounts = async () => {
+    if (accountNextOffset === null) return;
+    setProblem('');
+    setSearchingAccounts(true);
+    try {
+      const result = await request<{ accounts: AdminAccount[]; nextOffset: number | null }>(
+        `/api/admin/accounts?q=${encodeURIComponent(accountSearch.trim())}&offset=${accountNextOffset}`,
+      );
+      setAccountResults((current) => [...(current ?? []), ...result.accounts]);
+      setAccountNextOffset(result.nextOffset);
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setSearchingAccounts(false);
+    }
+  };
+
+  const revokeAccountAccess = async (target: AdminAccount) => {
+    if (!window.confirm(`Revoke all unused hosting passes from ${target.name} (${target.email})?`)) return;
+    setProblem('');
+    setRevokingEmail(target.email);
+    try {
+      await request('/api/admin/revoke', { method: 'POST', body: JSON.stringify({ email: target.email }) });
+      toast('Unused hosting access revoked.');
+      setAccountResults((current) => current?.map((result) => result.email === target.email
+        ? { ...result, lifetime: 0, gamePasses: 0, paidGamePasses: 0 }
+        : result) ?? null);
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setRevokingEmail(null);
     }
   };
 
@@ -350,19 +395,39 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
             <button className="button">Grant free pass</button>
           </form>
           <form className="account-search" role="search" onSubmit={searchAccounts}>
-            <label className="field"><span>Find a verified account by name or email</span>
+            <label className="field"><span>Find verified accounts by name or email</span>
               <input type="search" value={accountSearch} onChange={(e) => setAccountSearch(e.target.value)}
-                minLength={2} maxLength={100} required />
+                maxLength={100} placeholder="Leave blank to view everyone" />
             </label>
-            <button className="button" disabled={searchingAccounts || accountSearch.trim().length < 2}>
-              {searchingAccounts ? 'Searching…' : 'Search accounts'}
+            <button className="button" disabled={searchingAccounts}>
+              {searchingAccounts ? 'Searching…' : accountSearch.trim() ? 'Search accounts' : 'View all accounts'}
             </button>
           </form>
           {accountResults && <ul className="admin-accounts" aria-live="polite">
             {accountResults.length ? accountResults.map((result) => (
-              <li key={result.email}><span><b>{result.name}</b><small>{result.email}</small></span><small>{result.lifetime ? 'Lifetime pass' : 'No lifetime pass'}</small></li>
+              <li key={result.email}>
+                <span className="admin-account-details"><b>{result.name}</b><small>{result.email}</small></span>
+                <span className="admin-account-passes">
+                  {result.lifetime > 0 && <small className="admin-pass admin-pass-lifetime">Lifetime</small>}
+                  {result.paidGamePasses > 0 && <small className="admin-pass admin-pass-purchased">
+                    {result.paidGamePasses} purchased game pass{result.paidGamePasses === 1 ? '' : 'es'}
+                  </small>}
+                  {result.gamePasses - result.paidGamePasses > 0 && <small className="admin-pass admin-pass-free">
+                    {result.gamePasses - result.paidGamePasses} free game pass{result.gamePasses - result.paidGamePasses === 1 ? '' : 'es'}
+                  </small>}
+                  {!result.lifetime && result.gamePasses === 0 && <small className="admin-pass admin-pass-none">No hosting access</small>}
+                  {(result.lifetime > 0 || result.gamePasses > 0) && <button type="button" className="text-button admin-revoke"
+                    disabled={revokingEmail === result.email} onClick={() => void revokeAccountAccess(result)}>
+                    {revokingEmail === result.email ? 'Revoking…' : 'Revoke access'}
+                  </button>}
+                </span>
+              </li>
             )) : <li className="aside">No verified accounts found.</li>}
-            {accountResults.length === 50 && <li className="aside">Showing the first 50 matches. Add more letters to narrow the search.</li>}
+            {accountNextOffset !== null && <li className="admin-load-more">
+              <button type="button" className="text-button" disabled={searchingAccounts} onClick={() => void loadMoreAccounts()}>
+                {searchingAccounts ? 'Loading…' : 'Load more accounts'}
+              </button>
+            </li>}
           </ul>}
           <h4>Where visits come from</h4>
           <p className="aside">Each count is a page load. Within Skiddadle means a link from another page here; direct or unknown means the browser sent no referrer. Devices are estimated from the browser.</p>

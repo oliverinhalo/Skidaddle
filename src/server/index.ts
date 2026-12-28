@@ -340,9 +340,27 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
   if (path === '/api/admin/accounts' && request.method === 'GET') {
     const token = sessionToken(request);
     if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
-    const query = (new URL(request.url).searchParams.get('q') ?? '').trim();
-    if (query.length < 2 || query.length > 100) return json({ error: 'Search with 2 to 100 characters.' }, 400);
-    return json({ accounts: await accounts.searchAccounts(query) });
+    const params = new URL(request.url).searchParams;
+    const query = (params.get('q') ?? '').trim();
+    const rawOffset = params.get('offset') ?? '0';
+    const offset = Number(rawOffset);
+    if (query.length > 100 || !/^\d+$/.test(rawOffset) || !Number.isSafeInteger(offset)) {
+      return json({ error: 'Use a search of up to 100 characters and a valid result offset.' }, 400);
+    }
+    const results = await accounts.searchAccounts(query, offset);
+    const hasMore = results.length > 50;
+    return json({ accounts: results.slice(0, 50), nextOffset: hasMore ? offset + 50 : null });
+  }
+  if (path === '/api/admin/revoke' && request.method === 'POST') {
+    const token = sessionToken(request);
+    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
+    const body = await request.json().catch(() => null) as { email?: unknown } | null;
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return json({ error: 'Enter a valid email address.' }, 400);
+    }
+    if (!(await accounts.revokeHostingAccess(email))) return json({ error: 'Verified account not found.' }, 404);
+    return json({ ok: true });
   }
   if (path === '/api/admin/grant' && request.method === 'POST') {
     const token = sessionToken(request);

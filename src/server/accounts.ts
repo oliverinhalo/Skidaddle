@@ -347,16 +347,37 @@ export class AccountStore extends DurableObject<Env> {
     };
   }
 
-  searchAccounts(query: string) {
-    return this.ctx.storage.sql.exec<{ name: string; email: string; lifetime: number }>(
+  searchAccounts(query: string, offset = 0) {
+    return this.ctx.storage.sql.exec<{
+      name: string; email: string; lifetime: number; gamePasses: number; paidGamePasses: number;
+    }>(
       `SELECT a.name, a.email,
        EXISTS(SELECT 1 FROM entitlements e WHERE e.kind = 'lifetime'
-         AND (e.account_id = a.id OR lower(e.email) = lower(a.email))) AS lifetime
+         AND (e.account_id = a.id OR lower(e.email) = lower(a.email))) AS lifetime,
+       (SELECT COUNT(*) FROM host_passes h WHERE h.account_id = a.id AND h.used_game_id IS NULL) AS gamePasses,
+       (SELECT COUNT(*) FROM host_passes h WHERE h.account_id = a.id
+         AND h.source = 'sumup' AND h.used_game_id IS NULL) AS paidGamePasses
        FROM accounts a
-       WHERE a.verified = 1 AND (instr(lower(a.name), lower(?)) > 0 OR instr(lower(a.email), lower(?)) > 0)
-       ORDER BY a.name COLLATE NOCASE, a.email COLLATE NOCASE LIMIT 50`,
-      query, query,
+       WHERE a.verified = 1 AND (? = '' OR instr(lower(a.name), lower(?)) > 0 OR instr(lower(a.email), lower(?)) > 0)
+       ORDER BY a.name COLLATE NOCASE, a.email COLLATE NOCASE LIMIT 51 OFFSET ?`,
+      query, query, query, offset,
     ).toArray();
+  }
+
+  revokeHostingAccess(email: string) {
+    const sql = this.ctx.storage.sql;
+    const accountId = sql.exec<{ id: string }>(
+      'SELECT id FROM accounts WHERE lower(email) = lower(?) AND verified = 1',
+      email,
+    ).toArray()[0]?.id;
+    if (!accountId) return false;
+    sql.exec(
+      `DELETE FROM entitlements WHERE kind = 'lifetime'
+       AND (account_id = ? OR lower(email) = lower(?))`,
+      accountId, email,
+    );
+    sql.exec('DELETE FROM host_passes WHERE account_id = ? AND used_game_id IS NULL', accountId);
+    return true;
   }
 
   async adminForSession(tokenHash: string): Promise<boolean> {
