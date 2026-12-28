@@ -1,4 +1,6 @@
 import { Suspense, lazy, useEffect } from 'react';
+import { CookieConsent } from './ui/cookieConsent';
+import { loadAnalytics } from './analytics';
 import { cleanCode, isCode } from '../shared/protocol';
 import { goBack } from './back';
 import { locator } from './location';
@@ -67,6 +69,14 @@ export function App() {
 
   return (
     <>
+      <CookieConsent
+        onAccept={() => {
+          loadAnalytics();
+        }}
+        onReject={() => {
+          // Rejected: nothing to do; no analytics will load.
+        }}
+      />
       {state && !canDraw() ? <main className="broken"><NoMap onLeave={() => net.leave()} /></main> : state ? (
         <Suspense fallback={<div className="loading">Loading the map</div>}>
           <Game key={state.game.code} state={state} />

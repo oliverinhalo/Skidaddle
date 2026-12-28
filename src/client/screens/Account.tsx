@@ -90,6 +90,8 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
   const [creating, setCreating] = useState(false);
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
+  const [agree, setAgree] = useState(false);
+  const [payAgree, setPayAgree] = useState(false);
   const [problem, setProblem] = useState('');
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   const [paymentTimedOut, setPaymentTimedOut] = useState(false);
@@ -238,6 +240,7 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
   };
 
   const buyPass = async (pass: 'game' | 'lifetime') => {
+    if (!payAgree) return setProblem('Please agree to the Terms of Service, Privacy Policy, and digital refund waiver before buying.');
     setProblem('');
     setBuyingPass(pass);
     try {
@@ -318,11 +321,15 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
                 setProblem((error as Error).message);
               }
             }}>Refresh pass status</button>}
+            <label className="field">
+              <span>I agree to the <a href="/terms.html" style={{ color: '#ffd700' }}>Terms of Service</a>, <a href="/privacy.html" style={{ color: '#ffd700' }}>Privacy Policy</a>, and the <a href="/refunds.html" style={{ color: '#ffd700' }}>digital refund waiver</a></span>
+              <input type="checkbox" checked={payAgree} onChange={(e) => setPayAgree(e.target.checked)} required />
+            </label>
             <div className="host-pass-options">
-              <button type="button" className="button" disabled={!!buyingPass} onClick={() => void buyPass('game')}>
+              <button type="button" className="button" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass('game')}>
                 {buyingPass === 'game' ? 'Opening checkout…' : 'Buy one game · £0.50'}
               </button>
-              <button type="button" className="button" disabled={!!buyingPass} onClick={() => void buyPass('lifetime')}>
+              <button type="button" className="button" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass('lifetime')}>
                 {buyingPass === 'lifetime' ? 'Opening checkout…' : 'Buy lifetime hosting · £5'}
               </button>
             </div>
@@ -387,6 +394,12 @@ export function AccountSheet({ onClose, onAccountChange }: { onClose: () => void
             <button type="button" aria-pressed={!creating} disabled={starting} onClick={() => setCreating(false)}>Sign in</button>
             <button type="button" aria-pressed={creating} disabled={starting} onClick={() => setCreating(true)}>Create account</button>
           </div>
+          {creating && (
+            <label className="field">
+              <span>I agree to the <a href="/terms.html" style={{ color: '#ffd700' }}>Terms of Service</a>, <a href="/privacy.html" style={{ color: '#ffd700' }}>Privacy Policy</a>, and the <a href="/refunds.html" style={{ color: '#ffd700' }}>digital refund waiver</a></span>
+              <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required />
+            </label>
+          )}
           {creating && <label className="field"><span>Your name</span>
             <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={40} required />
           </label>}

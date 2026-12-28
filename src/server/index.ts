@@ -124,13 +124,23 @@ async function verifySumupCheckout(
   checkoutId: string,
   env: Env,
 ): Promise<'paid' | 'pending' | 'failed' | 'invalid' | null> {
-  const checked = await fetch(`https://api.sumup.com/v0.1/checkouts/${encodeURIComponent(checkoutId)}`, {
-    headers: { authorization: `Bearer ${env.SUMUP_API_KEY}` },
-  });
+  let checked: Response;
+  try {
+    checked = await fetch(`https://api.sumup.com/v0.1/checkouts/${encodeURIComponent(checkoutId)}`, {
+      headers: { authorization: `Bearer ${env.SUMUP_API_KEY}` },
+    });
+  } catch {
+    return null;
+  }
   if (!checked.ok) return null;
-  const checkout = await checked.json() as {
+  let checkout: {
     checkout_reference?: string; status?: string; amount?: number; currency?: string; merchant_code?: string;
   };
+  try {
+    checkout = await checked.json() as typeof checkout;
+  } catch {
+    return null;
+  }
   if (checkout.checkout_reference !== payment.id || checkout.merchant_code !== env.SUMUP_MERCHANT_CODE
     || Math.round(Number(checkout.amount) * 100) !== payment.amount || checkout.currency !== payment.currency) return 'invalid';
   if (checkout.status === 'PAID') {
@@ -166,18 +176,22 @@ async function sumupNotify(request: Request, env: Env): Promise<Response> {
 
 async function sendCode(env: Env, email: string, code: string): Promise<boolean> {
   if (!env.RESEND_API_KEY) return false;
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      from: env.EMAIL_FROM ?? 'Skiddadle <onboarding@resend.dev>',
-      to: [email],
-      subject: 'Verify your Skiddadle email',
-      text: `Your Skiddadle email verification code is ${code}. It expires in 10 minutes. You only need to verify your email once.`,
-      html: `<p>Your Skiddadle email verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. You only need to verify your email once.</p>`,
-    }),
-  });
-  return response.ok;
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from: env.EMAIL_FROM ?? 'Skiddadle <onboarding@resend.dev>',
+        to: [email],
+        subject: 'Verify your Skiddadle email',
+        text: `Your Skiddadle email verification code is ${code}. It expires in 10 minutes. You only need to verify your email once.`,
+        html: `<p>Your Skiddadle email verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. You only need to verify your email once.</p>`,
+      }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function authApi(request: Request, env: Env, path: string): Promise<Response | null> {
