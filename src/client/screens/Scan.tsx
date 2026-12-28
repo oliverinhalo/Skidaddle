@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { cleanCode, isCode } from '../../shared/protocol';
+import { SITE_NAME } from '../../shared/vars';
 import { play } from '../fx';
 import { SERVER } from '../platform';
 
@@ -53,7 +54,7 @@ export function Scanner({ onCode }: { onCode: (code: string) => void }) {
           return;
         }
         const code = gameIn(text);
-        if (!code) return setProblem('That code is not for a Skiddadle game.');
+        if (!code) return setProblem(`That code is not for a ${SITE_NAME} game.`);
         play('said');
         found.current(code);
       };

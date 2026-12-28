@@ -136,6 +136,8 @@ Use `npm run android` the same way for Android Studio.
 | | |
 |---|---|
 | `src/shared` | Rules, geometry and message types used by both sides |
+| `src/shared/vars.ts` | Shared names, prices, legal links and analytics IDs. Edit prices and repeated wording here |
+| `public/legal.css` | Shared styling for the plain-HTML terms, privacy and refunds pages |
 | `src/server/game.ts` | The whole game as plain code, with no networking. `canSeeLive` and `canSeePings` decide who sees whom |
 | `src/server/index.ts` | The Cloudflare Worker, with one Durable Object per game code |
 | `src/server/scribe.ts` | Turns what people say into text, with Cloudflare's speech model |

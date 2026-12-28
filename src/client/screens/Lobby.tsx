@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
+import { SITE_NAME } from '../../shared/vars';
 import { type Zone, finalRadius, inPlay, lastCircle } from '../../shared/zone';
 import { useBack } from '../back';
 import { locator, useMe } from '../location';
@@ -261,7 +262,7 @@ function LocationCard({ gps }: { gps: string }) {
       <div className="location-card denied" role="alert">
         <b>Location is blocked</b>
         <p>
-          {native ? 'Allow location for Skiddadle in your phone settings, then come back.'
+          {native ? `Allow location for ${SITE_NAME} in your phone settings, then come back.`
             : isIOS ? 'Open Settings, then Apps, Safari, Location, and choose Allow. Then reload this page.'
             : 'Tap the icon next to the address bar, allow location, then reload this page.'}
         </p>

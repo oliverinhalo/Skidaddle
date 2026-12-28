@@ -1,4 +1,5 @@
 import { Capacitor, type PluginListenerHandle, registerPlugin } from '@capacitor/core';
+import { SITE_NAME } from '../shared/vars';
 
 export const native = Capacitor.isNativePlatform();
 export const isIOS =
@@ -163,7 +164,7 @@ export const appLink = (code: string): string | null =>
     : iPhoneBrowser ? `skiddadle://join/${code}` : null;
 
 export async function shareGame(code: string): Promise<'shared' | 'copied' | 'failed'> {
-  const data = { title: 'Skiddadle', text: `Join my Skiddadle game. The code is ${code}.`, url: joinLink(code) };
+  const data = { title: SITE_NAME, text: `Join my ${SITE_NAME} game. The code is ${code}.`, url: joinLink(code) };
   try {
     if (native) {
       const { Share } = await import('@capacitor/share');

@@ -1,14 +1,9 @@
-/**
- * Non-essential analytics loaders.
- * These are only called after the user accepts the cookie banner.
- * Empty IDs keep the scripts off.
- */
-const GA_MEASUREMENT_ID = '';
-const CLOUDFLARE_ANALYTICS_TOKEN = '';
+import { ANALYTICS } from '../shared/vars';
 
+/** Non-essential analytics loaders, called only after the user accepts the cookie banner. */
 export function loadAnalytics(): void {
-  if (GA_MEASUREMENT_ID) loadGoogleAnalytics(GA_MEASUREMENT_ID);
-  if (CLOUDFLARE_ANALYTICS_TOKEN) loadCloudflareAnalytics(CLOUDFLARE_ANALYTICS_TOKEN);
+  if (ANALYTICS.googleMeasurementId) loadGoogleAnalytics(ANALYTICS.googleMeasurementId);
+  if (ANALYTICS.cloudflareToken) loadCloudflareAnalytics(ANALYTICS.cloudflareToken);
 }
 
 function loadGoogleAnalytics(id: string): void {

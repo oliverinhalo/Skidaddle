@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { type Channel, LINES_KEPT, LINE_LENGTH, type Line, type Role, SAYINGS, type StateMsg } from '../../shared/protocol';
+import { SITE_NAME } from '../../shared/vars';
 import { useBack } from '../back';
 import { notify, play } from '../fx';
 import { useMini } from '../live';
@@ -175,13 +176,13 @@ export function TalkNews({ state }: { state: StateMsg }) {
 
 const TROUBLE: Record<Exclude<Trouble, 'unasked'>, [title: string, help: string]> = {
   blocked: ['Your microphone is blocked',
-    native ? 'Allow the microphone for Skiddadle in your phone settings, then come back.'
+    native ? `Allow the microphone for ${SITE_NAME} in your phone settings, then come back.`
       : isIOS ? 'Open Settings, then Apps, Safari, Microphone, and choose Allow. Then reload this page.'
       : 'Tap the icon next to the address bar, allow the microphone, then try again.'],
   missing: ['No microphone found', 'If yours plugs in, check that it is in all the way.'],
   busy: ['Your microphone is busy', 'End any call or recording, then try again.'],
   never: ['No talking in this browser', 'It cannot use the microphone here. Chrome and Safari can.'],
-  old: ['Update the app to talk', 'This is an older Skiddadle app, from before it could use the microphone. Get the new one, open it, and you will be back in this game.'],
+  old: ['Update the app to talk', `This is an older ${SITE_NAME} app, from before it could use the microphone. Get the new one, open it, and you will be back in this game.`],
 };
 
 function TroubleSheet({ why, onClose }: { why: Trouble; onClose: () => void }) {

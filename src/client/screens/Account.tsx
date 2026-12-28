@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { Replay, StateMsg } from '../../shared/protocol';
+import { ACCOUNT_TITLE, LEGAL_CONSENT_ERROR, LEGAL_LINKS, passButtonLabel, SITE_NAME, type HostPass } from '../../shared/vars';
 import { refreshAccount, updateAccount, useAccount, type AccountInfo } from '../account';
 import { SERVER } from '../platform';
 import { Icon } from '../ui/icons';
@@ -51,7 +52,7 @@ let leadersCache: BoardRow[] | null = null;
 type PaymentStatus = 'paid' | 'pending' | 'failed';
 type PaymentState = 'checking' | 'confirmed' | 'failed' | 'timedOut';
 
-const accessSource = (source: string) => source === 'internal' ? 'Within Skiddadle'
+const accessSource = (source: string) => source === 'internal' ? `Within ${SITE_NAME}`
   : source === 'direct' ? 'Direct or unknown' : source === 'search' ? 'Search engine' : source;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -72,7 +73,11 @@ function ConsentField({ checked, onChange }: { checked: boolean; onChange: (chec
   return (
     <label className="consent-field">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} required />
-      <span>I agree to the <a href="/terms">Terms of Service</a>, <a href="/privacy">Privacy Policy</a>, and the <a href="/refunds">digital refund waiver</a></span>
+      <span>
+        I agree to the <a href={LEGAL_LINKS.terms.href}>{LEGAL_LINKS.terms.consentLabel}</a>,{' '}
+        <a href={LEGAL_LINKS.privacy.href}>{LEGAL_LINKS.privacy.consentLabel}</a>, and the{' '}
+        <a href={LEGAL_LINKS.refunds.href}>{LEGAL_LINKS.refunds.consentLabel}</a>
+      </span>
     </label>
   );
 }
@@ -269,8 +274,8 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const buyPass = async (pass: 'game' | 'lifetime') => {
-    if (!payAgree) return setProblem('Please agree to the Terms of Service, Privacy Policy, and digital refund waiver before buying.');
+  const buyPass = async (pass: HostPass) => {
+    if (!payAgree) return setProblem(LEGAL_CONSENT_ERROR);
     setProblem('');
     setBuyingPass(pass);
     try {
@@ -322,7 +327,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
     : 'Checking your payment with SumUp…';
 
   return (
-    <Sheet title="Accounts & scores" onClose={onClose} className="account-sheet">
+    <Sheet title={ACCOUNT_TITLE} onClose={onClose} className="account-sheet">
       {paymentReturn === 'complete' && <p className="aside" role="status">{paymentMessage}</p>}
       {paymentReturn === 'cancelled' && <p className="aside" role="status">Payment cancelled. You have not been charged.</p>}
       {!checked && checking ? <p className="aside" role="status">Checking your account…</p> : account ? <>
@@ -348,12 +353,11 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
             }}>Refresh pass status</button>}
             <ConsentField checked={payAgree} onChange={setPayAgree} />
             <div className="host-pass-options">
-              <button type="button" className="button" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass('game')}>
-                {buyingPass === 'game' ? 'Opening checkout…' : 'Buy one game · £1'}
-              </button>
-              <button type="button" className="button" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass('lifetime')}>
-                {buyingPass === 'lifetime' ? 'Opening checkout…' : 'Buy lifetime hosting · £10'}
-              </button>
+              {(['game', 'lifetime'] as const).map((pass) => (
+                <button key={pass} type="button" className="button" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass(pass)}>
+                  {buyingPass === pass ? 'Opening checkout…' : passButtonLabel(pass)}
+                </button>
+              ))}
             </div>
           </>}
           {problem && <p className="problem" role="alert">{problem}</p>}
@@ -492,7 +496,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
             </li>}
           </ul>}
           <h4>Where visits come from</h4>
-          <p className="aside">Each count is a page load. Within Skiddadle means a link from another page here; direct or unknown means the browser sent no referrer. Devices are estimated from the browser.</p>
+          <p className="aside">Each count is a page load. Within {SITE_NAME} means a link from another page here; direct or unknown means the browser sent no referrer. Devices are estimated from the browser.</p>
           <ol className="account-stats">{stats.access.slice(0, 20).map((row, i) =>
             <li key={`${row.day}-${row.source}-${row.device}-${i}`}><span>{row.day} · {accessSource(row.source)} · {row.device}</span><b>{row.count}</b></li>)}</ol>
           <h4>Game modes</h4>

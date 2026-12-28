@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import type { StateMsg } from '../../shared/protocol';
+import { SITE_NAME } from '../../shared/vars';
 import { allowBackground, notNow, useBackground } from '../background';
 import { useMe } from '../location';
 import { Icon } from '../ui/icons';
 import { toast } from '../ui/kit';
 
-const failed = () => toast('Your phone could not open that. Look for Skiddadle in its battery settings.', 'warn');
+const failed = () => toast(`Your phone could not open that. Look for ${SITE_NAME} in its battery settings.`, 'warn');
 
 /** Asks to keep the game going in a pocket, once their location is on. Takes the place of the card that asked for that. */
 export function BackgroundCard({ state }: { state: StateMsg }) {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LEGAL_LINKS, SITE_NAME } from '../../shared/vars';
 
 type Consent = 'accept' | 'reject';
 
@@ -32,7 +33,7 @@ export function CookieConsent({ onAccept }: { onAccept: () => void }) {
 
   return (
     <div className="cookie-consent">
-      <p>We use cookies to make Skiddadle work better. <a href="/privacy">Learn more</a>.</p>
+      <p>We use cookies to make {SITE_NAME} work better. <a href={LEGAL_LINKS.privacy.href}>Learn more</a>.</p>
       <div className="cookie-consent-actions">
         <button type="button" onClick={() => decide('accept')}>Accept</button>
         <button type="button" onClick={() => decide('reject')}>Reject</button>

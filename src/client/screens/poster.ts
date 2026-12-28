@@ -1,4 +1,5 @@
 import { type LatLng, toXY } from '../../shared/geo';
+import { SITE_NAME } from '../../shared/vars';
 import type { PublicPlayer, Replay, StateMsg } from '../../shared/protocol';
 import { baseRing, circleAt, zoneCenter, zoneRing, zoneStateAt } from '../../shared/zone';
 import { logLines } from '../log';
@@ -190,7 +191,7 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
       g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(`--team-${teams[i].id}`);
       g.fillRect(x, 1152, 10, 92);
     });
-    write('Skiddadle', EDGE, 1310, 38, 900, C.ink, 400);
+    write(SITE_NAME, EDGE, 1310, 38, 900, C.ink, 400);
     g.textAlign = 'right';
     write(location.host, W - EDGE, 1310, 30, 500, C.soft, 560);
     g.textAlign = 'left';

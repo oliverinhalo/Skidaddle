@@ -14,6 +14,7 @@ import {
   VOICE,
   isCode,
 } from '../shared/protocol';
+import { HOST_PASSES, SITE_NAME, passPounds } from '../shared/vars';
 import { findPlaces } from './places';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
 import { passwordHash } from './password';
@@ -62,7 +63,7 @@ async function page(request: Request, env: Env, url: URL, ctx: ExecutionContext)
   const day = new Date().toISOString().slice(0, 10);
   ctx.waitUntil(env.ACCOUNTS.getByName('global').recordAccess(day, source, device));
   const code = url.pathname.slice(1).toUpperCase();
-  const title = isCode(code) ? `Join game ${code} on Skiddadle` : 'Skiddadle';
+  const title = isCode(code) ? `Join game ${code} on ${SITE_NAME}` : SITE_NAME;
   return new HTMLRewriter()
     .on('meta[property="og:title"]', { element: (e) => void e.setAttribute('content', title) })
     .on('meta[property="og:image"]', { element: (e) => void e.setAttribute('content', `${url.origin}/preview.png`) })
@@ -113,11 +114,6 @@ async function currentAccount(request: Request, env: Env) {
   const token = sessionToken(request);
   return token ? env.ACCOUNTS.getByName('global').accountForSession(await sha256(token)) : null;
 }
-
-const HOST_PASSES = {
-  game: { amount: 100, pounds: 1, description: 'Skiddadle single-game hosting pass' },
-  lifetime: { amount: 1000, pounds: 10, description: 'Skiddadle lifetime hosting pass' },
-} as const;
 
 async function verifySumupCheckout(
   payment: NonNullable<ReturnType<AccountStore['paymentForReference']>>,
@@ -181,11 +177,11 @@ async function sendCode(env: Env, email: string, code: string): Promise<boolean>
       method: 'POST',
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
       body: JSON.stringify({
-        from: env.EMAIL_FROM ?? 'Skiddadle <onboarding@resend.dev>',
+        from: env.EMAIL_FROM ?? `${SITE_NAME} <onboarding@resend.dev>`,
         to: [email],
-        subject: 'Verify your Skiddadle email',
-        text: `Your Skiddadle email verification code is ${code}. It expires in 10 minutes. You only need to verify your email once.`,
-        html: `<p>Your Skiddadle email verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. You only need to verify your email once.</p>`,
+        subject: `Verify your ${SITE_NAME} email`,
+        text: `Your ${SITE_NAME} email verification code is ${code}. It expires in 10 minutes. You only need to verify your email once.`,
+        html: `<p>Your ${SITE_NAME} email verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. You only need to verify your email once.</p>`,
       }),
     });
     return response.ok;
@@ -326,7 +322,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
       headers: { authorization: `Bearer ${env.SUMUP_API_KEY}`, 'content-type': 'application/json' },
       body: JSON.stringify({
         checkout_reference: id,
-        amount: pass.pounds,
+        amount: passPounds(body.pass),
         currency: 'GBP',
         merchant_code: env.SUMUP_MERCHANT_CODE,
         description: pass.description,

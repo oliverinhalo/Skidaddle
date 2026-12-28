@@ -3,6 +3,7 @@ import type { BackgroundGeolocationPlugin } from '@capacitor-community/backgroun
 import { useSyncExternalStore } from 'react';
 import { type LatLng, bearing, distance, offset } from '../shared/geo';
 import type { Gps } from '../shared/protocol';
+import { SITE_NAME } from '../shared/vars';
 import { net } from './net';
 import { SERVER, native } from './platform';
 import { Stillness } from './still';
@@ -117,7 +118,7 @@ class Locator {
   private async watchNative(): Promise<() => void> {
     const id = await Background.addWatcher(
       {
-        backgroundTitle: 'Skiddadle',
+        backgroundTitle: SITE_NAME,
         // It is up in the lobby too, where nobody is told yet.
         backgroundMessage: 'Your location is only shared while you play.',
         requestPermissions: true,

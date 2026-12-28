@@ -1,3 +1,4 @@
+import { SITE_NAME } from '../shared/vars';
 import { Shell, hasShell, isIOS, native, shellCan, store } from './platform';
 
 /** [frequency, start, length, volume, glide-to] */
@@ -154,7 +155,7 @@ const NOW = { isExactNotification: false };
 export function notify(body: string, { ring = false, as }: { ring?: boolean; as?: number } = {}) {
   if (!unseen()) return;
   void import('@capacitor/local-notifications').then(({ LocalNotifications }) =>
-    LocalNotifications.schedule({ notifications: [{ id: as ?? noteId++, title: 'Skiddadle', body, ...NOW, ...(ring && RING) }] }),
+    LocalNotifications.schedule({ notifications: [{ id: as ?? noteId++, title: SITE_NAME, body, ...NOW, ...(ring && RING) }] }),
   ).catch(() => {});
 }
 

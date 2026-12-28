@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
+import { ACCOUNT_TITLE, LEGAL_MENU, SITE_NAME } from '../../shared/vars';
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
 import { canDraw } from '../map/can';
 import { net, useNet } from '../net';
@@ -103,7 +104,7 @@ export function Home() {
           <nav className="home-links">
             <button type="button" className="text-button" disabled={busy} onClick={() => make(savedName() || 'Player 1', true)}>Play against bots</button>
             <button type="button" className="text-button" onClick={() => setOpen('account')}>
-              {account ? `Signed in as ${account.name}` : 'Accounts & scores'}
+              {account ? `Signed in as ${account.name}` : ACCOUNT_TITLE}
             </button>
             <button type="button" className="text-button" onClick={() => setOpen('more')}>More</button>
           </nav>
@@ -114,16 +115,16 @@ export function Home() {
         <button type="button" className="menu-row" onClick={() => setOpen('help')}>How to play <Icon name="chevron" turn={-90} /></button>
         {iPhoneBrowser && <button type="button" className="menu-row" onClick={() => setOpen('iphone')}>iPhone app <Icon name="chevron" turn={-90} /></button>}
         {APK_URL && <a className="menu-row" href={androidAppLink(APK_URL)}>Open or get the Android app <Icon name="arrow" turn={180} /></a>}
-        <a className="menu-row" href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a>
-        <a className="menu-row" href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
-        <a className="menu-row" href="/refunds" target="_blank" rel="noopener noreferrer">Refund & Virtual Goods Policy</a>
+        {LEGAL_MENU.map(({ href, label }) => (
+          <a key={href} className="menu-row" href={href} target="_blank" rel="noopener noreferrer">{label}</a>
+        ))}
       </Sheet>}
       {open === 'iphone' && (
         <Sheet title="Put it on your iPhone" onClose={() => setOpen(null)}>
           <ol className="steps">
             <li><span><b>Tap Share</b> <Icon name="share" size={20} /> in Safari. If you cannot see it, look under the three dots.</span></li>
             <li><span><b>Choose Add to Home Screen.</b> You may need to scroll down.</span></li>
-            <li><span><b>Open Skiddadle from its new icon.</b> It fills the screen, like any other app.</span></li>
+            <li><span><b>Open {SITE_NAME} from its new icon.</b> It fills the screen, like any other app.</span></li>
           </ol>
           <p className="aside">Keep the screen on during a game. iPhones stop a web page sharing your location when they lock.</p>
         </Sheet>
@@ -198,7 +199,7 @@ function LinksLine() {
       Shell.allowLinks().then(({ open }) => {
         setShut(false);
         if (open) toast('Links to a game open here now.');
-      }, () => toast('Your phone could not open that. Look for Skiddadle in its settings, under Open by default.', 'warn'));
+      }, () => toast(`Your phone could not open that. Look for ${SITE_NAME} in its settings, under Open by default.`, 'warn'));
     }}>
       <span><b>Open links to a game here</b><small>They open your browser now. Switch on Open supported links.</small></span>
       <Icon name="arrow" size={22} turn={90} />
