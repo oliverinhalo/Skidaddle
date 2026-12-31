@@ -110,7 +110,10 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
       <ZoneEditor map={map} zone={game.zone} near={me ?? start} finalPct={shrinks ? finalPct : null} wander={game.settings.wander}
         onCancel={() => setEditing(false)}
         onSave={(zone) => {
-          net.send({ t: 'zone', zone });
+          if (!net.send({ t: 'zone', zone })) {
+            toast('No signal. Keep this screen open and try again.', 'warn');
+            return;
+          }
           setEditing(false);
         }} />
     );
