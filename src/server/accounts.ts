@@ -91,6 +91,8 @@ async function expandReplay(compressed: string): Promise<Replay> {
 
 interface Env {
   ADMIN_EMAIL?: string;
+  /** Comma-separated addresses allowed to use the admin panel. */
+  ADMIN_ACCOUNTS?: string;
 }
 
 /** Persistent account, replay, payment and aggregate-stat storage. */
@@ -165,6 +167,10 @@ export class AccountStore extends DurableObject<Env> {
       sql.exec(`CREATE TABLE IF NOT EXISTS mode_events (
         run_id TEXT NOT NULL, day TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY (run_id, mode)
       )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY, value TEXT NOT NULL
+      )`);
+      sql.exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('price.game', '100'), ('price.lifetime', '1000')");
     });
   }
 
@@ -391,6 +397,17 @@ export class AccountStore extends DurableObject<Env> {
     ).toArray().length > 0;
   }
 
+  getPrices() {
+    const rows = this.ctx.storage.sql.exec<{ key: string; value: string }>(
+      "SELECT key, value FROM settings WHERE key IN ('price.game', 'price.lifetime')",
+    ).toArray();
+    return Object.fromEntries(rows.map((row) => [row.key.slice(6), Number(row.value)])) as { game: number; lifetime: number };
+  }
+
+  setPrice(kind: 'game' | 'lifetime', amount: number) {
+    this.ctx.storage.sql.exec('UPDATE settings SET value = ? WHERE key = ?', String(amount), `price.${kind}`);
+  }
+
   createPayment(id: string, accountId: string, email: string, kind: 'lifetime' | 'game', amount: number) {
     this.ctx.storage.sql.exec(
       `INSERT INTO payments (id, account_id, email, kind, status, amount, currency, provider, created_at)
@@ -582,7 +599,8 @@ export class AccountStore extends DurableObject<Env> {
   }
 
   isAdmin(email: string) {
-    const configured = this.env.ADMIN_EMAIL?.trim().toLowerCase();
-    return !!configured && email.toLowerCase() === configured;
+    const allowed = [this.env.ADMIN_EMAIL ?? '', ...(this.env.ADMIN_ACCOUNTS ?? '').split(',')]
+      .map((value) => value.trim().toLowerCase()).filter(Boolean);
+    return allowed.includes(email.trim().toLowerCase());
   }
 }

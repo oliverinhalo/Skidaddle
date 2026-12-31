@@ -37,6 +37,7 @@ interface Stats {
   paymentsReady: boolean;
   payments: { id: string; email: string; kind: string; amount: number; createdAt: number; paidAt: number | null }[];
   signups: { day: string; count: number }[];
+  prices: { game: number; lifetime: number };
 }
 
 interface AdminAccount {
@@ -94,6 +95,8 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
   const [granting, setGranting] = useState(false);
+  const [prices, setPrices] = useState<{ game: number; lifetime: number } | null>(null);
+  const [savingPrices, setSavingPrices] = useState(false);
   const [accountSearch, setAccountSearch] = useState('');
   const [accountResultsQuery, setAccountResultsQuery] = useState('');
   const [accountResults, setAccountResults] = useState<AdminAccount[] | null>(null);
@@ -291,12 +294,34 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
     if (loadingStats) return;
     setLoadingStats(true);
     try {
-      setStats(await request<Stats>('/api/admin/stats'));
+      const [nextStats, nextPrices] = await Promise.all([
+        request<Stats>('/api/admin/stats'),
+        request<{ game: number; lifetime: number }>('/api/admin/prices'),
+      ]);
+      setStats(nextStats);
+      setPrices(nextPrices);
       setProblem('');
     } catch (error) {
       setProblem((error as Error).message);
     } finally {
       setLoadingStats(false);
+    }
+  };
+
+  const savePrices = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!prices || savingPrices) return;
+    setSavingPrices(true);
+    try {
+      const next = await request<{ game: number; lifetime: number }>('/api/admin/prices', {
+        method: 'POST', body: JSON.stringify(prices),
+      });
+      setPrices(next);
+      toast('Prices updated.');
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setSavingPrices(false);
     }
   };
 
@@ -622,6 +647,18 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
         </button>
         {stats && <>
           <p className="aside">{stats.accounts} verified accounts. Lifetime and single-game hosting passes are available; creating accounts and joining games are free.</p>
+          {prices && <form className="account-grant" onSubmit={savePrices}>
+            <h4>Hosting prices</h4>
+            <label className="field"><span>Single-game price (pence)</span>
+              <input type="number" min={0} max={100000} step={1} value={prices.game}
+                onChange={(e) => setPrices({ ...prices, game: Number(e.target.value) })} required />
+            </label>
+            <label className="field"><span>Lifetime price (pence)</span>
+              <input type="number" min={0} max={100000} step={1} value={prices.lifetime}
+                onChange={(e) => setPrices({ ...prices, lifetime: Number(e.target.value) })} required />
+            </label>
+            <button className="button" disabled={savingPrices}>{savingPrices ? 'Saving…' : 'Save prices'}</button>
+          </form>}
           <form className="account-grant" onSubmit={addGrant}>
             <label className="field"><span>Grant lifetime access by email</span>
               <input value={grant} onChange={(e) => setGrant(e.target.value)} type="email" required />
@@ -650,6 +687,19 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
                     {result.gamePasses - result.paidGamePasses} free game pass{result.gamePasses - result.paidGamePasses === 1 ? '' : 'es'}
                   </small>}
                   {!result.lifetime && result.gamePasses === 0 && <small className="admin-pass admin-pass-none">No hosting access</small>}
+                  {!result.lifetime && <button type="button" className="text-button admin-revoke"
+                    disabled={granting} onClick={async () => {
+                      setGranting(true);
+                      try {
+                        await request('/api/admin/grant', { method: 'POST', body: JSON.stringify({ email: result.email }) });
+                        setAccountResults((current) => current?.map((item) => item.email === result.email ? { ...item, lifetime: 1 } : item) ?? null);
+                        toast(`Lifetime access granted to ${result.name}.`);
+                      } catch (error) {
+                        setProblem((error as Error).message);
+                      } finally {
+                        setGranting(false);
+                      }
+                    }}>Add lifetime pass</button>}
                   {(result.lifetime > 0 || result.gamePasses > 0) && <button type="button" className="text-button admin-revoke"
                     disabled={revokingEmail === result.email} onClick={() => void revokeAccountAccess(result)}>
                     {revokingEmail === result.email ? 'Revoking…' : 'Revoke access'}

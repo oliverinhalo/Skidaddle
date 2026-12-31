@@ -14,7 +14,7 @@ import {
   VOICE,
   isCode,
 } from '../shared/protocol';
-import { HOST_PASSES, SITE_NAME, passPounds } from '../shared/vars';
+import { HOST_PASSES, SITE_NAME } from '../shared/vars';
 import { findPlaces } from './places';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
 import { passwordHash, same } from './password';
@@ -28,6 +28,7 @@ interface Env {
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   ADMIN_EMAIL: string;
+  ADMIN_ACCOUNTS?: string;
   SUMUP_API_KEY?: string;
   SUMUP_MERCHANT_CODE?: string;
   /** Local tests only; never set on the deployed Worker. */
@@ -405,9 +406,10 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     if (!env.SUMUP_API_KEY || !env.SUMUP_MERCHANT_CODE) return json({ error: 'Payments are not configured yet.' }, 503);
     const body = await request.json().catch(() => null) as { pass?: unknown } | null;
     if (body?.pass !== 'game' && body?.pass !== 'lifetime') return json({ error: 'Choose a valid hosting pass.' }, 400);
-    const pass = HOST_PASSES[body.pass];
-    const id = randomHex(16);
     const accounts = env.ACCOUNTS.getByName('global');
+    const prices = await accounts.getPrices();
+    const pass = { ...HOST_PASSES[body.pass], amount: prices[body.pass] };
+    const id = randomHex(16);
     await accounts.createPayment(id, account.id, account.email, body.pass, pass.amount);
     const origin = new URL(request.url).origin;
     const response = await fetch('https://api.sumup.com/v0.1/checkouts', {
@@ -415,7 +417,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
       headers: { authorization: `Bearer ${env.SUMUP_API_KEY}`, 'content-type': 'application/json' },
       body: JSON.stringify({
         checkout_reference: id,
-        amount: passPounds(body.pass),
+        amount: pass.amount / 100,
         currency: 'GBP',
         merchant_code: env.SUMUP_MERCHANT_CODE,
         description: pass.description,
@@ -456,6 +458,23 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     if (verified === 'invalid') return json({ error: 'Payment details did not match.' }, 502);
     if (verified === 'paid') await notifyPaid(env, accounts, payment.providerRef);
     return json({ status: verified });
+  }
+  if (path === '/api/admin/prices' && request.method === 'GET') {
+    const token = sessionToken(request);
+    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
+    return json(await accounts.getPrices());
+  }
+  if (path === '/api/admin/prices' && request.method === 'POST') {
+    const token = sessionToken(request);
+    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
+    const body = await request.json().catch(() => null) as { game?: unknown; lifetime?: unknown } | null;
+    const prices = { game: Number(body?.game), lifetime: Number(body?.lifetime) };
+    if (![prices.game, prices.lifetime].every((amount) => Number.isSafeInteger(amount) && amount >= 0 && amount <= 100000)) {
+      return json({ error: 'Prices must be whole pence from £0 to £1,000.' }, 400);
+    }
+    await accounts.setPrice('game', prices.game);
+    await accounts.setPrice('lifetime', prices.lifetime);
+    return json(prices);
   }
   if (path === '/api/admin/stats' && request.method === 'GET') {
     const token = sessionToken(request);
