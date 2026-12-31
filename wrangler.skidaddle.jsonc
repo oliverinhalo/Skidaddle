@@ -6,7 +6,9 @@
   "main": "src/server/index.ts",
   "compatibility_date": "2026-11-01",
   "routes": [{ "pattern": "skidaddle.app", "custom_domain": true }],
-  "workers_dev": true,
+  // Only on its own domain: the spare address would have the name of whoever has the account in it.
+  "workers_dev": false,
+  "preview_urls": false,
   "vars": {
     "EMAIL_FROM": "Skiddadle <play@skidaddle.app>",
     // Nothing is sold here, so anyone may host without an account. To sell passes, take this out, and set
