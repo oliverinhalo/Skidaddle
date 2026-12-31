@@ -17,7 +17,7 @@ import {
 import { HOST_PASSES, SITE_NAME, passPounds } from '../shared/vars';
 import { findPlaces } from './places';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
-import { passwordHash } from './password';
+import { passwordHash, same } from './password';
 import { Scribe, type Speaker } from './scribe';
 import { AccountStore, prepareArchivedRun } from './accounts';
 export { AccountStore };
@@ -93,12 +93,9 @@ const encoder = new TextEncoder();
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 const randomHex = (length: number) => hex(crypto.getRandomValues(new Uint8Array(length)));
 const sha256 = async (value: string) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value))));
-const same = (left: string, right: string) => {
-  if (left.length !== right.length) return false;
-  let different = 0;
-  for (let i = 0; i < left.length; i++) different |= left.charCodeAt(i) ^ right.charCodeAt(i);
-  return different === 0;
-};
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const validPassword = (password: string) => password.length >= 12 && password.length <= 128;
+const sixDigitCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
 
 function sessionCookie(token: string, maxAge: number) {
   return `${ACCOUNT_COOKIE}=${token}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`;
@@ -170,8 +167,16 @@ async function sumupNotify(request: Request, env: Env): Promise<Response> {
   return json({ ok: true });
 }
 
-async function sendCode(env: Env, email: string, code: string): Promise<boolean> {
+async function sendCode(env: Env, email: string, code: string, purpose: 'verify' | 'reset' = 'verify'): Promise<boolean> {
   if (!env.RESEND_API_KEY) return false;
+  const reset = purpose === 'reset';
+  const subject = reset ? `Reset your ${SITE_NAME} password` : `Verify your ${SITE_NAME} email`;
+  const text = reset
+    ? `Your ${SITE_NAME} password reset code is ${code}. It expires in 10 minutes. If you did not ask for a password reset, you can ignore this email.`
+    : `Your ${SITE_NAME} email verification code is ${code}. It expires in 10 minutes. You only need to verify your email once.`;
+  const html = reset
+    ? `<p>Your ${SITE_NAME} password reset code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. If you did not ask for a password reset, you can ignore this email.</p>`
+    : `<p>Your ${SITE_NAME} email verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. You only need to verify your email once.</p>`;
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -179,9 +184,9 @@ async function sendCode(env: Env, email: string, code: string): Promise<boolean>
       body: JSON.stringify({
         from: env.EMAIL_FROM ?? `${SITE_NAME} <onboarding@resend.dev>`,
         to: [email],
-        subject: `Verify your ${SITE_NAME} email`,
-        text: `Your ${SITE_NAME} email verification code is ${code}. It expires in 10 minutes. You only need to verify your email once.`,
-        html: `<p>Your ${SITE_NAME} email verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. You only need to verify your email once.</p>`,
+        subject,
+        text,
+        html,
       }),
     });
     return response.ok;
@@ -190,16 +195,29 @@ async function sendCode(env: Env, email: string, code: string): Promise<boolean>
   }
 }
 
+async function accountPayload(
+  account: { id: string; email: string; name: string },
+  accounts: Pick<DurableObjectStub<AccountStore>, 'isAdmin' | 'hasLifetimePass' | 'availableHostPasses'>,
+) {
+  return {
+    ...account,
+    admin: await accounts.isAdmin(account.email),
+    lifetime: await accounts.hasLifetimePass(account.id, account.email),
+    gamePasses: await accounts.availableHostPasses(account.id),
+  };
+}
+
+function accountJson(payload: unknown, token: string): Response {
+  return new Response(JSON.stringify(payload), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': sessionCookie(token, SESSION_FOR / 1000) },
+  });
+}
+
 async function authApi(request: Request, env: Env, path: string): Promise<Response | null> {
   const accounts = env.ACCOUNTS.getByName('global');
   if (path === '/api/auth/me' && request.method === 'GET') {
     const account = await currentAccount(request, env);
-    return json(account ? {
-      ...account,
-      admin: await accounts.isAdmin(account.email),
-      lifetime: await accounts.hasLifetimePass(account.id, account.email),
-      gamePasses: await accounts.availableHostPasses(account.id),
-    } : null);
+    return json(account ? await accountPayload(account, accounts) : null);
   }
   if (path === '/api/auth/logout' && request.method === 'POST') {
     const token = sessionToken(request);
@@ -212,8 +230,8 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     const password = typeof body?.password === 'string' ? body.password : '';
     const create = body?.create === true;
     const name = typeof body?.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
-    if (password.length < 12 || password.length > 128) return json({ error: 'Use a password between 12 and 128 characters.' }, 400);
+    if (!emailPattern.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
+    if (!validPassword(password)) return json({ error: 'Use a password between 12 and 128 characters.' }, 400);
     if (create && !name) return json({ error: 'Add your name.' }, 400);
     let userId: string;
     if (create) {
@@ -232,19 +250,12 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
         const token = randomHex(32);
         const account = await accounts.createSessionForVerifiedAccount(email, await sha256(token), Date.now() + SESSION_FOR);
         if (!account) return json({ error: 'This account still needs email verification.' }, 403);
-        return new Response(JSON.stringify({
-          ...account,
-          admin: await accounts.isAdmin(account.email),
-          lifetime: await accounts.hasLifetimePass(account.id, account.email),
-          gamePasses: await accounts.availableHostPasses(account.id),
-        }), {
-          headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': sessionCookie(token, SESSION_FOR / 1000) },
-        });
+        return accountJson(await accountPayload(account, accounts), token);
       }
       if (!env.RESEND_API_KEY) return json({ error: 'Email verification is not configured yet.' }, 503);
       userId = stored.id;
     }
-    const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
+    const code = sixDigitCode();
     const challenge = randomHex(16);
     await accounts.createChallenge(challenge, userId, await sha256(`${challenge}:${code}`), Date.now() + CODE_FOR);
     if (!(await sendCode(env, email, code))) return json({ error: 'Could not send the verification email. Check the email service configuration.' }, 502);
@@ -263,14 +274,67 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
       Date.now() + SESSION_FOR,
     );
     if (!account) return json({ error: 'That code has expired or is not correct. Request another one.' }, 401);
-    return new Response(JSON.stringify({
-      ...account,
-      admin: await accounts.isAdmin(account.email),
-      lifetime: await accounts.hasLifetimePass(account.id, account.email),
-      gamePasses: await accounts.availableHostPasses(account.id),
-    }), {
-      headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': sessionCookie(token, SESSION_FOR / 1000) },
-    });
+    return accountJson(await accountPayload(account, accounts), token);
+  }
+  if (path === '/api/auth/forgot' && request.method === 'POST') {
+    const body = await request.json().catch(() => null) as { email?: unknown } | null;
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!emailPattern.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
+    if (!env.RESEND_API_KEY) return json({ error: 'Password reset emails are not configured yet.' }, 503);
+    const stored = await accounts.loginAccount(email);
+    const challenge = randomHex(16);
+    if (stored && stored.verified === 1) {
+      const code = sixDigitCode();
+      await accounts.createChallenge(challenge, stored.id, await sha256(`${challenge}:${code}`), Date.now() + CODE_FOR, 'reset');
+      if (!(await sendCode(env, email, code, 'reset'))) {
+        return json({ error: 'Could not send the password reset email. Check the email service configuration.' }, 502);
+      }
+    }
+    // The same answer either way, so this cannot be used to check whether an email has an account.
+    return json({ challenge, message: 'If an account uses that email, we sent a six-digit reset code. It expires in 10 minutes.' });
+  }
+  if (path === '/api/auth/reset' && request.method === 'POST') {
+    const body = await request.json().catch(() => null) as { challenge?: unknown; code?: unknown; password?: unknown } | null;
+    const password = typeof body?.password === 'string' ? body.password : '';
+    if (typeof body?.challenge !== 'string' || typeof body.code !== 'string' || !/^\d{6}$/.test(body.code)) {
+      return json({ error: 'Enter the six-digit code from your email.' }, 400);
+    }
+    if (!validPassword(password)) return json({ error: 'Use a password between 12 and 128 characters.' }, 400);
+    const salt = randomHex(16);
+    const account = await accounts.resetPassword(
+      body.challenge,
+      await sha256(`${body.challenge}:${body.code}`),
+      salt,
+      await passwordHash(password, salt),
+    );
+    if (!account) return json({ error: 'That code has expired or is not correct. Request another one.' }, 401);
+    const token = randomHex(32);
+    await accounts.createSessionForVerifiedAccount(account.email, await sha256(token), Date.now() + SESSION_FOR);
+    return accountJson(await accountPayload(account, accounts), token);
+  }
+  if (path === '/api/account/password' && request.method === 'POST') {
+    const account = await currentAccount(request, env);
+    if (!account) return json({ error: 'Sign in to change your password.' }, 401);
+    const body = await request.json().catch(() => null) as { current?: unknown; password?: unknown } | null;
+    const current = typeof body?.current === 'string' ? body.current : '';
+    const password = typeof body?.password === 'string' ? body.password : '';
+    if (!current) return json({ error: 'Enter your current password.' }, 400);
+    if (!validPassword(password)) return json({ error: 'Use a password between 12 and 128 characters.' }, 400);
+    const stored = await accounts.loginAccount(account.email);
+    if (!stored || !same(await passwordHash(current, stored.salt), stored.password)) {
+      return json({ error: 'Your current password is not correct.' }, 401);
+    }
+    const token = sessionToken(request)!;
+    const salt = randomHex(16);
+    const changed = await accounts.changePassword(
+      account.id,
+      stored.password,
+      salt,
+      await passwordHash(password, salt),
+      await sha256(token),
+    );
+    if (!changed) return json({ error: 'Your current password is not correct.' }, 401);
+    return json({ ok: true });
   }
   if (path === '/api/account/runs' && request.method === 'GET') {
     const account = await currentAccount(request, env);
@@ -420,7 +484,8 @@ export default {
       || path.startsWith('/api/payments/') || path === '/api/leaderboard') {
       const origin = request.headers.get('origin');
       if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
-      if ((path === '/api/auth/start' || path === '/api/auth/verify' || path === '/api/payments/checkout')
+      if (['/api/auth/start', '/api/auth/verify', '/api/auth/forgot', '/api/auth/reset',
+        '/api/account/password', '/api/payments/checkout'].includes(path)
         && await tooMany(request, env.AUTH, 'auth')) return json({ error: 'Too many attempts. Wait a minute.' }, 429);
       const auth = await authApi(request, env, path);
       if (auth) return auth;

@@ -116,6 +116,21 @@ it('keeps account APIs private and requires email delivery before signup', async
   })).status).toBe(401);
   expect((await fetch(`${URL}/api/payments/status?reference=00000000000000000000000000000000`)).status).toBe(401);
   expect((await fetch(`${URL}/api/leaderboard`)).status).toBe(200);
+  expect((await fetch(`${URL}/api/auth/forgot`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.20' },
+    body: JSON.stringify({ email: 'player@example.com' }),
+  })).status).toBe(503);
+  expect((await fetch(`${URL}/api/auth/reset`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.21' },
+    body: JSON.stringify({ challenge: 'unknown', code: '123456', password: 'a secure password' }),
+  })).status).toBe(401);
+  expect((await fetch(`${URL}/api/account/password`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.22' },
+    body: JSON.stringify({ current: 'a secure password', password: 'another secure password' }),
+  })).status).toBe(401);
 });
 
 it('keeps the smoke-tested practice game free and publicly joinable', async () => {

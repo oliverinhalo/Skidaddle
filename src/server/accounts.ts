@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Replay, StateMsg } from '../shared/protocol';
+import { same } from './password';
 
 export interface Account extends Record<string, string | number> {
   id: string;
@@ -65,7 +66,10 @@ interface Challenge extends Record<string, string | number> {
   codeHash: string;
   expiresAt: number;
   attempts: number;
+  kind: string;
 }
+
+export type ChallengeKind = 'verify' | 'reset';
 
 async function compressReplay(replay: Replay): Promise<string> {
   const compressed = new Uint8Array(await new Response(
@@ -101,8 +105,15 @@ export class AccountStore extends DurableObject<Env> {
       )`);
       sql.exec(`CREATE TABLE IF NOT EXISTS challenges (
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, code_hash TEXT NOT NULL,
-        expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+        expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+        kind TEXT NOT NULL DEFAULT 'verify'
       )`);
+      // Accounts made before password resets existed have a challenges table without `kind`.
+      try {
+        sql.exec("ALTER TABLE challenges ADD COLUMN kind TEXT NOT NULL DEFAULT 'verify'");
+      } catch (error) {
+        if (!(error instanceof Error) || !/duplicate column name/i.test(error.message)) throw error;
+      }
       sql.exec(`CREATE TABLE IF NOT EXISTS sessions (
         token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL
       )`);
@@ -177,26 +188,28 @@ export class AccountStore extends DurableObject<Env> {
     }
   }
 
-  createChallenge(id: string, userId: string, codeHash: string, expiresAt: number) {
-    this.ctx.storage.sql.exec('DELETE FROM challenges WHERE user_id = ?', userId);
-    this.ctx.storage.sql.exec(
-      'INSERT INTO challenges (id, user_id, code_hash, expires_at) VALUES (?, ?, ?, ?)',
-      id, userId, codeHash, expiresAt,
+  createChallenge(id: string, userId: string, codeHash: string, expiresAt: number, kind: ChallengeKind = 'verify') {
+    const sql = this.ctx.storage.sql;
+    sql.exec('DELETE FROM challenges WHERE user_id = ? AND kind = ?', userId, kind);
+    sql.exec(
+      'INSERT INTO challenges (id, user_id, code_hash, expires_at, kind) VALUES (?, ?, ?, ?, ?)',
+      id, userId, codeHash, expiresAt, kind,
     );
   }
 
   async verifyChallenge(id: string, codeHash: string, tokenHash: string, sessionExpires: number): Promise<Account | null> {
     const sql = this.ctx.storage.sql;
     const challenge = sql.exec<Challenge>(
-      'SELECT id, user_id AS userId, code_hash AS codeHash, expires_at AS expiresAt, attempts FROM challenges WHERE id = ?',
+      `SELECT id, user_id AS userId, code_hash AS codeHash, expires_at AS expiresAt, attempts
+       FROM challenges WHERE id = ? AND kind = 'verify'`,
       id,
     ).toArray()[0];
     if (!challenge || challenge.expiresAt < Date.now() || challenge.attempts >= 5) {
-      sql.exec('DELETE FROM challenges WHERE id = ?', id);
+      sql.exec("DELETE FROM challenges WHERE id = ? AND kind = 'verify'", id);
       return null;
     }
-    if (challenge.codeHash !== codeHash) {
-      sql.exec('UPDATE challenges SET attempts = attempts + 1 WHERE id = ?', id);
+    if (!same(challenge.codeHash, codeHash)) {
+      sql.exec("UPDATE challenges SET attempts = attempts + 1 WHERE id = ? AND kind = 'verify'", id);
       return null;
     }
     const wasVerified = sql.exec<{ verified: number }>(
@@ -213,9 +226,52 @@ export class AccountStore extends DurableObject<Env> {
         `welcome:${account.id}`, account.id, Date.now(),
       );
     }
-    sql.exec('DELETE FROM challenges WHERE id = ?', id);
+    sql.exec("DELETE FROM challenges WHERE id = ? AND kind = 'verify'", id);
     sql.exec('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', tokenHash, account.id, sessionExpires);
     return account;
+  }
+
+  /** Spends a reset code, updates the password, and signs out every existing session. */
+  async resetPassword(id: string, codeHash: string, salt: string, password: string): Promise<Account | null> {
+    const sql = this.ctx.storage.sql;
+    const challenge = sql.exec<Challenge>(
+      `SELECT id, user_id AS userId, code_hash AS codeHash, expires_at AS expiresAt, attempts
+       FROM challenges WHERE id = ? AND kind = 'reset'`,
+      id,
+    ).toArray()[0];
+    if (!challenge || challenge.expiresAt < Date.now() || challenge.attempts >= 5) {
+      if (challenge) sql.exec("DELETE FROM challenges WHERE id = ? AND kind = 'reset'", id);
+      return null;
+    }
+    if (!same(challenge.codeHash, codeHash)) {
+      sql.exec("UPDATE challenges SET attempts = attempts + 1 WHERE id = ? AND kind = 'reset'", id);
+      return null;
+    }
+    const account = sql.exec<{ id: string }>(
+      'SELECT id FROM accounts WHERE id = ? AND verified = 1',
+      challenge.userId,
+    ).toArray()[0];
+    if (!account) {
+      sql.exec("DELETE FROM challenges WHERE id = ? AND kind = 'reset'", id);
+      return null;
+    }
+    sql.exec('UPDATE accounts SET salt = ?, password = ? WHERE id = ?', salt, password, account.id);
+    sql.exec('DELETE FROM challenges WHERE user_id = ?', account.id);
+    sql.exec('DELETE FROM sessions WHERE user_id = ?', account.id);
+    return this.accountById(account.id);
+  }
+
+  /** Checks the old password again before saving the new one, keeping only the current session. */
+  async changePassword(accountId: string, currentHash: string, salt: string, password: string, keepSessionHash: string): Promise<boolean> {
+    const sql = this.ctx.storage.sql;
+    const stored = sql.exec<{ password: string }>(
+      'SELECT password FROM accounts WHERE id = ? AND verified = 1',
+      accountId,
+    ).toArray()[0];
+    if (!stored || !same(stored.password, currentHash)) return false;
+    sql.exec('UPDATE accounts SET salt = ?, password = ? WHERE id = ?', salt, password, accountId);
+    sql.exec('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', accountId, keepSessionHash);
+    return true;
   }
 
   async accountForSession(tokenHash: string): Promise<Account | null> {

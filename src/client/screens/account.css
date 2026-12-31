@@ -5,6 +5,8 @@
 .account-sheet .account-choice { display: flex; gap: var(--s2); margin: 0 0 var(--s3); }
 .account-sheet .account-choice button { flex: 1; min-height: 42px; border: 1px solid var(--line); border-radius: var(--r2); }
 .account-sheet .account-choice button[aria-pressed="true"] { border-color: var(--ink); font-weight: 700; }
+.account-sheet form .text-button { min-height: 36px; font-size: var(--t-small); color: var(--soft); }
+.account-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s2); }
 .account-sheet section { margin-top: var(--s4); }
 .account-sheet section h3, .account-sheet section h4 { margin: 0 0 var(--s2); }
 .account-leaders, .account-stats { list-style: none; padding: 0; margin: 0; }

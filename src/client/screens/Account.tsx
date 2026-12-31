@@ -100,15 +100,22 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState('');
   const [grant, setGrant] = useState('');
   const [creating, setCreating] = useState(false);
+  const [authStep, setAuthStep] = useState<'form' | 'verify' | 'forgot' | 'reset'>('form');
   const [starting, setStarting] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [resetMessage, setResetMessage] = useState('');
   const startingRef = useRef(false);
   const [agree, setAgree] = useState(false);
   const [payAgree, setPayAgree] = useState(false);
   const [problem, setProblem] = useState('');
+  const [passwordProblem, setPasswordProblem] = useState('');
   const [paymentState, setPaymentState] = useState<PaymentState>('checking');
 
   const accountId = account?.id ?? null;
@@ -167,6 +174,8 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
       });
       if ('challenge' in result) {
         setChallenge(result.challenge);
+        setCode('');
+        setAuthStep('verify');
       } else {
         updateAccount(result);
         setPassword('');
@@ -190,11 +199,88 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
       });
       updateAccount(next);
       setChallenge('');
+      setCode('');
       setPassword('');
+      setAuthStep('form');
       toast(creating ? `Welcome, ${next.name}. Your free game pass is ready.` : `Welcome, ${next.name}.`);
     } catch (error) {
       setProblem((error as Error).message);
     }
+  };
+
+  const sendReset = async () => {
+    if (sendingCode) return;
+    setSendingCode(true);
+    setPasswordProblem('');
+    try {
+      const result = await request<{ challenge: string; message: string }>('/api/auth/forgot', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      });
+      setChallenge(result.challenge);
+      setCode('');
+      setResetMessage(result.message);
+      setAuthStep('reset');
+    } catch (error) {
+      setPasswordProblem((error as Error).message);
+    } finally {
+      setSendingCode(false);
+    }
+  };
+
+  const reset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingPassword) return;
+    setSavingPassword(true);
+    setPasswordProblem('');
+    try {
+      const next = await request<AccountInfo>('/api/auth/reset', {
+        method: 'POST',
+        body: JSON.stringify({ challenge, code, password: newPassword }),
+      });
+      updateAccount(next);
+      setChallenge('');
+      setCode('');
+      setNewPassword('');
+      setPassword('');
+      setResetMessage('');
+      setAuthStep('form');
+      toast(`Password updated. Welcome back, ${next.name}.`);
+    } catch (error) {
+      setPasswordProblem((error as Error).message);
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  const change = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingPassword) return;
+    setSavingPassword(true);
+    setPasswordProblem('');
+    try {
+      await request('/api/account/password', {
+        method: 'POST',
+        body: JSON.stringify({ current: currentPassword, password: newPassword }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      toast('Password changed.');
+    } catch (error) {
+      setPasswordProblem((error as Error).message);
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  const backToSignIn = () => {
+    setAuthStep('form');
+    setChallenge('');
+    setCode('');
+    setNewPassword('');
+    setResetMessage('');
+    setPasswordProblem('');
+    setProblem('');
   };
 
   const admin = async () => {
@@ -362,6 +448,25 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
           </>}
           {problem && <p className="problem" role="alert">{problem}</p>}
         </section>
+        <section>
+          <h3>Password</h3>
+          <form onSubmit={change}>
+            <p className="aside">Changing your password signs out your other devices.</p>
+            <label className="field"><span>Current password</span>
+              <input value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} type="password"
+                autoComplete="current-password" required />
+            </label>
+            <label className="field"><span>New password</span>
+              <input value={newPassword} onChange={(e) => setNewPassword(e.target.value)} type="password"
+                autoComplete="new-password" minLength={12} maxLength={128} required />
+            </label>
+            <p className="aside">Use between 12 and 128 characters.</p>
+            {passwordProblem && <p className="problem" role="alert">{passwordProblem}</p>}
+            <button className="button" disabled={savingPassword}>
+              {savingPassword ? 'Changing…' : 'Change password'}
+            </button>
+          </form>
+        </section>
         <button type="button" className="button account-logout" onClick={async () => {
           try {
             await request('/api/auth/logout', { method: 'POST' });
@@ -369,6 +474,10 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
             updateAccount(null);
             setRuns(null);
             setStats(null);
+            setCurrentPassword('');
+            setNewPassword('');
+            setPasswordProblem('');
+            backToSignIn();
           } catch (error) {
             setProblem((error as Error).message);
           }
@@ -405,7 +514,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
             </li>
           ))}</ul> : <p className="aside">No cloud replays saved yet.</p>}
         </section>
-      </> : challenge ? (
+      </> : authStep === 'verify' ? (
         <form onSubmit={verify}>
           <p className="aside">Enter the six-digit code sent to <b>{email}</b> to verify your email. You only need to do this once.</p>
           <label className="field"><span>Email code</span>
@@ -413,14 +522,56 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
               inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} />
           </label>
           {problem && <p className="problem" role="alert">{problem}</p>}
+          <button type="button" className="text-button" onClick={backToSignIn}>Back to sign in</button>
           <button className="slab go" disabled={code.length !== 6}>Verify email</button>
+        </form>
+      ) : authStep === 'forgot' ? (
+        <form onSubmit={(e) => { e.preventDefault(); void sendReset(); }}>
+          <p className="aside">Enter the email for your account. We will send a six-digit code so you can choose a new password.</p>
+          <label className="field"><span>Email</span>
+            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" autoFocus required />
+          </label>
+          {passwordProblem && <p className="problem" role="alert">{passwordProblem}</p>}
+          <button type="button" className="text-button" onClick={backToSignIn}>Back to sign in</button>
+          <button className="slab go" disabled={sendingCode}>
+            {sendingCode ? 'Sending code…' : 'Send reset code'} <Icon name="arrow" size={22} turn={90} />
+          </button>
+        </form>
+      ) : authStep === 'reset' ? (
+        <form onSubmit={reset}>
+          <p className="aside">{resetMessage || `Enter the six-digit code sent to ${email} and choose a new password.`}</p>
+          <label className="field"><span>Reset code</span>
+            <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} />
+          </label>
+          <label className="field"><span>New password</span>
+            <input value={newPassword} onChange={(e) => setNewPassword(e.target.value)} type="password"
+              autoComplete="new-password" minLength={12} maxLength={128} required />
+          </label>
+          <p className="aside">Use between 12 and 128 characters. The code expires in 10 minutes.</p>
+          {passwordProblem && <p className="problem" role="alert">{passwordProblem}</p>}
+          <div className="account-links">
+            <button type="button" className="text-button" onClick={backToSignIn}>Back to sign in</button>
+            <button type="button" className="text-button" disabled={sendingCode} onClick={() => void sendReset()}>
+              {sendingCode ? 'Sending…' : 'Send another code'}
+            </button>
+          </div>
+          <button className="slab go" disabled={code.length !== 6 || newPassword.length < 12 || savingPassword}>
+            {savingPassword ? 'Saving…' : 'Set new password'} <Icon name="arrow" size={22} turn={90} />
+          </button>
         </form>
       ) : (
         <form onSubmit={begin}>
           <p className="aside">Accounts are free. Verify your email once and get one free game pass to host your first game.</p>
           <div className="account-choice">
-            <button type="button" aria-pressed={!creating} disabled={starting} onClick={() => setCreating(false)}>Sign in</button>
-            <button type="button" aria-pressed={creating} disabled={starting} onClick={() => setCreating(true)}>Create account</button>
+            <button type="button" aria-pressed={!creating} disabled={starting} onClick={() => {
+              setCreating(false);
+              setProblem('');
+            }}>Sign in</button>
+            <button type="button" aria-pressed={creating} disabled={starting} onClick={() => {
+              setCreating(true);
+              setProblem('');
+            }}>Create account</button>
           </div>
           {creating && <ConsentField checked={agree} onChange={setAgree} />}
           {creating && <label className="field"><span>Your name</span>
@@ -433,7 +584,12 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
             <input value={password} onChange={(e) => setPassword(e.target.value)} type="password"
               autoComplete={creating ? 'new-password' : 'current-password'} minLength={12} maxLength={128} required />
           </label>
-          <p className="aside">Use at least 12 characters. We only email a code when you create your account to verify your email.</p>
+          <p className="aside">Use at least 12 characters. We email a code when you create your account or reset a forgotten password.</p>
+          {!creating && <button type="button" className="text-button" onClick={() => {
+            setAuthStep('forgot');
+            setPasswordProblem('');
+            setProblem('');
+          }}>Forgot password?</button>}
           {problem && <p className="problem" role="alert">{problem}</p>}
           <button className="slab go" disabled={starting}>
             {starting ? (creating ? 'Creating account…' : 'Signing in…') : creating ? 'Create account' : 'Sign in'} <Icon name="arrow" size={22} turn={90} />

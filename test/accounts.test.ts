@@ -184,6 +184,55 @@ describe('account storage', () => {
     expect(store.revokeHostingAccess('missing@example.com')).toBe(false);
   });
 
+  it('resets a password with a short-lived code, revoking every session', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    store.createAccount('reset@example.com', 'Reset', 'old-salt', 'old-hash', 'user-reset');
+    store.createChallenge('signup-verify', 'user-reset', 'signup-hash', Date.now() + 60_000);
+    await store.verifyChallenge('signup-verify', 'signup-hash', 'session-0', Date.now() + 60_000);
+    store.createChallenge('verify-challenge', 'user-reset', 'verify-hash', Date.now() + 60_000);
+    store.createChallenge('reset-challenge', 'user-reset', 'good-hash', Date.now() + 60_000, 'reset');
+    store.createSessionForVerifiedAccount('reset@example.com', 'session-1', Date.now() + 60_000);
+    store.createSessionForVerifiedAccount('reset@example.com', 'session-2', Date.now() + 60_000);
+
+    expect(await store.verifyChallenge('reset-challenge', 'good-hash', 'session-3', Date.now() + 60_000)).toBeNull();
+    expect(await store.resetPassword('reset-challenge', 'wrong-hash', 'new-salt', 'new-hash')).toBeNull();
+    expect(await store.accountForSession('session-1')).toMatchObject({ id: 'user-reset' });
+    expect(await store.verifyChallenge('verify-challenge', 'verify-hash', 'session-3', Date.now() + 60_000))
+      .toMatchObject({ id: 'user-reset' });
+    expect(await store.resetPassword('reset-challenge', 'good-hash', 'new-salt', 'new-hash'))
+      .toMatchObject({ id: 'user-reset', email: 'reset@example.com' });
+    expect(await store.resetPassword('reset-challenge', 'good-hash', 'again-salt', 'again-hash')).toBeNull();
+    expect(await store.accountForSession('session-0')).toBeNull();
+    expect(await store.accountForSession('session-1')).toBeNull();
+    expect(await store.accountForSession('session-2')).toBeNull();
+    expect(await store.accountForSession('session-3')).toBeNull();
+
+    // A used or expired reset code cannot be spent again, and too many wrong tries lock it out.
+    store.createChallenge('expired', 'user-reset', 'expired-hash', Date.now() - 1000, 'reset');
+    expect(await store.resetPassword('expired', 'expired-hash', 'salt', 'hash')).toBeNull();
+    store.createChallenge('guessed', 'user-reset', 'right-hash', Date.now() + 60_000, 'reset');
+    for (let i = 0; i < 5; i++) expect(await store.resetPassword('guessed', 'wrong-hash', 'salt', 'hash')).toBeNull();
+    expect(await store.resetPassword('guessed', 'right-hash', 'salt', 'hash')).toBeNull();
+  });
+
+  it('changes a password only with the current one, keeping the current session', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    store.createAccount('change@example.com', 'Change', 'old-salt', 'old-hash', 'user-change');
+    store.createChallenge('change-verify', 'user-change', 'verify-hash', Date.now() + 60_000);
+    await store.verifyChallenge('change-verify', 'verify-hash', 'initial-session', Date.now() + 60_000);
+    store.createSessionForVerifiedAccount('change@example.com', 'session-1', Date.now() + 60_000);
+    store.createSessionForVerifiedAccount('change@example.com', 'session-2', Date.now() + 60_000);
+
+    expect(await store.changePassword('user-change', 'wrong-hash', 'new-salt', 'new-hash', 'session-1')).toBe(false);
+    expect(await store.accountForSession('session-2')).toMatchObject({ id: 'user-change' });
+    expect(await store.changePassword('user-change', 'old-hash', 'new-salt', 'new-hash', 'session-1')).toBe(true);
+    expect(await store.accountForSession('session-1')).toMatchObject({ id: 'user-change' });
+    expect(await store.accountForSession('session-2')).toBeNull();
+    expect(await store.changePassword('user-change', 'old-hash', 'another-salt', 'another-hash', 'session-1')).toBe(false);
+  });
+
   it('grants a paid game pass once, consumes it once, and makes a lifetime pass unlimited', async () => {
     const { store, ready } = storeFor();
     await ready;

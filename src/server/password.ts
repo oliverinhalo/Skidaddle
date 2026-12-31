@@ -11,3 +11,11 @@ export async function passwordHash(password: string, salt: string): Promise<stri
   );
   return Array.from(new Uint8Array(bits), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
+
+/** Compares two same-length hashes without leaking which byte first differed. */
+export function same(left: string, right: string): boolean {
+  if (left.length !== right.length) return false;
+  let different = 0;
+  for (let i = 0; i < left.length; i++) different |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return different === 0;
+}
