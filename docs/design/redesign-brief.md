@@ -50,8 +50,9 @@ Layers, back to front: full-screen map; scoreboard; map buttons; bottom card; al
  +------------------------------------+
               MAP, edge to edge
                                   +---+
-                                  | o |   one group of 4:
-                                  | c |   view, compass, pocket
+                                  | z |   one group of 4:
+                                  | o |   whole zone, view,
+                                  | c |   compass, pocket
                                   | p |
                                   +---+
  +------------------------------------+
@@ -60,6 +61,7 @@ Layers, back to front: full-screen map; scoreboard; map buttons; bottom card; al
  +------------------------------------+
 ```
 
+- The whole zone is one tap away and not hidden behind the view button: "where is the edge, and where will it go" is asked all through a game, often while running.
 - Small height: the one most urgent fact, and every action. Large height: all targets, objectives, drop, marks, messages.
 - Order for the one line: rescue in reach, live or close opponent, supply drop about to expire, objective, last ping.
 - **Actions, talk and alarms are never hidden by the card's height.** Collapsing may only hide detail.
