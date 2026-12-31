@@ -104,10 +104,10 @@ Accounts can still be created and games joined if payments are not configured. H
 It does not update by itself. With a Cloudflare token for that account in `CLOUDFLARE_API_TOKEN`:
 
 ```bash
-CONTACT=you@example.com node scripts/skidaddle.mjs --deploy
+node scripts/skidaddle.mjs --deploy
 ```
 
-`CONTACT` goes on its legal pages in place of the main site's address. Without `--deploy` it only builds and checks.
+Its legal pages name whoever runs it, in place of the main site's address. That email address is the secret `CONTACT` of the Worker, set in Cloudflare under **Settings**, **Variables and secrets**. Without `--deploy` it only builds and checks.
 
 ## What updates by itself
 

@@ -1,27 +1,32 @@
 // Builds the game for its second home, skidaddle.app, and puts it online there when asked.
-// Run with: CONTACT=you@example.com node scripts/skidaddle.mjs [--deploy]
-// CONTACT is printed on the legal pages, for people who want their data deleted, so it has to be read by whoever runs this site.
+// Run with: node scripts/skidaddle.mjs [--deploy]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { extname } from 'node:path';
 
 const HOME = 'https://skidaddle.app';
-const contact = process.env.CONTACT ?? '';
-if (!/^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(contact)) {
-  console.error('Set CONTACT to the email address that people should write to about this site.');
-  process.exit(1);
-}
+const deploy = process.argv.includes('--deploy');
 const run = (...args) => execFileSync('npx', args, { stdio: 'inherit' });
+
+// The legal pages say who to write to, for people who want their data deleted. Whoever runs this site keeps that address in
+// Cloudflare, as the secret CONTACT, so it is not in here. Without it those pages would name nobody.
+if (deploy) {
+  const list = execFileSync('npx', ['wrangler', 'secret', 'list', '--config', 'wrangler.skidaddle.jsonc', '--format', 'json'], { encoding: 'utf8' });
+  if (!JSON.parse(list.slice(list.indexOf('['))).some(({ name }) => name === 'CONTACT')) {
+    console.error('Save the email address that people should write to about this site as the secret CONTACT of the Worker first.');
+    process.exit(1);
+  }
+}
 
 run('vite', 'build');
 const pages = readdirSync('dist').filter((file) => /\.(html|txt|xml)$/.test(file));
 for (const file of pages) {
   const page = readFileSync(`dist/${file}`, 'utf8')
     .replaceAll('https://skiddadle.jacoblevy.co.uk', HOME)
-    .replaceAll('jacob@jacoblevy.co.uk', contact);
+    .replaceAll('jacob@jacoblevy.co.uk', '{{contact}}');
   // Someone asking for their data to be deleted must never end up with the people who run the other site.
-  if (/jacob/i.test(page.replaceAll(contact, ''))) throw new Error(`dist/${file} still names who runs the main site`);
+  if (/jacob/i.test(page)) throw new Error(`dist/${file} still names who runs the main site`);
   writeFileSync(`dist/${file}`, page);
 }
 
@@ -40,8 +45,9 @@ const lines = files.map((file, i) => {
   if (!type) throw new Error(`What kind of file is ${file}?`);
   copyFileSync(`dist${file}`, `.skidaddle/${i}.bin`);
   const tag = `"${createHash('sha256').update(readFileSync(`dist${file}`)).digest('hex').slice(0, 32)}"`;
-  return `  ${JSON.stringify(file)}: { body: f${i}, type: ${JSON.stringify(type)}, tag: ${JSON.stringify(tag)} },`;
+  const named = type.startsWith('text/html') && readFileSync(`dist${file}`, 'utf8').includes('{{contact}}');
+  return `  ${JSON.stringify(file)}: { body: f${i}, type: ${JSON.stringify(type)}, tag: ${JSON.stringify(tag)}${named ? ', named: true' : ''} },`;
 });
 writeFileSync('.skidaddle/files.js', [...files.map((_, i) => `import f${i} from './${i}.bin';`), 'export default {', ...lines, '};', ''].join('\n'));
 
-run('wrangler', 'deploy', '--config', 'wrangler.skidaddle.jsonc', ...(process.argv.includes('--deploy') ? [] : ['--dry-run']));
+run('wrangler', 'deploy', '--config', 'wrangler.skidaddle.jsonc', ...(deploy ? [] : ['--dry-run']));
