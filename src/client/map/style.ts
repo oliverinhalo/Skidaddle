@@ -18,7 +18,7 @@ const INK = {
   night: {
     ground: '#212327', built: '#25282c', green: '#22322a', park: '#23392c', wood: '#1c3b29', sand: '#37342b',
     water: '#14334d', waterLine: '#225073', pitch: '#2a4a36',
-    road: '#484c54', roadMain: '#646253', casing: '#17191c', mainCasing: '#17191c', path: '#8d897f', pathCase: '#1b1d20', rail: '#50545a',
+    road: '#4a4e56', roadMain: '#696d76', casing: '#17191c', mainCasing: '#17191c', path: '#8d897f', pathCase: '#1b1d20', rail: '#50545a',
     building: '#31353b', buildingTop: '#3d424a',
     label: '#b9bcc2', halo: '#1a1c1f', place: '#ffffff', waterLabel: '#86bbdd', parkLabel: '#95c9a2',
   },
@@ -40,6 +40,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
   const major = ['motorway', 'trunk', 'primary'];
   const mid = ['secondary', 'tertiary'];
   const minor = ['minor', 'service', 'track', 'busway'];
+  const paths = ['all', ['==', ['geometry-type'], 'LineString'], cls('path')] as never;
   const round = { 'line-cap': 'round', 'line-join': 'round' } as const;
 
   return {
@@ -60,10 +61,11 @@ export function mapStyle(theme: Theme): StyleSpecification {
       { id: 'waterway', type: 'line', source: src, 'source-layer': 'waterway', filter: ['!=', ['get', 'brunnel'], 'tunnel'], layout: round, paint: { 'line-color': c.waterLine, 'line-width': width([12, 1], [18, 6]) } },
       { id: 'pier', type: 'fill', source: src, 'source-layer': 'transportation', filter: ['all', ['==', ['geometry-type'], 'Polygon'], cls('pier', 'path')], paint: { 'fill-color': c.road } },
       { id: 'rail', type: 'line', source: src, 'source-layer': 'transportation', filter: cls('rail', 'transit'), paint: { 'line-color': c.rail, 'line-width': width([13, 0.6], [18, 3]) } },
-      { id: 'path', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 13.5, filter: ['all', ['==', ['geometry-type'], 'LineString'], cls('path')], paint: { 'line-color': c.path, 'line-width': width([14, 0.9], [18, 2.6]), 'line-dasharray': [3, 1.6] } },
-      { id: 'minor-case', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 14, filter: cls(...minor), layout: round, paint: { 'line-color': c.casing, 'line-width': width([14, 2.5], [18, 15]) } },
-      { id: 'mid-case', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 11, filter: cls(...mid), layout: round, paint: { 'line-color': c.casing, 'line-width': width([11, 1.5], [14, 5], [18, 22]) } },
-      { id: 'major-case', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 7, filter: cls(...major), layout: round, paint: { 'line-color': c.casing, 'line-width': width([7, 1], [14, 7.5], [18, 28]) } },
+      { id: 'path-case', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 14.5, filter: paths, layout: round, paint: { 'line-color': c.pathCase, 'line-width': width([14.5, 1.8], [18, 6]) } },
+      { id: 'path', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 13.5, filter: paths, layout: round, paint: { 'line-color': c.path, 'line-width': width([14, 0.8], [18, 2]), 'line-dasharray': [0.1, 2.4] } },
+      { id: 'minor-case', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 14, filter: cls(...minor), layout: round, paint: { 'line-color': c.casing, 'line-width': width([14, 2.6], [18, 13.6]) } },
+      { id: 'mid-case', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 11, filter: cls(...mid), layout: round, paint: { 'line-color': c.casing, 'line-width': width([11, 1.5], [14, 4.8], [18, 20.4]) } },
+      { id: 'major-case', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 7, filter: cls(...major), layout: round, paint: { 'line-color': c.mainCasing, 'line-width': width([7, 1], [14, 6.8], [18, 25.6]) } },
       { id: 'minor', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 12.5, filter: cls(...minor), layout: round, paint: { 'line-color': c.road, 'line-width': width([12.5, 0.6], [14, 1.7], [18, 12.5]) } },
       { id: 'mid', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 10, filter: cls(...mid), layout: round, paint: { 'line-color': c.road, 'line-width': width([10, 0.6], [14, 3.8], [18, 19]) } },
       { id: 'major', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 6, filter: cls(...major), layout: round, paint: { 'line-color': c.roadMain, 'line-width': width([6, 0.6], [14, 5.8], [18, 24]) } },
@@ -91,7 +93,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
         id: 'spot-name', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 15.5,
         filter: ['all', ['<=', ['coalesce', ['get', 'rank'], 99], 12], cls('park', 'attraction', 'museum', 'school', 'college', 'stadium', 'railway', 'library', 'place_of_worship', 'castle', 'playground')],
         layout: { 'text-field': name, 'text-font': face('Medium'), 'text-size': 11.5, 'text-max-width': 7, 'text-padding': 12 },
-        paint: { 'text-color': c.label, 'text-halo-color': c.halo, 'text-halo-width': 1.4 },
+        paint: { 'text-color': ['match', ['get', 'class'], 'park', c.parkLabel, c.label], 'text-halo-color': c.halo, 'text-halo-width': 1.4 },
       },
       {
         id: 'place-name', type: 'symbol', source: src, 'source-layer': 'place', maxzoom: 15.5,

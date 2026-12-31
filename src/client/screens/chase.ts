@@ -17,8 +17,8 @@ interface Agent {
 }
 
 const COLOURS = {
-  day: { paper: '#ffffff', block: '#fff3d6', built: '#a39c93', park: '#ffd873', wood: '#8fd19b', water: '#6cc3ee', road: '#ffffff', kerb: '#b8a48b', hunter: '#ff5a1f', runner: '#111111', course: '#c4007a' },
-  night: { paper: '#0e0e0e', block: '#1f1e1a', built: '#3a3832', park: '#4a3f14', wood: '#17402a', water: '#0f4a6e', road: '#45413a', kerb: '#0e0e0e', hunter: '#ff5a1f', runner: '#ffffff', course: '#ff5cbc' },
+  day: { paper: '#ffffff', block: '#f1eee8', built: '#dfd9ce', park: '#cde6b7', wood: '#b9d9a3', water: '#a5d7ef', road: '#ffffff', kerb: '#d3cdc1', hunter: '#ff5a1f', runner: '#111111', course: '#c4007a' },
+  night: { paper: '#0e0e0e', block: '#212327', built: '#353a41', park: '#23392c', wood: '#1c3b29', water: '#14334d', road: '#4a4e56', kerb: '#17191c', hunter: '#ff5a1f', runner: '#ffffff', course: '#ff5cbc' },
 };
 const ROUND = 26;
 

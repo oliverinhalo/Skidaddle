@@ -71,6 +71,7 @@ const SIDE = { hunter: { day: '#ff5a1f', night: '#ff5a1f' }, runner: { day: '#11
 /** The course is always drawn over the map in magenta. */
 const COURSE = { day: '#c4007a', night: '#ff5cbc' };
 const PAPER = { day: '#ffffff', night: '#0e0e0e' };
+const AWAY = { day: '#e5e6e9', night: '#0b0c0e' };
 const GLIDE = 1000;
 /** Pixels something must move before it is worth drawing again. */
 const SEEN = 1 / 3;
@@ -271,8 +272,8 @@ export class MapEngine {
     map.addImage('hatching', hatching(COURSE[theme]), { pixelRatio: 2 });
     map.addLayer({ id: 'off', type: 'fill', source: 'off', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-pattern': 'hatching' } }, low);
     map.addLayer({ id: 'off-edge', type: 'line', source: 'off', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 2.5 } }, low);
-    // Out of bounds is simply off the map: it fades back to blank paper.
-    map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': PAPER[theme], 'fill-opacity': theme === 'day' ? 0.8 : 0.78 } }, under);
+    // Out of bounds, everything goes grey.
+    map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': AWAY[theme], 'fill-opacity': theme === 'day' ? 0.72 : 0.66 } }, under);
     map.addLayer({ id: 'edge-case', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': PAPER[theme], 'line-width': 9 } });
     map.addLayer({ id: 'edge', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 4.5 } });
     map.addLayer({ id: 'next', type: 'line', source: 'next', layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 2.5, 'line-dasharray': [3, 2] } });

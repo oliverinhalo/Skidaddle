@@ -13,7 +13,7 @@ const H = 1350;
 const EDGE = 60;
 const FONT = '"Archivo Variable", system-ui, sans-serif';
 export const POSTER = { width: W, height: H };
-const C = { paper: '#ffffff', ink: '#111111', hunter: '#ff5a1f', course: '#c4007a', ground: '#fff3d6', closed: '#fffaf0', soft: '#666666' };
+const C = { paper: '#ffffff', ink: '#111111', hunter: '#ff5a1f', course: '#c4007a', ground: '#f1eee8', closed: '#fafafa', soft: '#666666' };
 /** Milliseconds of video for which a catch is news. */
 const NEWS = 1300;
 /** And for how long the picture moves when the zone has shrunk. */
