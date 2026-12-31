@@ -146,9 +146,10 @@ export const iPhoneBrowser =
 
 export const joinLink = (code: string) => `${SERVER}/${code}`;
 
-/** Opens the installed Android app, or downloads it when the browser cannot find it. */
-export const androidAppLink = (apk: string) =>
-  `intent://${location.host}/#Intent;scheme=https;package=app.skiddadle;S.browser_fallback_url=${encodeURIComponent(apk)};end`;
+/** Opens the installed Android app directly; if it is not installed, stay on the website. */
+export const androidAppLink = () =>
+  `intent://${location.host}/#Intent;scheme=https;package=app.skiddadle;` +
+  `S.browser_fallback_url=${encodeURIComponent(`${SERVER}/`)};end`;
 
 /** Where Android's browsers go when a link into the app finds no app. */
 const NO_APP = '?noapp';
