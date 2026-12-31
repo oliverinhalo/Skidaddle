@@ -3,7 +3,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "skidaddle",
-  "main": "src/server/index.ts",
+  "main": "scripts/skidaddle.worker.js",
   "compatibility_date": "2026-11-01",
   "routes": [{ "pattern": "skidaddle.app", "custom_domain": true }],
   // Only on its own domain: the spare address would have the name of whoever has the account in it.
@@ -16,12 +16,6 @@
     "DEV_UNPAID_HOSTING": "true"
   },
   // From here on it is the same as in wrangler.jsonc, which test/skidaddle.test.ts makes sure of.
-  "assets": {
-    "directory": "dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/*", "!/assets/*", "!/*.png", "!/*.svg", "!/*.json", "!/*.webmanifest"]
-  },
   "durable_objects": {
     "bindings": [
       { "name": "GAMES", "class_name": "GameRoom" },
