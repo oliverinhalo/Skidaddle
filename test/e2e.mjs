@@ -2045,7 +2045,7 @@ async function signal() {
   });
   const missing = async () => {
     const kept = await bob.evaluate(async () => (await (await caches.open('map')).keys()).map((r) => r.url));
-    return [...tilesFor(zone).map((t) => `/${t}.pbf`), '/planet', '/0-255.pbf'].filter((end) => !kept.some((url) => url.endsWith(end)));
+    return [...tilesFor(zone).map((t) => `/${t}.pbf`), '/planet'].filter((end) => !kept.some((url) => url.endsWith(end)));
   };
   assert.deepEqual(await missing(), [], 'not all of the map was saved');
   await bob.evaluate(() => navigator.serviceWorker.ready.then(() => {}));

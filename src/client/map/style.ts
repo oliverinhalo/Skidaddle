@@ -11,14 +11,14 @@ const INK = {
   day: {
     ground: '#f4f2ed', built: '#efece6', green: '#dbebc8', park: '#cde6b7', wood: '#b9d9a3', sand: '#f3e7c6',
     water: '#a5d7ef', waterLine: '#84c4e3', pitch: '#bfdfa9',
-    road: '#ffffff', roadMain: '#ffeab0', casing: '#d3cdc1', mainCasing: '#e3bf62', path: '#94846c', pathCase: '#fffdf8', rail: '#bdb7ae',
+    road: '#ffffff', roadMain: '#ffeab0', casing: '#d3cdc1', mainCasing: '#e3bf62', path: '#726349', pathCase: '#fffdf8', rail: '#bdb7ae',
     building: '#e4dfd6', buildingTop: '#d8d2c7',
     label: '#5f5b55', halo: '#ffffff', place: '#1f1f22', waterLabel: '#24688f', parkLabel: '#3b6b2c',
   },
   night: {
     ground: '#212327', built: '#25282c', green: '#22322a', park: '#23392c', wood: '#1c3b29', sand: '#37342b',
     water: '#14334d', waterLine: '#225073', pitch: '#2a4a36',
-    road: '#4a4e56', roadMain: '#696d76', casing: '#17191c', mainCasing: '#17191c', path: '#8d897f', pathCase: '#1b1d20', rail: '#50545a',
+    road: '#4a4e56', roadMain: '#696d76', casing: '#17191c', mainCasing: '#17191c', path: '#aaa598', pathCase: '#1b1d20', rail: '#50545a',
     building: '#31353b', buildingTop: '#3d424a',
     label: '#b9bcc2', halo: '#1a1c1f', place: '#ffffff', waterLabel: '#86bbdd', parkLabel: '#95c9a2',
   },
