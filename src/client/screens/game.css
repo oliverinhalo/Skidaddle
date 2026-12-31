@@ -151,7 +151,8 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 
 /* ---- results ---- */
 .results > .leaf { gap: var(--s5); }
-.results.tall { padding-top: calc(50dvh - 60px - var(--top)); scroll-behavior: smooth; }
+/* Everything down to the share button shows at once, if that leaves the map a good third. */
+.results.tall { padding-top: calc(clamp(38dvh, 100dvh - 470px - var(--bottom), 50dvh) - 60px - var(--top)); scroll-behavior: smooth; }
 .happened { scroll-margin-top: var(--s4); }
 .verdict { margin: 0 calc(var(--gap) * -1); padding: var(--s5) var(--gap) var(--gap); border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--board); color: #fff; }
 .verdict.side-hunter { background: var(--hunter); color: var(--on-hunter); }
