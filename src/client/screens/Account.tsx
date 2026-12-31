@@ -123,6 +123,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [payAgree, setPayAgree] = useState(false);
   const [problem, setProblem] = useState('');
   const [passwordProblem, setPasswordProblem] = useState('');
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [paymentState, setPaymentState] = useState<PaymentState>('checking');
 
   const accountId = account?.id ?? null;
@@ -486,8 +487,10 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
           {problem && <p className="problem" role="alert">{problem}</p>}
         </section>
         <section>
-          <h3>Password</h3>
-          <form onSubmit={change}>
+          <button type="button" className="menu-row" aria-expanded={passwordOpen} onClick={() => setPasswordOpen((open) => !open)}>
+            Change password <Icon name="chevron" turn={passwordOpen ? 180 : 0} />
+          </button>
+          {passwordOpen && <form onSubmit={change}>
             <p className="aside">Changing your password signs out your other devices.</p>
             <label className="field"><span>Current password</span>
               <input value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} type="password"
@@ -502,7 +505,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
             <button className="button" disabled={savingPassword}>
               {savingPassword ? 'Changing…' : 'Change password'}
             </button>
-          </form>
+          </form>}
         </section>
         <button type="button" className="button account-logout" onClick={async () => {
           try {
