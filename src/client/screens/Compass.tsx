@@ -170,7 +170,7 @@ export function LeadReadout({ lead, me, now, up, nextPing }: {
         <b><Icon name="arrow" size={20} turn={lead.bearing - up} /> {metres(lead.metres)}</b>
       </div>
       <div>
-        <small>{from ? 'You have moved' : 'Next ping'}</small>
+        <small>{from ? 'You moved' : 'Next ping'}</small>
         <b>{from && me ? metres(distance(from, me)) : nextPing ? clock(nextPing - now) : 'None'}</b>
       </div>
     </div>

@@ -135,7 +135,7 @@ export function AccountSheet({ onClose, onReady, hosting = false }: { onClose: (
   };
 
   return (
-    <Sheet title={!hosting ? ACCOUNT_TITLE : account ? 'Get a hosting pass' : 'Make an account to host'} onClose={onClose} className="account-sheet">
+    <Sheet title={!hosting ? ACCOUNT_TITLE : account ? 'Get a hosting pass' : 'First, an account'} onClose={onClose} className="account-sheet">
       {payment && <div className={`payment ${payment}`}>
         <p role="status">{payment === 'confirmed' ? <><b>Your pass is ready</b> The payment is confirmed.</>
           : payment === 'failed' ? <><b>The payment did not go through</b> You did not get a pass. You can try again below.</>
@@ -245,6 +245,14 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
       }
     });
   };
+  /** Signing in to an account that is not verified yet sends a new code. */
+  const again = () => run(async () => {
+    const result = await post<{ challenge: string } | AccountInfo>('/api/auth/start', { email, password, create: false });
+    if (!('challenge' in result)) return onDone(result);
+    setChallenge(result.challenge);
+    setCode('');
+    toast('A new code is on its way.');
+  });
   const verify = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
@@ -278,7 +286,9 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
         <CodeField label="Email code" value={code} onChange={setCode} />
         {wrong}
         <button className="slab go" disabled={code.length !== 6 || busy}>{busy ? 'Checking' : hosting ? 'Verify and start the game' : 'Verify email'}</button>
-        <div className="account-links">{back}</div>
+        <div className="account-links">{back}
+          <button type="button" className="text-button" disabled={busy} onClick={() => void again()}>Send another code</button>
+        </div>
       </form>
     );
   }
@@ -298,7 +308,7 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
   if (step === 'reset') {
     return (
       <form onSubmit={reset}>
-        <p className="aside">{sent || `Type the code sent to ${email} and choose a new password.`} It works for 10 minutes.</p>
+        <p className="aside">{sent}</p>
         <CodeField label="Reset code" value={code} onChange={setCode} />
         <PasswordField label="New password" value={newPassword} onChange={setNewPassword} fresh />
         {wrong}
@@ -375,6 +385,9 @@ function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }
   );
 }
 
+/** As it is: the server knows a run by its game and the time, like ABCDE:1766, and does not take the colon as %3A. */
+const runPath = (id: string) => `/api/account/runs/${id}`;
+
 function Runs({ account }: { account: AccountInfo }) {
   const [runs, setRuns] = useState<RunSummary[] | null>(() => runCache.get(account.id) ?? null);
   const [picked, setPicked] = useState<{ state: StateMsg; replay: Replay } | null>(null);
@@ -399,7 +412,7 @@ function Runs({ account }: { account: AccountInfo }) {
     setProblem('');
     setOpening(id);
     try {
-      setPicked(await request<{ state: StateMsg; replay: Replay }>(`/api/account/runs/${encodeURIComponent(id)}`));
+      setPicked(await request<{ state: StateMsg; replay: Replay }>(runPath(id)));
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -408,7 +421,7 @@ function Runs({ account }: { account: AccountInfo }) {
   const remove = async (id: string) => {
     setProblem('');
     try {
-      await request(`/api/account/runs/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await request(runPath(id), { method: 'DELETE' });
       keep((runs ?? []).filter((it) => it.id !== id));
       setRemoving(null);
     } catch (error) {
@@ -495,6 +508,7 @@ function You({ account }: { account: AccountInfo }) {
       setProblem((error as Error).message);
     }
   };
+  const wrong = problem && <p className="problem" role="alert">{problem}</p>;
   return <>
     <p className="account-hello"><b>{account.name}</b><small>{account.email}</small></p>
     <section>
@@ -503,12 +517,13 @@ function You({ account }: { account: AccountInfo }) {
         <PasswordField label="Current password" value={current} onChange={setCurrent} fresh={false} />
         <PasswordField label="New password" value={fresh} onChange={setFresh} fresh />
         <p className="aside">Your other devices are signed out.</p>
+        {wrong}
         <button className="slab ink" disabled={saving}>{saving ? 'Changing' : 'Change password'}</button>
       </form>}
       {account.admin && <button type="button" className="menu-row" aria-expanded={admin} onClick={() => setAdmin(!admin)}>Admin <Icon name="chevron" turn={admin ? 180 : 0} /></button>}
       {account.admin && admin && <Suspense fallback={<p className="aside" role="status">Loading</p>}><Admin /></Suspense>}
     </section>
-    {problem && <p className="problem" role="alert">{problem}</p>}
+    {!changing && wrong}
     <button type="button" className="button" onClick={() => void leave()}>Sign out</button>
   </>;
 }

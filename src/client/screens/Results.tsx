@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { LAST_TEAM, POINTS, type PublicPlayer, type StateMsg } from '../../shared/protocol';
 import { rescueOn, vipOn } from '../../shared/settings';
 import { baseRing, zoneRing, zoneStateAt } from '../../shared/zone';
@@ -30,6 +31,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { replay } = useNet();
   const panel = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLElement>(null);
   // Asked first, because sliding through the replay is easily taken for the gesture that goes back.
   const [leaving, setLeaving] = useState(false);
   useBack(() => setLeaving(true));
@@ -251,8 +253,12 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           setSharing(true);
         }}><Icon name="share" /> Share the result</button>
       </> : <p className="aside latecomer">You joined after this game began, so its map stays private. You are in for the next one.</p>}
-      {lines.length > 0 && <section>
-        <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
+      {lines.length > 0 && <section ref={log} className="happened">
+        <button type="button" className="menu-row" aria-expanded={listed} onClick={() => {
+          flushSync(() => setListed(!listed));
+          // It opens below the edge of the screen, where nobody would see it.
+          if (!listed) log.current!.scrollIntoView({ block: 'start' });
+        }}>
           What happened <Icon name="chevron" turn={listed ? 180 : 0} />
         </button>
         {listed && <LogList lines={lines} onPick={goTo} />}

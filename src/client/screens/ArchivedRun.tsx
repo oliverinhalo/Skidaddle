@@ -5,7 +5,6 @@ import { baseRing, zoneStateAt } from '../../shared/zone';
 import { chaseAt } from '../moments';
 import { MapEngine, type Pip, type Trail } from '../map/engine';
 import { clock } from '../ui/format';
-import { Icon } from '../ui/icons';
 import { IconButton, Sheet } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 
@@ -98,7 +97,6 @@ export default function ArchivedRun({ run, onClose }: {
         <b>{clock(at * span)}</b>
       </div>
       <p className="aside">Players who opted out appear as Anonymous, and their routes are not included.</p>
-      <button type="button" className="button" onClick={onClose}><Icon name="close" /> Close replay</button>
     </Sheet>
   );
 }

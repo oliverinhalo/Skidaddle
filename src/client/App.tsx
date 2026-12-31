@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { cleanCode, isCode } from '../shared/protocol';
 import { loadAnalytics } from './analytics';
-import { goBack } from './back';
+import { goBack, holdPlace } from './back';
 import { locator } from './location';
 import { canDraw } from './map/can';
 import { net, useNet } from './net';
@@ -28,9 +28,11 @@ export function App() {
     go();
     // In a browser, going back means the same as in the app. It has left the address already, so put that back.
     const popped = () => {
-      if (!net.get().state || !goBack()) return go();
       const { code } = net.get();
-      if (code) history.pushState(null, '', `/${code}`);
+      if (goBack()) return holdPlace(code ? `/${code}` : '/');
+      // Only the place that was held is gone, and nobody would see that. They want to go further back.
+      if (codeIn(location.pathname.slice(1)) === code && !history.state?.held) return history.back();
+      go();
     };
     window.addEventListener('popstate', popped);
     const idle = setTimeout(loadGame, 1500);

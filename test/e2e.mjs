@@ -807,9 +807,10 @@ async function compass() {
   await ada.screenshot({ path: `${SHOTS}/compass-only.png` });
   // The smallest phone, with the most buttons there can be: a host with objectives.
   const clear = async (where) => {
-    const box = (what) => ada.locator(what).evaluate((e) => e.getBoundingClientRect().toJSON());
-    const [tools, score, panel] = [await box('.map-tools'), await box('.score'), await box('.panel')];
-    assert.ok(tools.top >= score.bottom && tools.bottom <= panel.top + 1 && tools.left >= 0, `the buttons do not fit on ${where}`);
+    // All in one picture, because the card may grow between two questions.
+    const [tools, score, panel] = await ada.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(() =>
+      done(['.map-tools', '.score', '.panel'].map((what) => document.querySelector(what).getBoundingClientRect().toJSON()))))));
+    assert.ok(tools.top >= score.bottom && tools.bottom <= panel.top + 1 && tools.left >= 0, `the buttons do not fit on ${where}: ${JSON.stringify({ score: score.bottom, tools: [tools.left, tools.top, tools.bottom], panel: panel.top })}`);
   };
   await ada.setViewportSize({ width: 320, height: 568 });
   await ada.waitForTimeout(500);
@@ -1867,6 +1868,12 @@ async function layouts() {
     await fits('home');
     assert.ok(await page.evaluate(() => document.querySelector('.home').scrollHeight <= innerHeight), `home has to scroll at ${viewport.width}px`);
     await page.screenshot({ path: `${SHOTS}/home-${viewport.width}.png` });
+    // Back closes what is open here too, and does not leave the site.
+    await page.press('More');
+    await page.press('How to play');
+    await page.goBack();
+    await page.locator('dialog').waitFor({ state: 'detached' });
+    assert.equal(page.url(), `${SITE}/`, 'Back left the first screen');
     await page.press('Play against bots');
     await page.getByText(/^Zone set/).waitFor();
     await page.getByRole('button', { name: /More rules/ }).click();

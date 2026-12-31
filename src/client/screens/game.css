@@ -70,7 +70,7 @@
 .who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.25; }
 .who small { display: block; }
 .who .edit { display: block; width: 100%; min-height: 48px; text-align: left; }
-.pin { flex: none; min-width: 84px; min-height: 40px; padding: 0 var(--s3); display: flex; align-items: center; justify-content: center; gap: var(--s2); border-radius: var(--r-control); font-size: var(--t-note); font-weight: 600; }
+.pin { flex: none; min-width: 84px; min-height: 44px; padding: 0 var(--s3); display: flex; align-items: center; justify-content: center; gap: var(--s2); border-radius: var(--r-control); font-size: var(--t-note); font-weight: 600; }
 button.pin { position: relative; background: var(--well); }
 button.pin::after { content: ''; position: absolute; inset: -5px 0; }
 span.pin { padding-right: 0; justify-content: flex-end; color: var(--soft); }
@@ -105,7 +105,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 
 /* ---- zone editor ---- */
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding: 10px; }
-.editor .segmented button { min-height: 42px; font-size: min(var(--t-note), 4vw); }
+.editor .segmented button { min-height: 44px; font-size: min(var(--t-note), 4vw); }
 .editor .segmented { border-radius: var(--r-card); padding: 4px; }
 .editor .segmented > i { inset: 4px auto 4px 4px; width: calc((100% - 8px) / var(--of)); border-radius: 14px; }
 .editor-tip { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 var(--s4); min-height: 28px; padding: 0 var(--s2); color: var(--soft); font-size: var(--t-note); }
@@ -125,11 +125,11 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 .editor-actions .button { min-height: 56px; border-radius: var(--r-card); }
 
 .place-search { position: absolute; z-index: 7; top: calc(var(--top) + 6px); left: calc(var(--edge) + var(--left)); right: calc(var(--edge) + var(--right)); border-radius: 26px; background: var(--paper); box-shadow: var(--lift); overflow: hidden; }
-.place-field { display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: 5px 5px 5px var(--s4); }
+.place-field { display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: 4px 4px 4px var(--s4); }
 .place-field > .icon { color: var(--soft); }
-.place-field input { flex: 1; min-width: 0; min-height: 42px; padding: 0; border: 0; background: none; outline: 0; appearance: none; }
+.place-field input { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; outline: 0; appearance: none; }
 .place-field input::placeholder { color: var(--soft); opacity: 1; }
-.place-field button { min-height: 42px; padding: 0 var(--s4); border-radius: 21px; background: var(--ink); color: var(--paper); font-size: var(--t-note); font-weight: 600; }
+.place-field button { min-height: 44px; padding: 0 var(--s4); border-radius: 22px; background: var(--ink); color: var(--paper); font-size: var(--t-note); font-weight: 600; }
 .place-results { max-height: 44dvh; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
 .place-results p { padding: var(--s4) var(--s4); font-size: var(--t-note); }
 .place-results button { display: block; width: 100%; min-height: 60px; padding: var(--s2) var(--s4); text-align: left; }
@@ -150,6 +150,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 /* ---- results ---- */
 .results > .leaf { gap: var(--s5); }
 .results.tall { padding-top: calc(50dvh - 60px - var(--top)); scroll-behavior: smooth; }
+.happened { scroll-margin-top: var(--s4); }
 .verdict { margin: 0 calc(var(--gap) * -1); padding: var(--s5) var(--gap) var(--gap); border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--board); color: #fff; }
 .verdict.side-hunter { background: var(--hunter); color: var(--on-hunter); }
 .verdict h1 { font-family: var(--wide); font-size: min(2.75rem, 13vw); font-weight: 880; line-height: 0.95; letter-spacing: -0.015em; animation: stretch-win 0.9s var(--out) both; }
