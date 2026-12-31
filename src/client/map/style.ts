@@ -2,21 +2,30 @@ import type { StyleSpecification } from 'maplibre-gl';
 
 export type Theme = 'day' | 'night';
 
-/** Orienteering colours: yellow is open ground, green is trees, grey is built, blue is wet. */
+/**
+ * A quiet map, so that the zone and the people on it are what stands out: pale land, soft greens, white roads with a thin
+ * edge, and buildings hardly darker than the ground. Everyone here is on foot, so paths are drawn more clearly than on
+ * a map for drivers.
+ */
 const INK = {
   day: {
-    ground: '#fff3d6', built: '#fdf0dc', green: '#ffd873', wood: '#8fd19b', sand: '#ffe9b0',
-    water: '#6cc3ee', waterLine: '#1f86c4', pitch: '#ffcb45',
-    road: '#ffffff', roadMain: '#ffffff', casing: '#b8a48b', path: '#3b342b', rail: '#3b342b',
-    building: '#a39c93', buildingTop: '#8c857c', label: '#3b342b', halo: '#fff9ea', place: '#111111', waterLabel: '#0d5f91',
+    ground: '#f4f2ed', built: '#efece6', green: '#dbebc8', park: '#cde6b7', wood: '#b9d9a3', sand: '#f3e7c6',
+    water: '#a5d7ef', waterLine: '#84c4e3', pitch: '#bfdfa9',
+    road: '#ffffff', roadMain: '#ffeab0', casing: '#d3cdc1', mainCasing: '#e3bf62', path: '#94846c', pathCase: '#fffdf8', rail: '#bdb7ae',
+    building: '#e4dfd6', buildingTop: '#d8d2c7',
+    label: '#5f5b55', halo: '#ffffff', place: '#1f1f22', waterLabel: '#24688f', parkLabel: '#3b6b2c',
   },
   night: {
-    ground: '#1b1a17', built: '#1d1c19', green: '#3f3612', wood: '#17402a', sand: '#38321f',
-    water: '#0f4a6e', waterLine: '#2577a5', pitch: '#4f4312',
-    road: '#45413a', roadMain: '#575148', casing: '#0e0e0e', path: '#99917f', rail: '#6d675c',
-    building: '#34322d', buildingTop: '#46433d', label: '#cbc3b3', halo: '#171613', place: '#ffffff', waterLabel: '#8fcdf0',
+    ground: '#212327', built: '#25282c', green: '#22322a', park: '#23392c', wood: '#1c3b29', sand: '#37342b',
+    water: '#14334d', waterLine: '#225073', pitch: '#2a4a36',
+    road: '#484c54', roadMain: '#646253', casing: '#17191c', mainCasing: '#17191c', path: '#8d897f', pathCase: '#1b1d20', rail: '#50545a',
+    building: '#31353b', buildingTop: '#3d424a',
+    label: '#b9bcc2', halo: '#1a1c1f', place: '#ffffff', waterLabel: '#86bbdd', parkLabel: '#95c9a2',
   },
 };
+
+/** The phone's own letters, as everywhere else. The map reads the weight from the first name, which is of no real font. */
+const face = (weight: string) => [`Map ${weight}`, '-apple-system', 'system-ui', 'Roboto', 'sans-serif'];
 
 type Stops = (number | [number, number])[];
 const width = (...stops: [number, number][]) =>
@@ -36,15 +45,14 @@ export function mapStyle(theme: Theme): StyleSpecification {
   return {
     version: 8,
     sources: { [src]: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } },
-    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     light: { anchor: 'viewport', color: '#ffffff', intensity: theme === 'day' ? 0.25 : 0.35 },
     layers: [
       { id: 'ground', type: 'background', paint: { 'background-color': c.ground } },
       { id: 'built', type: 'fill', source: src, 'source-layer': 'landuse', filter: cls('residential', 'commercial', 'industrial', 'retail'), paint: { 'fill-color': c.built } },
       { id: 'grass', type: 'fill', source: src, 'source-layer': 'landcover', filter: cls('grass', 'farmland', 'wetland'), paint: { 'fill-color': c.green, 'fill-opacity': 0.8 } },
       { id: 'sand', type: 'fill', source: src, 'source-layer': 'landcover', filter: cls('sand'), paint: { 'fill-color': c.sand } },
-      { id: 'park', type: 'fill', source: src, 'source-layer': 'park', paint: { 'fill-color': c.green } },
-      { id: 'cemetery', type: 'fill', source: src, 'source-layer': 'landuse', filter: cls('cemetery', 'playground', 'zoo'), paint: { 'fill-color': c.green } },
+      { id: 'park', type: 'fill', source: src, 'source-layer': 'park', paint: { 'fill-color': c.park } },
+      { id: 'cemetery', type: 'fill', source: src, 'source-layer': 'landuse', filter: cls('cemetery', 'playground', 'zoo'), paint: { 'fill-color': c.park } },
       { id: 'wood', type: 'fill', source: src, 'source-layer': 'landcover', filter: cls('wood'), paint: { 'fill-color': c.wood, 'fill-opacity': 0.8 } },
       { id: 'pitch', type: 'fill', source: src, 'source-layer': 'landuse', filter: cls('pitch', 'track', 'stadium'), paint: { 'fill-color': c.pitch } },
       { id: 'water', type: 'fill', source: src, 'source-layer': 'water', filter: ['!=', ['get', 'brunnel'], 'tunnel'], paint: { 'fill-color': c.water } },
@@ -71,25 +79,25 @@ export function mapStyle(theme: Theme): StyleSpecification {
       },
       {
         id: 'water-name', type: 'symbol', source: src, 'source-layer': 'water_name', minzoom: 12,
-        layout: { 'text-field': name, 'text-font': ['Noto Sans Italic'], 'text-size': 12, 'text-max-width': 6 },
+        layout: { 'text-field': name, 'text-font': face('Medium Italic'), 'text-size': 12.5, 'text-max-width': 6 },
         paint: { 'text-color': c.waterLabel, 'text-halo-color': c.water, 'text-halo-width': 1 },
       },
       {
         id: 'street-name', type: 'symbol', source: src, 'source-layer': 'transportation_name', minzoom: 14.5,
-        layout: { 'symbol-placement': 'line', 'text-field': name, 'text-font': ['Noto Sans Regular'], 'text-size': width([14, 10], [18, 13]), 'symbol-spacing': 320 },
+        layout: { 'symbol-placement': 'line', 'text-field': name, 'text-font': face('Medium'), 'text-size': width([14, 10.5], [18, 13.5]), 'symbol-spacing': 320 },
         paint: { 'text-color': c.label, 'text-halo-color': c.halo, 'text-halo-width': 1.4 },
       },
       {
         id: 'spot-name', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 15.5,
         filter: ['all', ['<=', ['coalesce', ['get', 'rank'], 99], 12], cls('park', 'attraction', 'museum', 'school', 'college', 'stadium', 'railway', 'library', 'place_of_worship', 'castle', 'playground')],
-        layout: { 'text-field': name, 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-max-width': 7, 'text-padding': 12 },
+        layout: { 'text-field': name, 'text-font': face('Medium'), 'text-size': 11.5, 'text-max-width': 7, 'text-padding': 12 },
         paint: { 'text-color': c.label, 'text-halo-color': c.halo, 'text-halo-width': 1.4 },
       },
       {
         id: 'place-name', type: 'symbol', source: src, 'source-layer': 'place', maxzoom: 15.5,
         filter: cls('city', 'town', 'village', 'suburb', 'quarter', 'neighbourhood', 'country'),
         layout: {
-          'text-field': name, 'text-font': ['Noto Sans Bold'], 'text-max-width': 7, 'text-padding': 14,
+          'text-field': name, 'text-font': face('Semibold'), 'text-max-width': 7, 'text-padding': 14,
           'text-size': ['match', ['get', 'class'], 'country', 15, 'city', 16, 'town', 14, 12],
           'symbol-sort-key': ['coalesce', ['get', 'rank'], 99],
         },
