@@ -383,7 +383,12 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
   if (savedRun && (request.method === 'GET' || request.method === 'DELETE')) {
     const account = await currentAccount(request, env);
     if (!account) return json({ error: 'Sign in to see saved runs.' }, 401);
-    const id = savedRun[1];
+    let id: string;
+    try {
+      id = decodeURIComponent(savedRun[1]);
+    } catch {
+      return json({ error: 'Invalid saved run id.' }, 400);
+    }
     if (!/^[A-Z]+:\d+$/.test(id)) return json({ error: 'Invalid saved run id.' }, 400);
     if (request.method === 'DELETE') {
       await accounts.deleteRun(id, account.id);
