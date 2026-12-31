@@ -24,7 +24,9 @@ export function serve(files, request) {
   const file = files[name ?? '/index.html'];
   headers.set('etag', file.tag);
   headers.set('cache-control', path.startsWith('/assets/') ? 'public, max-age=31536000, immutable'
-    : path === '/version.json' ? 'no-store' : 'public, max-age=0, must-revalidate');
+    : path === '/version.json' ? 'no-store'
+      // Or Cloudflare puts its visitor counter in every page, and the privacy policy says that nobody is counted unasked.
+      : `public, max-age=0, must-revalidate${file.type.startsWith('text/html') ? ', no-transform' : ''}`);
   // Cloudflare marks the tag as weak when it packs a file smaller on the way out.
   if (request.headers.get('if-none-match')?.split(',').some((tag) => tag.trim().replace(/^W\//, '') === file.tag)) {
     return new Response(null, { status: 304, headers });

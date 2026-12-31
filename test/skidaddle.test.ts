@@ -35,7 +35,8 @@ describe('the files of the second site', () => {
 
   it('keeps the parts of a version for good, and never keeps the page or which version it is', () => {
     expect(ask('/assets/a-1.js').headers.get('cache-control')).toContain('immutable');
-    expect(ask('/').headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
+    // Nor may Cloudflare put its visitor counter in it.
+    expect(ask('/').headers.get('cache-control')).toBe('public, max-age=0, must-revalidate, no-transform');
     expect(ask('/version.json').headers.get('cache-control')).toBe('no-store');
     expect(ask('/assets/gone.js').status).toBe(404);
     for (const path of ['/', '/assets/a-1.js', '/terms.html']) expect(ask(path).headers.get('x-frame-options')).toBe('DENY');
