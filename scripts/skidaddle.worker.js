@@ -2,7 +2,7 @@
 // their own, but where this site is put online from only one key can be used, and Cloudflare wants another for them.
 import files from '../.skidaddle/files.js';
 import server from '../src/server/index.ts';
-import { serve } from './skidaddle.files.js';
+import { serve } from './skidaddle.files.ts';
 
 export { AccountStore, GameRoom } from '../src/server/index.ts';
 

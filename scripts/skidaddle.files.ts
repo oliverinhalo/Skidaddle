@@ -1,8 +1,10 @@
+export interface File { body: BodyInit; type: string; tag: string }
+
 /**
  * Hands out the website's files from inside the Worker, as Cloudflare does by itself for the main site: the same addresses,
- * and what public/_headers says about each. `files` is by address: `{ body, type, tag }`.
+ * and what public/_headers says about each. `files` is by address.
  */
-export function serve(files, request) {
+export function serve(files: Record<string, File>, request: Request): Response {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
   const url = new URL(request.url);
   let path = url.pathname;
