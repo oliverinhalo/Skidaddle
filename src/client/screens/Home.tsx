@@ -117,7 +117,10 @@ export function Home() {
       {open === 'more' && <Sheet title="More" onClose={() => setOpen(null)}>
         <button type="button" className="menu-row" onClick={() => setOpen('help')}>How to play <Icon name="chevron" turn={-90} /></button>
         {iPhoneBrowser && <button type="button" className="menu-row" onClick={() => setOpen('iphone')}>iPhone app <Icon name="chevron" turn={-90} /></button>}
-        {APK_URL && <a className="menu-row" href={androidAppLink(APK_URL)}>Open or get the Android app <Icon name="arrow" turn={180} /></a>}
+        {APK_URL && <>
+          <a className="menu-row" href={androidAppLink()}>Open Android app <Icon name="arrow" turn={180} /></a>
+          <a className="menu-row" href={APK_URL} download>Download Android app <Icon name="arrow" turn={180} /></a>
+        </>}
         {LEGAL_MENU.map(({ href, label }) => (
           <a key={href} className="menu-row" href={href} target="_blank" rel="noopener noreferrer">{label}</a>
         ))}
