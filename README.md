@@ -97,6 +97,18 @@ Accounts can still be created and games joined if payments are not configured. H
 
 **Speech to text** needs no setup. It uses [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/), which every Cloudflare account has, with 10,000 free units a day. That is about 214 minutes of talk, for all your games together, and one game can use at most 40. When they run out, people still hear each other and only the text stops, until midnight UTC. On Cloudflare's paid plan it carries on, for about 3 cents an hour of talk.
 
+## A second site
+
+[skidaddle.app](https://skidaddle.app) is meant to run the same code on its own Cloudflare account, with its own games and accounts. Its settings are in `wrangler.skidaddle.jsonc`, and nothing on the main site reads them. Anyone can host there without an account, because nothing is sold.
+
+It does not update by itself. With a Cloudflare token for that account in `CLOUDFLARE_API_TOKEN`:
+
+```bash
+CONTACT=you@example.com node scripts/skidaddle.mjs --deploy
+```
+
+`CONTACT` goes on its legal pages in place of the main site's address. Without `--deploy` it only builds and checks.
+
 ## What updates by itself
 
 | | How it updates |
