@@ -29,6 +29,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
   const { replay } = useNet();
   const panel = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   // Asked first, because sliding through the replay is easily taken for the gesture that goes back.
   const [leaving, setLeaving] = useState(false);
   useBack(() => setLeaving(true));
@@ -52,7 +53,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const closeness = useMemo(() => (replay ? closeUp(game, players, replay) : () => 0), [replay]);
   const close = closeness(game.startedAt + at * span);
   const frame = () => game.zone && map.fit(close ? zoneRing(game.zone, replay!.plan.circles[close]) : baseRing(game.zone), { pitch: 30 });
-  useClearance(map, panel, 16, () => (home ? map.fit([home.me, home.start], { edge: 48 }) : frame()));
+  useClearance(map, card, 16, () => (home ? map.fit([home.me, home.start], { edge: 48 }) : frame()));
   useEffect(() => {
     net.send({ t: 'replay' });
     // What the map last showed of the game is over, and the replay may be long in coming, or never.
@@ -200,7 +201,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const points = `${POINTS.away} points for getting away${game.settings.objectives > 0 ? ' with every objective taken' : ''}, ${POINTS.catch} for each catch${game.settings.objectives > 0 ? `, ${POINTS.objective} for each objective` : ''}${rescueOn(game.settings) ? `, ${POINTS.rescue} for each friend set free` : ''}${vipOn(game.settings) ? `, ${POINTS.vip} more for catching the VIP` : ''}`;
 
   return (
-    <div ref={panel} className="panel results">
+    <div ref={panel} className="panel tall results"><div ref={card} className="leaf">
       <header className={`verdict side-${game.winner === 'hunters' ? 'hunter' : 'runner'}`}>
         <h1>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
         <p>{verdictOf(game, players) ?? (game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`)}</p>
@@ -245,7 +246,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
             ))}
           </div>
         )}
-        <button type="button" className="button poster-button" disabled={!replay} onClick={() => {
+        <button type="button" className="slab ink poster-button" disabled={!replay} onClick={() => {
           setPlaying(false);
           setSharing(true);
         }}><Icon name="share" /> Share the result</button>
@@ -296,9 +297,9 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
       {leaving && (
         <Sheet title="Leave this game?" onClose={() => setLeaving(false)}>
           <p className="aside">You cannot watch the replay again after you leave. What happened stays under Past games.</p>
-          <button type="button" className="slab course" onClick={() => net.leave()}>Leave game</button>
+          <button type="button" className="slab danger" onClick={() => net.leave()}>Leave game</button>
         </Sheet>
       )}
-    </div>
+    </div></div>
   );
 }

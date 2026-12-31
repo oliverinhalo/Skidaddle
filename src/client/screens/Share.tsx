@@ -97,7 +97,7 @@ function Made({ kind, file }: { kind: Kind; file: File }) {
         if (e.name !== 'AbortError') toast('Your phone could not share it.', 'warn');
       })}>Share <Icon name="share" size={22} /></button>
     ) : how === 'save' ? (
-      <a className="slab go" href={url} download={file.name}>Save the {kind} <Icon name="arrow" size={22} turn={180} /></a>
+      <a className="slab go" href={url} download={file.name}><Icon name="save" /> Save the {kind}</a>
     ) : <p className="aside">Take a screenshot to share it from this app.</p>}
   </>;
 }

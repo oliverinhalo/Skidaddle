@@ -1,30 +1,41 @@
-/* A long name in the title leaves room for the way out. */
-.tag-sheet h2 { min-width: 0; font-size: min(var(--t-figure), 12vw); overflow-wrap: anywhere; }
-
 /* Who was caught: one name to a line, as wide as the sheet, big enough for someone out of breath. */
-.claim-names { margin: 0 calc(var(--gap) * -1); border-top: 1px solid var(--line); }
-.claim-names li { border-bottom: 1px solid var(--line); }
-.claim-names li:last-child { border-bottom: 0; }
-.claim-names button { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); width: 100%; min-height: 60px; padding: var(--s4) var(--gap); text-align: left; }
-.claim-names button:active { background: var(--act); color: var(--on-act); }
-.claim-names b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-head); font-weight: 800; font-stretch: 82%; line-height: 1.15; }
-.claim-names small { flex: none; color: var(--soft); }
-.claim-names button:active small { color: inherit; }
+.tag-sheet .sheet-body { gap: var(--s4); }
+.claim-names { display: grid; gap: var(--s2); }
+.claim-names button { display: flex; align-items: center; width: 100%; min-height: 60px; padding: var(--s3) var(--s4); border-radius: var(--r-card); background: var(--well); text-align: left; }
+.claim-names button:active { background: var(--hunter); color: var(--on-hunter); }
+.claim-names b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-head); line-height: 1.2; }
 
 .claim { display: grid; gap: var(--s3); }
-.claim-lead { font-size: var(--t-title); font-weight: 860; font-stretch: 78%; line-height: 1; text-wrap: balance; }
-.claim-time { display: grid; gap: var(--s2); padding-block: var(--s2) var(--s3); }
-.claim-time > i { display: block; height: 6px; background: var(--course); transform-origin: left; transition: transform 0.5s linear; }
-.claim-time > span { font-size: var(--t-small); font-weight: 600; }
-.claim-facts { border-top: 1px solid var(--line); }
-.claim-facts li { padding: var(--s3) 0; border-bottom: 1px solid var(--line); font-size: var(--t-lead); font-weight: 540; line-height: 1.25; text-wrap: pretty; }
-.claim-facts b { font-weight: 780; }
-/* The answers reach from edge to edge, and stay in reach when large text fills the screen above them. */
-.claim-sheet .sheet-body { padding-bottom: 0; }
-.claim-answers { position: sticky; bottom: 0; z-index: 1; display: grid; margin: 0 calc(var(--gap) * -1); }
+.claim-lead { font-size: var(--t-title); font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; text-wrap: balance; }
+.claim-time { display: grid; gap: var(--s2); padding-block: var(--s2); }
+/* Time closing in, so it is the colour of the ring. */
+.claim-time > i { display: block; height: 8px; border-radius: 4px; background: var(--course); transform-origin: left; transition: transform 0.5s linear; }
+.claim-time > span { font-size: var(--t-note); color: var(--soft); }
+.claim-facts li { padding: var(--s3) 0; font-size: var(--t-head); line-height: 1.3; text-wrap: pretty; }
+.claim-facts li + li { border-top: 1px solid var(--line); }
+/* The answers stay in reach when large text fills the screen above them. */
+.claim-answers { position: sticky; bottom: 0; z-index: 1; display: grid; gap: var(--s2); background: var(--paper); }
 .claim-answers.two { grid-template-columns: 1fr 1fr; }
-.sheet .claim-answers .slab { justify-content: flex-start; width: 100%; min-height: 64px; margin: 0; padding-bottom: 0; }
-.sheet .claim-answers .ink, .sheet .claim-answers.two .slab { min-height: calc(64px + var(--bottom)); padding-bottom: var(--bottom); }
+.sheet .claim-answers .slab { min-height: 64px; margin: 0; border-radius: var(--r-card); font-size: var(--t-head); }
 
-.alarm.grab { position: relative; padding-bottom: calc(var(--s3) + 5px); }
-.alarm.grab > i { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--on-course); transform-origin: left; transition: transform 0.5s linear; }
+/* ---- the 4 digits ---- */
+.tag-code { padding: var(--s2) 0 var(--s3); font-family: var(--wide); font-size: min(34vw, 40dvh, 150px); font-weight: 860; font-stretch: 70%; line-height: 0.84; letter-spacing: 0.02em; }
+.tag-entry { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); }
+.tag-entry i { min-height: 60px; display: grid; place-items: center; border-radius: var(--r-control); background: var(--well); font-family: var(--wide); font-style: normal; font-size: var(--t-display); font-weight: 840; font-stretch: 76%; line-height: 1; }
+.tag-entry .next { box-shadow: inset 0 0 0 2px var(--ink); }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.keypad > * { min-height: 56px; border-radius: var(--r-control); font-size: var(--t-title); font-weight: 400; display: grid; place-items: center; transition: background-color 0.2s; }
+.keypad button { background: var(--well); }
+.keypad button[aria-label] { background: none; }
+.keypad button:active { background: var(--hunter); color: var(--on-hunter); transition: none; }
+
+@media (orientation: landscape) and (max-height: 640px) {
+  /* Two lines of news would reach down over the clock or the digits. */
+  :is(.pocket, .sheet:has(.keypad)) .toast:has(~ .toast) { display: none; }
+  /* The keys beside the digits, so that nobody has to scroll to a number. */
+  .sheet:has(.keypad) { width: min(640px, 100%); }
+  .sheet-body:has(.keypad) { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto auto 1fr; gap: var(--s3) var(--gap); padding-bottom: 0; }
+  .sheet-body:has(.keypad) > header { grid-column: 1; margin-right: 0; }
+  .keypad { grid-area: 1 / 2 / 6; padding-block: var(--s4); }
+  .sheet.sheet:has(.keypad) .toasts { left: calc(var(--left) + var(--edge)); right: auto; width: 320px; }
+}

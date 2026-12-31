@@ -12,7 +12,7 @@
 
 .mini { flex: none; display: grid; gap: 1px; padding: 5px 8px 6px; background: var(--paper); color: var(--ink); overflow: hidden; }
 .mini.side-hunter { background: var(--hunter); color: var(--on-hunter); }
-.mini.side-runner { background: var(--runner); color: var(--on-runner); }
+.mini.side-runner { background: var(--board); color: #fff; }
 .mini.urgent { background: var(--course); color: var(--on-course); }
-.mini b { font-size: clamp(20px, 17vw, 38px); font-weight: 840; font-stretch: 76%; line-height: 1; letter-spacing: -0.015em; }
-.mini span { font-size: clamp(12px, 9vw, 19px); font-weight: 740; font-stretch: 80%; line-height: 1.12; text-wrap: balance; overflow-wrap: anywhere; }
+.mini b { font-family: var(--wide); font-size: clamp(20px, 17vw, 38px); font-weight: 820; font-stretch: 76%; line-height: 1; letter-spacing: -0.015em; }
+.mini span { font-size: clamp(12px, 9vw, 19px); font-weight: 600; line-height: 1.12; text-wrap: balance; overflow-wrap: anywhere; }

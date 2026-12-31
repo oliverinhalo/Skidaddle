@@ -12,8 +12,7 @@ import { isIOS, joinLink, native, shareGame } from '../platform';
 import { endWords, minutes, onFoot, seconds, wide } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
-import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, loadQr, toast, useClearance } from '../ui/kit';
-import { toggleTheme, useTheme } from '../ui/theme';
+import { Colours, IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, loadQr, toast, useClearance } from '../ui/kit';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { roughly } from './Game';
 import { BackgroundCard, BackgroundLine } from './Background';
@@ -47,7 +46,6 @@ const across = (z: Zone) => wide(zoneWidth(z));
 export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
   const { gps, me } = useMe();
-  const theme = useTheme();
   const panel = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const [qr, setQr] = useState(false);
@@ -133,8 +131,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   return (
     <>
       <div className="corner">
-        <IconButton icon="back" label="Leave game" onClick={() => setLeaving(true)} />
-        <IconButton icon={theme === 'night' ? 'sun' : 'moon'} label={theme === 'night' ? 'Day colours' : 'Night colours'} onClick={toggleTheme} />
+        <IconButton icon="back" label="Leave game" className="float" onClick={() => setLeaving(true)} />
       </div>
       <LobbyPanel map={map} panel={panel}>
         <header className={game.practice ? '' : 'lobby-head'}>
@@ -154,19 +151,12 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
 
         {!game.practice && gps !== 'ok' && <LocationCard gps={gps} />}
         <BackgroundCard state={state} />
-        <SoundCard state={state} />
-        <WitnessLine state={state} />
-        {!game.practice && <section className="archive-option">
-          <Toggle label="Save full replay" hint={`${players.filter((p) => !p.bot && p.archiveConsent !== false).length} of ${players.filter((p) => !p.bot).length} players opted in`}
-            value={players.find((p) => p.id === you.id)?.archiveConsent !== false}
-            onChange={(on) => net.send({ t: 'archive', on })} />
-          <p className="aside">Saved in the accounts of players who keep this on. Anyone who turns it off appears as Anonymous, and their route is left out.</p>
-        </section>}
+        <SoundCard state={state} wrong />
 
         {you.host ? (
           <section className="zone-cards">
             {game.zone && (
-              <button type="button" className="zone-card" onClick={() => setEditing(true)}>
+              <button type="button" className="zone-card the-zone" onClick={() => setEditing(true)}>
                 <Icon name="pin" />
                 <span>
                   <b>Zone set, {across(game.zone)} wide</b>
@@ -199,11 +189,23 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
           </>
         )}
 
-        <TalkLine state={state} />
         <Players state={state} />
-        <BackgroundLine state={state} />
+        <TalkLine state={state} />
         {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={players.length} hunting={hunting} talk={!game.practice} />
           : <RulesSummary s={game.settings} zone={game.zone} hunters={hunting ?? huntersFor(game.settings, players.length)} />}
+
+        <section>
+          <h2>Your phone</h2>
+          <SoundCard state={state} />
+          <WitnessLine state={state} />
+          <BackgroundLine state={state} />
+          {!game.practice && (
+            <Toggle label="Save full replay" hint={`Goes in the accounts of players who keep this on, ${players.filter((p) => !p.bot && p.archiveConsent !== false).length} of ${players.filter((p) => !p.bot).length} here. If you turn it off you appear as Anonymous, without your route.`}
+              value={players.find((p) => p.id === you.id)?.archiveConsent !== false}
+              onChange={(on) => net.send({ t: 'archive', on })} />
+          )}
+          <Colours />
+        </section>
 
         {you.host && (
           <footer className="start-bar">
@@ -221,11 +223,11 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
                 if (!game.practice && game.zone) rememberGame(game.zone, game.settings);
                 net.send({ t: 'start' });
               }}>
-                Start the game <Icon name="arrow" size={22} turn={90} />
+                Start the game
               </button>
             ) : (
               <button type="button" className="slab course" onClick={() => setEditing(true)}>
-                Draw the zone <Icon name="arrow" size={22} turn={90} />
+                Draw the zone
               </button>
             )}
           </footer>
@@ -242,7 +244,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
       {leaving && (
         <Sheet title="Leave this game?" onClose={() => setLeaving(false)}>
           <p className="aside">{you.host && players.some((p) => !p.bot && p.id !== you.id) ? 'Someone else will become the host.' : 'You can come back with the same code.'}</p>
-          <button type="button" className="slab course" onClick={() => net.leave()}>Leave game</button>
+          <button type="button" className="slab danger" onClick={() => net.leave()}>Leave game</button>
         </Sheet>
       )}
     </>
@@ -253,7 +255,7 @@ function LobbyPanel({ map, panel, children }: {
   map: MapEngine; panel: React.RefObject<HTMLDivElement | null>; children: React.ReactNode;
 }) {
   useClearance(map, panel, 12, () => map.fitZone({ instant: true }));
-  return <div ref={panel} className="panel lobby">{children}</div>;
+  return <div className="panel tall lobby"><div ref={panel} className="leaf">{children}</div></div>;
 }
 
 function LocationCard({ gps }: { gps: string }) {
@@ -303,7 +305,7 @@ function Players({ state }: { state: StateMsg }) {
             p.battery !== null && `Battery ${p.battery}%`,
             game.rounds > 0 && !game.practice && `${p.points} point${p.points === 1 ? '' : 's'}`,
           ].filter(Boolean);
-          const about = notes.length > 0 && <small>{notes.join(' · ')}</small>;
+          const about = notes.length > 0 && <small>{notes.join(', ')}</small>;
           return (
           <li key={p.id} className={p.online ? '' : 'away'}>
             <i className={`mark ${!teams ? p.pin : p.team === teams.hunting ? 'hunter' : 'runner'}`} />
@@ -355,7 +357,7 @@ function Players({ state }: { state: StateMsg }) {
       )}
       {removing && (
         <Sheet title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
-          <button type="button" className="slab course" onClick={() => {
+          <button type="button" className="slab danger" onClick={() => {
             net.send({ t: 'kick', id: removing.id });
             setRemoving(null);
           }}>Remove from game</button>

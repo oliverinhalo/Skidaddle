@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LEGAL_LINKS, SITE_NAME } from '../../shared/vars';
+import { ANALYTICS, LEGAL_LINKS, SITE_NAME } from '../../shared/vars';
 
 type Consent = 'accept' | 'reject';
 
@@ -12,15 +12,15 @@ function storedConsent(): Consent | null {
   }
 }
 
-/** Asks once, then remembers the choice. Analytics load only after acceptance. */
-export function CookieConsent({ onAccept }: { onAccept: () => void }) {
+/** Asks once, then remembers the choice. Analytics load only after acceptance, and while there are none there is nothing to ask. `later` puts it off. */
+export function CookieConsent({ onAccept, later }: { onAccept: () => void; later: boolean }) {
   const [consent, setConsent] = useState<Consent | null>(storedConsent);
 
   useEffect(() => {
     if (consent === 'accept') onAccept();
   }, [consent, onAccept]);
 
-  if (consent) return null;
+  if (consent || later || !(ANALYTICS.googleMeasurementId || ANALYTICS.cloudflareToken)) return null;
 
   const decide = (value: Consent) => {
     try {
@@ -35,8 +35,8 @@ export function CookieConsent({ onAccept }: { onAccept: () => void }) {
     <div className="cookie-consent">
       <p>We use cookies to make {SITE_NAME} work better. <a href={LEGAL_LINKS.privacy.href}>Learn more</a>.</p>
       <div className="cookie-consent-actions">
-        <button type="button" onClick={() => decide('accept')}>Accept</button>
-        <button type="button" onClick={() => decide('reject')}>Reject</button>
+        <button type="button" className="button" onClick={() => decide('reject')}>Reject</button>
+        <button type="button" className="button" onClick={() => decide('accept')}>Accept</button>
       </div>
     </div>
   );

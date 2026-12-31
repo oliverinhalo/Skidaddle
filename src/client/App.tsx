@@ -69,7 +69,8 @@ export function App() {
 
   return (
     <>
-      <CookieConsent onAccept={loadAnalytics} />
+      {/* Not over a game, where it would be in the way. */}
+      <CookieConsent onAccept={loadAnalytics} later={!!state} />
       {state && !canDraw() ? <main className="broken"><NoMap onLeave={() => net.leave()} /></main> : state ? (
         <Suspense fallback={<div className="loading">Loading the map</div>}>
           <Game key={state.game.code} state={state} />

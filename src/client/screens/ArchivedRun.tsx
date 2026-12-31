@@ -1,3 +1,4 @@
+import './game.css';
 import { useEffect, useRef, useState } from 'react';
 import type { Replay, StateMsg } from '../../shared/protocol';
 import { baseRing, zoneStateAt } from '../../shared/zone';

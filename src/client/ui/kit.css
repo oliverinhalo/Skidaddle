@@ -1,0 +1,198 @@
+/* What every screen is made of. */
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body, #root { height: 100%; }
+/* The page can be zoomed with two fingers, but not by tapping a button twice. */
+html { touch-action: manipulation; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 var(--t-body)/1.35 var(--sans);
+  letter-spacing: -0.012em;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+button, input, textarea { font: inherit; letter-spacing: inherit; color: inherit; border-radius: 0; }
+/* Any smaller than 16px and iPhones zoom in on it. */
+input { font-size: max(16px, 1rem); }
+button { border: 0; padding: 0; background: none; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+button:disabled { cursor: default; }
+ul, ol { list-style: none; padding: 0; }
+b, strong { font-weight: 600; }
+small { font-size: var(--t-small); color: var(--soft); letter-spacing: 0; }
+/* The colour of the words, because that always shows up on what is behind them. */
+:focus-visible { outline: 3px solid currentColor; outline-offset: -3px; }
+h1:focus, h2:focus { outline: 0; }
+/* Only for people who listen to the screen. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.icon { flex: none; display: block; transition: transform 0.25s; }
+
+h1, h2, h3 { font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+h2 { font-size: var(--t-head); }
+h3 { font-size: var(--t-body); margin-top: var(--s6); }
+.count { color: var(--soft); font-weight: 400; }
+.hint { padding-bottom: var(--s4); }
+.hint, .aside { color: var(--soft); font-size: var(--t-note); text-wrap: pretty; }
+.problem { color: var(--stop); font-size: var(--t-note); font-weight: 600; }
+.code { font-family: var(--wide); font-weight: 800; font-stretch: 84%; letter-spacing: 0.06em; }
+
+/* Each digit rolls in as it changes. */
+.digits { display: inline-flex; overflow: hidden; }
+.digits i { font-style: normal; animation: roll 0.28s var(--out); }
+@keyframes roll { from { transform: translateY(-55%); opacity: 0; } }
+
+/* ---- controls ---- */
+.button, .slab {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+  min-height: 50px; padding: var(--s1) var(--s4);
+  border-radius: var(--r-control); background: var(--well); font-weight: 600; line-height: 1.15; text-align: center; text-decoration: none;
+  transition: background-color 0.15s, opacity 0.15s, transform var(--t-spring) var(--spring);
+}
+/* It gives a little under the finger, at once, and springs back. */
+.button:active:not(:disabled):not(.hold), .slab:active:not(:disabled):not(.hold), .icon-button:active, .power:active:not(:disabled) { transform: scale(0.96); transition-duration: 0.08s; }
+.button.primary { background: var(--act); color: var(--on-act); }
+.button.danger, .slab.danger { background: var(--stop); color: var(--on-stop); }
+/* The one thing to do next. */
+.slab { width: 100%; min-height: 54px; background: var(--well); }
+.slab.go { background: var(--hunter); color: var(--on-hunter); }
+.slab.ink { background: var(--ink); color: var(--paper); }
+.slab.course { background: var(--course); color: var(--on-course); }
+/* Off is grey and flat, but still easy to read. */
+.button.button:disabled, .slab.slab:disabled { background: var(--well); color: var(--soft); }
+.text-button { display: inline-flex; align-items: center; gap: var(--s1); min-height: 48px; padding: 0; font-size: var(--t-note); font-weight: 600; color: var(--ink); text-align: left; text-decoration: none; }
+.icon-button { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 50%; transition: transform var(--t-spring) var(--spring); }
+.icon-button.small { margin-right: calc(var(--s3) * -1); color: var(--soft); }
+/* Over the map: the only things you can see through. */
+/* No blur: the map under it moves all the time, and working it out again for every picture costs battery. */
+.float { background: var(--glass); border-radius: 24px; box-shadow: var(--lift); }
+
+.hold { overflow: hidden; touch-action: none; }
+.hold::before { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / 0.28); transform: scaleX(0); transform-origin: left; transition: transform 0.2s var(--out); }
+.hold.holding::before { transform: none; transition: transform 1s linear; }
+.hold > span { position: relative; }
+
+/* A list on paper: a hairline between two rows, and none round them. */
+.row { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 56px; padding: var(--s2) 0; }
+.row + .row, .hint + .row { border-top: 1px solid var(--line); }
+.row.stack { flex-direction: column; align-items: stretch; gap: var(--s2); padding-bottom: var(--s3); }
+.row-label { text-wrap: pretty; }
+.row-label small { display: block; line-height: 1.3; margin-top: 2px; }
+.stepper { display: flex; align-items: center; flex: none; border-radius: var(--r-control); background: var(--well); }
+.stepper output { min-width: 52px; text-align: center; font-weight: 600; white-space: nowrap; }
+.stepper button { width: 46px; height: 46px; display: grid; place-items: center; border-radius: var(--r-control); transition: background-color 0.15s; }
+.stepper button:active:not(:disabled) { background: var(--well-down); }
+.stepper button:disabled { opacity: 0.35; }
+.stepper svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.switch { appearance: none; flex: none; width: 54px; height: 32px; border-radius: 16px; background: var(--well-down); position: relative; cursor: pointer; transition: background-color 0.2s; }
+.switch:focus-visible { outline-offset: 2px; }
+/* Bigger to a finger than it looks. */
+.switch::before { content: ''; position: absolute; inset: -8px; }
+.switch::after { content: ''; position: absolute; inset: 3px auto 3px 3px; width: 26px; border-radius: 13px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.3); transition: transform var(--t-spring) var(--spring); }
+.switch:checked { background: var(--ink); }
+.switch:checked::after { transform: translateX(22px); background: var(--paper); }
+.segmented { position: relative; display: flex; padding: 3px; border-radius: var(--r-control); background: var(--well); }
+.segmented button { position: relative; flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 var(--s1); border-radius: 11px; font-size: var(--t-note); font-weight: 600; line-height: 1.15; color: var(--soft); transition: color 0.2s; }
+.segmented [aria-pressed='true'] { color: var(--ink); }
+/* What is chosen slides from one to the next. */
+.segmented > i { position: absolute; inset: 3px auto 3px 3px; width: calc((100% - 6px) / var(--of)); border-radius: 11px; background: var(--paper); box-shadow: 0 1px 4px rgb(0 0 0 / 0.16); transform: translateX(calc(100% * var(--at))); transition: transform var(--t-spring) var(--spring); }
+[data-theme='night'] .segmented > i { background: #4a4a4a; }
+
+input[type='range'] { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 44px; background: none; cursor: pointer; touch-action: pan-y; }
+input[type='range']::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--well-down); }
+input[type='range']::-moz-range-track { height: 6px; border-radius: 3px; background: var(--well-down); }
+input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 2px 7px rgb(0 0 0 / 0.3); }
+input[type='range']::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 2px 7px rgb(0 0 0 / 0.3); }
+
+/* What people are on the map: hunters are squares, runners are discs. */
+.mark { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--soft); }
+.mark.hunter { border: 0; border-radius: 3px; background: var(--hunter); }
+.mark.runner { border-color: var(--runner); background: var(--runner); }
+.mark.out { border: 0; height: 3px; border-radius: 2px; background: var(--soft); }
+
+.field { display: block; min-width: 0; }
+.field > span:first-child { display: block; margin-bottom: var(--s2); font-size: var(--t-note); font-weight: 600; }
+.field > input, .field > select { width: 100%; min-height: 52px; padding: 0 var(--s4); border: 0; border-radius: var(--r-control); background: var(--well); font-size: max(16px, var(--t-body)); outline: 0; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow 0.15s; }
+.field > input:focus { box-shadow: inset 0 0 0 2px var(--ink); }
+.field > input::placeholder { color: var(--soft); opacity: 1; }
+
+/* Always dark on white, because that is what cameras look for. */
+.qr { display: block; width: min(100%, 340px, 58dvh); justify-self: center; border-radius: var(--r-card); }
+
+/* ---- sheets ---- */
+.sheet { border: 0; padding: 0; background: none; color: inherit; width: 100%; max-width: 560px; max-height: calc(100dvh - var(--top) - 12px); margin: auto auto 0; overflow: visible; }
+.sheet::backdrop { background: rgb(0 0 0 / 0.45); animation: fade 0.25s; }
+.sheet[open] { animation: slide var(--t-spring) var(--spring); }
+@keyframes slide { from { transform: translateY(100%); } }
+@keyframes fade { from { opacity: 0; } }
+/* It carries on below the edge of the screen, so that nothing shows under it when it is pulled. */
+.sheet-body { position: relative; background: var(--paper); border-radius: var(--r-sheet) var(--r-sheet) 0 0; padding: 0 var(--gap) calc(var(--bottom) + var(--gap)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); max-height: calc(100dvh - var(--top) - 12px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.sheet::after { content: ''; position: absolute; top: calc(100% - 1px); left: 0; right: 0; height: 60px; background: var(--paper); }
+/* The title and the way out stay in reach, and whatever scrolls goes under them. */
+.sheet-body > header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 48px; margin: 0 calc(var(--gap) * -1) calc(var(--s3) * -1); padding: calc(var(--s4) + 2px) var(--gap) var(--s2); background: linear-gradient(var(--paper) calc(100% - 10px), transparent); touch-action: none; }
+/* To pull it by. */
+.sheet-body > header::before, .grabber::before { content: ''; position: absolute; top: 7px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--well-down); }
+.sheet header .icon-button { width: 44px; height: 44px; margin: 0 calc(var(--s2) * -1) 0 0; }
+.sheet header .icon-button .icon { box-sizing: content-box; padding: 7px; border-radius: 50%; background: var(--well); color: var(--soft); }
+.sheet h2 { font-size: var(--t-title); overflow-wrap: anywhere; }
+.sheet section h2 { font-size: var(--t-head); }
+.sheet header + .aside { margin-top: calc(var(--s3) * -1); }
+.sheet form { display: grid; gap: var(--s5); }
+.sheet .slab + .slab { margin-top: calc(var(--s3) * -1); }
+/* What is left of a sheet for as long as it takes to go. It can do nothing, so nobody waits for it. */
+.sheet-gone { position: fixed; z-index: 60; pointer-events: none; margin: 0; }
+
+/* A row that leads somewhere, or opens what is under it. */
+.menu-row { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 54px; padding: var(--s2) 0; text-align: left; color: inherit; text-decoration: none; }
+.menu-row + .menu-row { margin-top: calc(var(--s5) * -1); border-top: 1px solid var(--line); }
+.menu-row > .icon { margin-left: auto; color: var(--soft); }
+
+/* ---- news ---- */
+.toasts { position: fixed; z-index: 40; left: var(--edge); right: var(--edge); top: calc(max(var(--hud), var(--top)) + var(--s2)); display: grid; justify-items: center; gap: var(--s2); pointer-events: none; }
+.toast { width: fit-content; max-width: min(100%, 440px); background: var(--paper); color: var(--ink); font-size: var(--t-note); font-weight: 600; line-height: 1.3; padding: var(--s3) var(--s4); border-radius: var(--r-card); text-wrap: pretty; box-shadow: var(--lift); animation: drop-in var(--t-spring) var(--spring); }
+@keyframes drop-in { from { transform: translateY(-60%) scale(0.9); opacity: 0; } }
+.toast.tone-hunter { background: var(--hunter); color: var(--on-hunter); }
+.toast.tone-runner { background: var(--runner); color: var(--on-runner); }
+.toast.tone-warn { background: var(--sun); color: var(--on-sun); }
+/* Your side is the only news while it is on screen. */
+.game:has(.reveal) ~ .toasts { display: none; }
+/* A sheet or the pocket screen covers all else, so it carries the news itself. */
+dialog .toasts { top: calc(var(--top) + var(--s2)); }
+/* While a sheet slides up, anything fixed inside it goes along, and would sit on its title. */
+.sheet .toasts { animation: fade 0.2s 0.34s backwards; }
+:root:has(dialog[open]) #root > .toasts { display: none; }
+
+.loading { height: 100dvh; display: grid; place-items: center; color: var(--soft); font-size: var(--t-note); }
+.broken { height: 100dvh; display: grid; align-content: end; padding: 0 var(--gap) calc(var(--bottom) + var(--gap)); }
+.broken h1, .no-map h2 { font-size: var(--t-display); margin-bottom: var(--s3); }
+.broken p, .no-map p { margin-bottom: var(--s5); text-wrap: pretty; color: var(--soft); }
+
+@media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {
+  /* In the middle, with nothing under it to be pulled from. */
+  .sheet { width: 460px; margin: auto; }
+  .sheet[open] { animation: pop var(--t-spring) var(--spring); }
+  .sheet-body { border-radius: var(--r-sheet); }
+  .sheet::after, .sheet-body > header::before { display: none; }
+  .sheet-body > header { touch-action: auto; }
+  /* News goes beside a sheet and not on it. */
+  .sheet .toasts { right: calc(50% + 230px); }
+}
+@media (orientation: landscape) and (min-width: 600px) and (max-height: 640px) {
+  /* Over the card at the side from top to bottom, so that the map and the news stay where they are. */
+  .sheet { height: calc(100dvh - 2 * var(--edge)); max-height: none; margin: var(--edge) 0 0 calc(var(--edge) + var(--left)); }
+  .sheet-body { height: 100%; max-height: none; align-content: start; }
+  .sheet .toasts { left: calc(460px + var(--left) + 2 * var(--edge)); right: calc(var(--edge) + var(--right)); }
+}
+@media (orientation: landscape) and (max-width: 599px) {
+  /* Two lines of news would reach down over the button for help. */
+  dialog .toast:has(~ .toast) { display: none; }
+}
+@keyframes pop { from { transform: scale(0.94) translateY(12px); opacity: 0; } }
+@media (hover: hover) {
+  /* A veil in the button's own ink, so that it stays readable on any colour. */
+  .button:hover:not(:disabled), .slab:hover:not(:disabled), .icon-button:hover, .stepper button:hover:not(:disabled), .power:hover:not(:disabled) { background-image: linear-gradient(color-mix(in srgb, currentColor 7%, transparent) 0 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01s !important; scroll-behavior: auto !important; }
+}
+.sheet-dim { position: fixed; inset: 0; z-index: 59; background: rgb(0 0 0 / 0.45); pointer-events: none; }

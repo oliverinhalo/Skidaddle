@@ -615,15 +615,15 @@ async function rounds() {
   await bob.press(/^What happened/);
   assert.deepEqual(await bob.locator('.log li').allTextContents().then((all) => all.map((t) => t.replace(/^[\d:]+/, ''))),
     ['The game began', 'The hunters set off', 'The runners won'], 'the log of the second round is not its own');
-  // The line down the page goes through the marks, and the one under the title goes all the way across.
-  const [row, off] = await bob.evaluate(() => {
+  // The line down the page goes through the marks, and what opens the list is as wide as the list.
+  const [row, list, off] = await bob.evaluate(() => {
     const [li, mark] = ['.log li', '.log li i'].map((it) => document.querySelector(it));
     const { left, width } = mark.getBoundingClientRect();
     const line = getComputedStyle(li, '::before');
-    return [document.querySelector('.results .menu-row').getBoundingClientRect().toJSON(), li.getBoundingClientRect().left + parseFloat(line.left) + parseFloat(line.width) / 2 - left - width / 2];
+    return [...['.results .menu-row', '.log'].map((it) => document.querySelector(it).getBoundingClientRect().toJSON()), li.getBoundingClientRect().left + parseFloat(line.left) + parseFloat(line.width) / 2 - left - width / 2];
   });
   assert.ok(Math.abs(off) < 1, `the marks are ${off} px beside their line`);
-  assert.deepEqual([row.left, row.right], [0, 390]);
+  assert.deepEqual([row.left, row.right], [list.left, list.right]);
   // The second round ran for less time than the best Bob's phone knew of, and the first for more.
   assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
 
@@ -1789,7 +1789,7 @@ async function talk() {
   await bob.talk('Hold to talk to everyone', 'Everyone can hear you');
   await Promise.all([ada.hears(), cat.hears()]);
   await ada.locator('.on-air.all').getByText('to everyone').waitFor();
-  await ada.press('Talk to everyone');
+  await ada.press(/^Messages/);
   await ada.press('Take it back');
   await bob.press('Ask to talk to everyone', { trial: true });
   assert.equal(await bob.micOn(), false, 'the microphone stayed on after the host took it back');
@@ -1950,7 +1950,7 @@ async function layouts() {
   await bob.screenshot({ path: `${SHOTS}/dark-outside.png` });
   assert.equal(await colours(ada), 'day', 'night colours in daylight');
   await bob.press('Menu');
-  await bob.press('Night');
+  await bob.press('Day');
   assert.equal(await colours(bob), 'day', 'nobody can have it bright in the dark');
 }
 

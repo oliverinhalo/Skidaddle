@@ -32,11 +32,11 @@ export function useWayBack(replay: Replay | null, startedAt: number, off: boolea
 export function WayBackLine({ way, on, map, onClick }: { way: WayBack; on: boolean; map: MapEngine; onClick: () => void }) {
   const to = bearing(way.me, way.start);
   return (
-    <button type="button" className="drop-line way-back" aria-pressed={on} onClick={onClick}
+    <button type="button" className="line way-back" aria-pressed={on} onClick={onClick}
       aria-label={`Back to the start, ${metres(way.far)}, ${wayWords(to, null)}`}>
-      <Icon name="start" size={20} />
-      <span>Back to the start</span>
-      <b><Icon name="arrow" size={20} turn={to - map.map.getBearing()} /> {metres(way.far)}</b>
+      <i className="line-mark"><Icon name="start" size={18} /></i>
+      <span><b>Back to the start</b></span>
+      <em><Icon name="arrow" size={18} turn={to - map.map.getBearing()} /> {metres(way.far)}</em>
     </button>
   );
 }

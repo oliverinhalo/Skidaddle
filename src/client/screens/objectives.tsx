@@ -25,7 +25,7 @@ export function ObjectiveLine({ state, me, now, up, held, onPick }: {
   const count = `${all.taken} of ${all.total} taken`;
   if (you.role !== 'runner' || !me) {
     return (
-      <button type="button" className="goal-line" onClick={() => onPick(all.open)}>
+      <button type="button" className="line goal-line" onClick={() => onPick(all.open)}>
         <span><b>Objectives</b><small>{count}</small></span>
         <span className="goal-marks" aria-label={`Open: ${all.open.map((o) => o.id).join(', ')}`}>{all.open.map((o) => <i key={o.id} className="goal-mark">{o.id}</i>)}</span>
       </button>
@@ -37,12 +37,12 @@ export function ObjectiveLine({ state, me, now, up, held, onPick }: {
   const here = onIt(me, next);
   const soon = next.until - now;
   return (
-    <button type="button" className={`goal-line ${here ? 'here' : ''}`} onClick={() => onPick([next])}>
+    <button type="button" className={`line goal-line ${here ? 'here' : ''}`} onClick={() => onPick([next])}>
       {done > 0 && <i className="goal-fill" style={{ transform: `scaleX(${done})` }} />}
       <i className="goal-mark">{next.id}</i>
       {here ? <span><b>Stay here</b><small>{Math.max(1, Math.ceil(((1 - done) * OBJECTIVE_HOLD) / 1000))} seconds to go</small></span>
         : <span><b>{done > 0 ? 'Being taken' : 'Nearest objective'}</b><small>{soon < 60_000 ? `Moves in ${clock(soon)}` : count}</small></span>}
-      {!here && <em><Icon name="arrow" size={20} turn={bearing(me, next) - up} /> {metres(away)}</em>}
+      {!here && <em><Icon name="arrow" size={18} turn={bearing(me, next) - up} /> {metres(away)}</em>}
     </button>
   );
 }

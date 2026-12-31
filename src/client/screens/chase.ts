@@ -22,7 +22,12 @@ const COLOURS = {
 };
 const ROUND = 26;
 
-export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () => void {
+/** What it is showing: runners scattering, then pings of where they are, then the zone closing in. */
+export type Scene = 0 | 1 | 2;
+interface Room { left: number; top: number; right: number; bottom: number }
+
+/** `room` is the part of the canvas that nothing lies over, which changes when one of `around` does. */
+export function startChase(canvas: HTMLCanvasElement, theme: () => Theme, room: () => Room, around: Element[], onScene: (scene: Scene) => void): () => void {
   const g = canvas.getContext('2d')!;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // The streets never move, so they are drawn once and kept.
@@ -37,6 +42,7 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
   let pings: { x: number; y: number; age: number }[] = [];
   let zone = { x: 0, y: 0, r0: 0, r1: 0 };
   let seed = 11;
+  let scene: Scene | null = null;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
   function build() {
@@ -102,13 +108,18 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
     clock = 0;
     nextPing = 2.5;
     pings = [];
-    const reach = Math.min(w, h) * 0.5;
-    zone = { x: w / 2, y: h / 2, r0: reach * 0.92, r1: reach * 0.4 };
+    zone = place();
     const inside = nodes.map((_, i) => i).filter((i) => out(nodes[i].x, nodes[i].y, zone.r0 * 0.85) < 0);
     agents = Array.from({ length: Math.min(9, inside.length) }, (_, i) => {
       const at = inside[Math.floor(rnd() * inside.length)];
       return { hunter: i < 2, at, next: nodes[at].to[0], t: 0, x: nodes[at].x, y: nodes[at].y, trail: [], flash: 0 };
     });
+  }
+
+  function place() {
+    const { left, top, right, bottom } = room();
+    const reach = Math.max(60, Math.min(right - left, bottom - top) * 0.5);
+    return { x: (left + right) / 2, y: (top + bottom) / 2, r0: reach * 0.92, r1: reach * 0.4 };
   }
 
   const radius = () => {
@@ -140,6 +151,8 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
 
   function step(dt: number) {
     clock += dt;
+    const now: Scene = clock < 5 ? 0 : clock < 14 ? 1 : 2;
+    if (now !== scene) onScene((scene = now));
     for (const a of agents) {
       const from = nodes[a.at], to = nodes[a.next];
       const len = Math.hypot(to.x - from.x, to.y - from.y) || 1;
@@ -296,6 +309,12 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
     draw();
   });
   resize.observe(canvas);
+  // The card has grown or shrunk. The game goes on, in the room that is left.
+  const move = new ResizeObserver(() => {
+    zone = place();
+    wake();
+  });
+  around.forEach((el) => move.observe(el));
   // A sheet has gone, or the colours have changed.
   const home = canvas.closest('main')!;
   const changes = new MutationObserver(wake);
@@ -305,6 +324,7 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
   return () => {
     cancelAnimationFrame(frame);
     resize.disconnect();
+    move.disconnect();
     changes.disconnect();
   };
 }

@@ -1,7 +1,7 @@
 /* After the game: the way to where it began. */
-.results .way-back { flex: none; width: auto; min-height: 56px; margin: calc(var(--s5) * -1) calc(var(--gap) * -1) 0; }
-.way-back .icon { flex: none; }
-.way-back[aria-pressed='true'] > .icon { fill: currentColor; }
+.way-back[aria-pressed='true'] { background: var(--well); }
+.way-back .line-mark.line-mark { background: none; border: 2.5px solid var(--course); color: var(--course); }
+.way-back[aria-pressed='true'] .line-mark.line-mark { background: var(--course); color: var(--on-course); }
 
 /* The start of a course on an orienteering map is a triangle. */
 .pip.pip-start { --c: #c4007a; filter: drop-shadow(0 0 1px var(--rim)) drop-shadow(0 0 1px var(--rim)); }

@@ -6,7 +6,6 @@ import { isIOS } from '../platform';
 import { Icon } from '../ui/icons';
 import { toast } from '../ui/kit';
 import { allowWitness, useWitness } from '../witness';
-import './witness.css';
 
 /** Lets the phone settle catches over Bluetooth, for people in the app. Nobody has to, and it goes away once it works. */
 export function WitnessLine({ state }: { state: StateMsg }) {
