@@ -641,8 +641,9 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
         </ol> : <p className="aside">No saved runs yet. Players who leave replay saving on receive a replay; anyone who opts out is anonymous and their route is excluded.</p>}
       </section>
 
-      {account?.admin && <section>
+      {account && <section>
         <button type="button" className="menu-row" aria-expanded={!!stats} onClick={() => stats ? setStats(null) : void admin()}>
+          {account.admin ? '' : 'Admin access required · '}
           {loadingStats ? 'Loading admin panel…' : 'Admin panel'} <Icon name="chevron" turn={stats ? 180 : 0} />
         </button>
         {stats && <>
