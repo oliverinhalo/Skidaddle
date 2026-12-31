@@ -17,7 +17,7 @@ const Game = lazy(loadGame);
 
 const codeIn = (path: string) => {
   const code = cleanCode(path);
-  return isCode(code) && !path.includes('/') ? code : null;
+  return isCode(code) ? code : null;
 };
 
 export function App() {

@@ -5,6 +5,7 @@
   "compatibility_date": "2026-11-01",
   "vars": {
     "EMAIL_FROM": "Skiddadle <skiddadle@jacoblevy.co.uk>",
+    "ADMIN_EMAIL": "jacob@jacoblevy.co.uk",
     "SUMUP_MERCHANT_CODE": "MEKS35DC"
   },
   "assets": {
@@ -34,5 +35,6 @@
     { "tag": "v1", "new_sqlite_classes": ["GameRoom"] },
     { "tag": "v2", "new_sqlite_classes": ["AccountStore"] }
   ],
+  "triggers": { "crons": ["0 9 * * 1"] },
   "observability": { "enabled": true }
 }

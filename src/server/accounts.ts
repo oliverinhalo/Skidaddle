@@ -101,8 +101,14 @@ export class AccountStore extends DurableObject<Env> {
       const { sql } = ctx.storage;
       sql.exec(`CREATE TABLE IF NOT EXISTS accounts (
         id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-        salt TEXT NOT NULL, password TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0
+        salt TEXT NOT NULL, password TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL DEFAULT 0
       )`);
+      try {
+        sql.exec('ALTER TABLE accounts ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');
+      } catch (error) {
+        if (!(error instanceof Error) || !/duplicate column name/i.test(error.message)) throw error;
+      }
       sql.exec(`CREATE TABLE IF NOT EXISTS challenges (
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, code_hash TEXT NOT NULL,
         expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
@@ -125,8 +131,13 @@ export class AccountStore extends DurableObject<Env> {
       sql.exec(`CREATE TABLE IF NOT EXISTS payments (
         id TEXT PRIMARY KEY, account_id TEXT, email TEXT NOT NULL, kind TEXT NOT NULL,
         status TEXT NOT NULL, amount INTEGER, currency TEXT, provider TEXT, provider_ref TEXT,
-        created_at INTEGER NOT NULL
+        notification_sent INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
       )`);
+      try {
+        sql.exec('ALTER TABLE payments ADD COLUMN notification_sent INTEGER NOT NULL DEFAULT 0');
+      } catch (error) {
+        if (!(error instanceof Error) || !/duplicate column name/i.test(error.message)) throw error;
+      }
       sql.exec(`CREATE TABLE IF NOT EXISTS entitlements (
         id TEXT PRIMARY KEY, account_id TEXT, email TEXT NOT NULL, kind TEXT NOT NULL,
         source TEXT NOT NULL, payment_id TEXT, created_at INTEGER NOT NULL
@@ -137,6 +148,11 @@ export class AccountStore extends DurableObject<Env> {
       )`);
       sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS host_pass_payment ON host_passes (payment_id) WHERE payment_id IS NOT NULL');
       sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS entitlement_payment ON entitlements (payment_id) WHERE payment_id IS NOT NULL');
+      sql.exec('UPDATE accounts SET created_at = ? WHERE created_at = 0', Date.now());
+      // A signup that was never verified must not reserve an email forever.
+      const stale = Date.now() - 24 * 60 * 60_000;
+      sql.exec('DELETE FROM challenges WHERE user_id IN (SELECT id FROM accounts WHERE verified = 0 AND created_at < ?)', stale);
+      sql.exec('DELETE FROM accounts WHERE verified = 0 AND created_at < ?', stale);
       sql.exec(
         `INSERT OR IGNORE INTO host_passes (id, account_id, source, created_at)
          SELECT 'welcome:' || id, id, 'signup', ? FROM accounts WHERE verified = 1`,
@@ -174,8 +190,8 @@ export class AccountStore extends DurableObject<Env> {
   createAccount(email: string, name: string, salt: string, password: string, userId: string): boolean {
     try {
       this.ctx.storage.sql.exec(
-        'INSERT INTO accounts (id, email, name, salt, password) VALUES (?, ?, ?, ?, ?)',
-        userId, email, name, salt, password,
+        'INSERT INTO accounts (id, email, name, salt, password, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        userId, email, name, salt, password, Date.now(),
       );
       this.ctx.storage.sql.exec(
         'UPDATE entitlements SET account_id = ? WHERE email = ? AND account_id IS NULL',
@@ -433,6 +449,45 @@ export class AccountStore extends DurableObject<Env> {
     return true;
   }
 
+  claimPaymentNotification(paymentId: string): {
+    email: string; kind: string; amount: number; createdAt: number;
+  } | null {
+    const sql = this.ctx.storage.sql;
+    const row = sql.exec<{ email: string; kind: string; amount: number; createdAt: number }>(
+      `UPDATE payments SET notification_sent = 1
+       WHERE id = ? AND status = 'paid' AND notification_sent = 0
+       RETURNING email, kind, amount, created_at AS createdAt`, paymentId,
+    ).toArray()[0];
+    return row ?? null;
+  }
+
+  weeklyReport(since: number) {
+    const sql = this.ctx.storage.sql;
+    return {
+      signups: sql.exec<{ count: number }>(
+        'SELECT COUNT(*) AS count FROM accounts WHERE verified = 1 AND created_at >= ?', since,
+      ).toArray()[0]?.count ?? 0,
+      games: sql.exec<{ count: number }>(
+        'SELECT COUNT(DISTINCT run_id) AS count FROM mode_events WHERE mode = \'all games\' AND day >= ?',
+        new Date(since).toISOString().slice(0, 10),
+      ).toArray()[0]?.count ?? 0,
+      earned: sql.exec<{ total: number }>(
+        `SELECT COALESCE(SUM(amount), 0) AS total FROM payments
+         WHERE status = 'paid' AND created_at >= ?`, since,
+      ).toArray()[0]?.total ?? 0,
+      lifetime: sql.exec<{ email: string; amount: number; createdAt: number }>(
+        `SELECT email, amount, created_at AS createdAt FROM payments
+         WHERE status = 'paid' AND kind = 'lifetime' ORDER BY created_at DESC LIMIT 1000`,
+      ).toArray(),
+    };
+  }
+
+  releasePaymentNotification(paymentId: string) {
+    this.ctx.storage.sql.exec(
+      'UPDATE payments SET notification_sent = 0 WHERE id = ? AND status = \'paid\'', paymentId,
+    );
+  }
+
   recordAccess(day: string, source: string, device: string) {
     this.ctx.storage.sql.exec(
       `INSERT INTO access_daily (day, source, device, count) VALUES (?, ?, ?, 1)
@@ -456,16 +511,26 @@ export class AccountStore extends DurableObject<Env> {
   }
 
   adminStats() {
+    const sql = this.ctx.storage.sql;
     return {
       access: this.ctx.storage.sql.exec<{ day: string; source: string; device: string; count: number }>(
         'SELECT day, source, device, count FROM access_daily ORDER BY day DESC LIMIT 500',
       ).toArray(),
-      modes: this.ctx.storage.sql.exec<{ day: string; mode: string; count: number }>(
+      modes: sql.exec<{ day: string; mode: string; count: number }>(
         'SELECT day, mode, COUNT(*) AS count FROM mode_events GROUP BY day, mode ORDER BY day DESC LIMIT 500',
       ).toArray(),
-      accounts: this.ctx.storage.sql.exec<{ total: number }>(
+      accounts: sql.exec<{ total: number }>(
         'SELECT COUNT(*) AS total FROM accounts WHERE verified = 1',
       ).toArray()[0]?.total ?? 0,
+      payments: sql.exec<{ id: string; email: string; kind: string; amount: number; createdAt: number; paidAt: number | null }>(
+        `SELECT p.id, p.email, p.kind, p.amount, p.created_at AS createdAt,
+          CASE WHEN p.status = 'paid' THEN p.created_at ELSE NULL END AS paidAt
+         FROM payments p WHERE p.status = 'paid' ORDER BY p.created_at DESC LIMIT 1000`,
+      ).toArray(),
+      signups: sql.exec<{ day: string; count: number }>(
+        `SELECT substr(datetime(created_at / 1000, 'unixepoch'), 1, 10) AS day, COUNT(*) AS count
+         FROM accounts WHERE verified = 1 GROUP BY day ORDER BY day DESC LIMIT 500`,
+      ).toArray(),
       paymentsReady: true,
     };
   }
@@ -517,6 +582,7 @@ export class AccountStore extends DurableObject<Env> {
   }
 
   isAdmin(email: string) {
-    return email.toLowerCase() === (this.env.ADMIN_EMAIL ?? 'jacobelilevy@gmail.com').trim().toLowerCase();
+    const configured = this.env.ADMIN_EMAIL?.trim().toLowerCase();
+    return !!configured && email.toLowerCase() === configured;
   }
 }

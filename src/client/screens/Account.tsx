@@ -35,6 +35,8 @@ interface Stats {
   modes: { day: string; mode: string; count: number }[];
   accounts: number;
   paymentsReady: boolean;
+  payments: { id: string; email: string; kind: string; amount: number; createdAt: number; paidAt: number | null }[];
+  signups: { day: string; count: number }[];
 }
 
 interface AdminAccount {
@@ -90,6 +92,8 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   const [pickedRun, setPickedRun] = useState<{ state: StateMsg; replay: Replay } | null>(null);
   const [removingRun, setRemovingRun] = useState<string | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
+  const [loadingStats, setLoadingStats] = useState(false);
+  const [granting, setGranting] = useState(false);
   const [accountSearch, setAccountSearch] = useState('');
   const [accountResultsQuery, setAccountResultsQuery] = useState('');
   const [accountResults, setAccountResults] = useState<AdminAccount[] | null>(null);
@@ -284,16 +288,22 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   };
 
   const admin = async () => {
+    if (loadingStats) return;
+    setLoadingStats(true);
     try {
       setStats(await request<Stats>('/api/admin/stats'));
       setProblem('');
     } catch (error) {
       setProblem((error as Error).message);
+    } finally {
+      setLoadingStats(false);
     }
   };
 
   const addGrant = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (granting) return;
+    setGranting(true);
     try {
       const targetEmail = grant.trim().toLowerCase();
       await request('/api/admin/grant', { method: 'POST', body: JSON.stringify({ email: targetEmail }) });
@@ -304,6 +314,8 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
       toast('Lifetime access granted.');
     } catch (error) {
       setProblem((error as Error).message);
+    } finally {
+      setGranting(false);
     }
   };
 
@@ -606,7 +618,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
 
       {account?.admin && <section>
         <button type="button" className="menu-row" aria-expanded={!!stats} onClick={() => stats ? setStats(null) : void admin()}>
-          Admin panel <Icon name="chevron" turn={stats ? 180 : 0} />
+          {loadingStats ? 'Loading admin panel…' : 'Admin panel'} <Icon name="chevron" turn={stats ? 180 : 0} />
         </button>
         {stats && <>
           <p className="aside">{stats.accounts} verified accounts. Lifetime and single-game hosting passes are available; creating accounts and joining games are free.</p>
@@ -614,7 +626,7 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
             <label className="field"><span>Grant lifetime access by email</span>
               <input value={grant} onChange={(e) => setGrant(e.target.value)} type="email" required />
             </label>
-            <button className="button">Grant free pass</button>
+            <button className="button" disabled={granting}>{granting ? 'Granting…' : 'Grant free pass'}</button>
           </form>
           <form className="account-search" role="search" onSubmit={searchAccounts}>
             <label className="field"><span>Find verified accounts by name or email</span>
@@ -651,6 +663,18 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
               </button>
             </li>}
           </ul>}
+          <h4>Weekly report</h4>
+          <p className="aside">Signups, games and revenue from the last seven days are emailed to the admin every Monday.</p>
+          <ol className="account-stats">
+            <li><span>Signups · last 7 days</span><b>{stats.signups.reduce((total, row) => total + row.count, 0)}</b></li>
+            <li><span>Paid hosting · all time</span><b>£{(stats.payments.reduce((total, payment) => total + payment.amount, 0) / 100).toFixed(2)}</b></li>
+          </ol>
+          <h4>Paid lifetime passes</h4>
+          {stats.payments.filter((payment) => payment.kind === 'lifetime').length ? <ol className="account-stats">
+            {stats.payments.filter((payment) => payment.kind === 'lifetime').map((payment) => (
+              <li key={payment.id}><span>{payment.email} · {new Date(payment.createdAt).toLocaleDateString()}</span><b>£{(payment.amount / 100).toFixed(2)}</b></li>
+            ))}
+          </ol> : <p className="aside">No paid lifetime passes yet.</p>}
           <h4>Where visits come from</h4>
           <p className="aside">Each count is a page load. Within {SITE_NAME} means a link from another page here; direct or unknown means the browser sent no referrer. Devices are estimated from the browser.</p>
           <ol className="account-stats">{stats.access.slice(0, 20).map((row, i) =>

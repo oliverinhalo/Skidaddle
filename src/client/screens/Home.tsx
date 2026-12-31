@@ -49,6 +49,7 @@ export function Home() {
   const returning = !!code && link !== 'idle' && !!net.token(code);
 
   const make = async (name: string, practice: boolean) => {
+    if (busy) return;
     setProblem('');
     setBusy(true);
     try {
@@ -78,7 +79,9 @@ export function Home() {
       </header>
       <div className="chase-box"><canvas ref={canvas} className="chase" aria-hidden="true" /></div>
       <section className="home-foot">
-        {(bye || problem) && <p className="notice" role="alert">{problem || bye}</p>}
+        {(bye || problem) && <p className="notice" role="alert">{problem || bye}
+          {bye && !problem && <button type="button" className="text-button" onClick={() => net.dismissBye()}>Dismiss</button>}
+        </p>}
         {blind ? <NoMap /> : returning ? (
           <div className="rejoin">
             <p role="status">Getting you back into <b className="code">{code}</b></p>
@@ -102,7 +105,7 @@ export function Home() {
             </button>
           </div>
           <nav className="home-links">
-            <button type="button" className="text-button" disabled={busy} onClick={() => make(savedName() || 'Player 1', true)}>Play against bots</button>
+            <button type="button" className="text-button" disabled={busy} onClick={() => void make(savedName() || 'Player 1', true)}>Play against bots</button>
             <button type="button" className="text-button" onClick={() => setOpen('account')}>
               {account ? `Signed in as ${account.name}` : ACCOUNT_TITLE}
             </button>
@@ -271,7 +274,7 @@ function JoinForm({ code }: { code: string }) {
         setGame(found);
         if (!found) setProblem(`There is no game with the code ${code}. Check it with the host.`);
       },
-      () => {},
+      (error) => setProblem(explain(error)),
     );
   }, [code]);
   const join = (e: FormEvent) => {
