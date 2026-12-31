@@ -14,7 +14,7 @@ import { useBest } from '../record';
 import { standingLine, standings } from '../teams';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { IconButton, Sheet, toast, useClearance } from '../ui/kit';
+import { IconButton, Sheet, TallCard, toast, useClearance } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { LogList } from './PastGames';
 import { ShareSheet } from './Share';
@@ -29,7 +29,8 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
   const { replay } = useNet();
-  const panel = useRef<HTMLDivElement>(null);
+  /** Puts the card back where the map shows. */
+  const lower = useRef<(() => void) | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLElement>(null);
   // Asked first, because sliding through the replay is easily taken for the gesture that goes back.
@@ -146,7 +147,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   /** Plays the run-up to a moment, close enough to see it happen, and then goes back to all of the chase. */
   const watch = (m: Moment) => {
     stopHoming();
-    panel.current?.scrollTo({ top: 0 });
+    lower.current?.();
     setAt(Math.max(0, (m.at - game.startedAt) / span - 0.06));
     setPlaying(true);
     if (!m.place) return;
@@ -158,7 +159,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   /** Shows the map a little before something in the log, and plays on from there. */
   const goTo = (at: number) => {
     stopHoming();
-    panel.current?.scrollTo({ top: 0 });
+    lower.current?.();
     follow();
     setAt(Math.max(0, at / span - 0.03));
     setPlaying(true);
@@ -203,7 +204,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const points = `${POINTS.away} points for getting away${game.settings.objectives > 0 ? ' with every objective taken' : ''}, ${POINTS.catch} for each catch${game.settings.objectives > 0 ? `, ${POINTS.objective} for each objective` : ''}${rescueOn(game.settings) ? `, ${POINTS.rescue} for each friend set free` : ''}${vipOn(game.settings) ? `, ${POINTS.vip} more for catching the VIP` : ''}`;
 
   return (
-    <div ref={panel} className="panel tall results"><div ref={card} className="leaf">
+    <TallCard className="results" leaf={card} lower={lower}>
       <header className={`verdict side-${game.winner === 'hunters' ? 'hunter' : 'runner'}`}>
         <h1>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
         <p>{verdictOf(game, players) ?? (game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`)}</p>
@@ -306,6 +307,6 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           <button type="button" className="slab danger" onClick={() => net.leave()}>Leave game</button>
         </Sheet>
       )}
-    </div></div>
+    </TallCard>
   );
 }

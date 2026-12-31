@@ -92,7 +92,7 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
       {how === 'code' ? <>
         <p className="aside">Type the 4 digits on their screen. They tap “Caught?” to show them.</p>
         <output className="tag-entry" aria-label="Digits so far">
-          {[0, 1, 2, 3].map((i) => <i key={i} className={i === tag.length ? 'next' : ''}>{tag[i]}</i>)}
+          {[0, 1, 2, 3].map((i) => <i key={i} className={i === tag.length ? 'here' : ''}>{tag[i]}</i>)}
         </output>
         {problem && <p className="problem" role="alert">{problem}</p>}
         <div className="keypad">

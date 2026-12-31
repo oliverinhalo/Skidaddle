@@ -120,14 +120,14 @@ input[type='range']::-moz-range-thumb { width: 28px; height: 28px; border: 0; bo
 .qr { display: block; width: min(100%, 340px, 58dvh); justify-self: center; border-radius: var(--r-card); }
 
 /* ---- sheets ---- */
-.sheet { border: 0; padding: 0; background: none; color: inherit; width: 100%; max-width: 560px; max-height: calc(100dvh - var(--top) - 12px); margin: auto auto 0; overflow: visible; }
+.sheet { border: 0; padding: 0 0 var(--keys, 0px); background: none; color: inherit; width: 100%; max-width: 560px; max-height: calc(100dvh - var(--top) - 12px); margin: auto auto 0; overflow: visible; }
 .sheet::backdrop { background: rgb(0 0 0 / 0.45); animation: fade 0.25s; }
 .sheet[open] { animation: slide var(--t-spring) var(--spring); }
 @keyframes slide { from { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } }
 /* It carries on below the edge of the screen, so that nothing shows under it when it is pulled. */
-.sheet-body { position: relative; background: var(--paper); border-radius: var(--r-sheet) var(--r-sheet) 0 0; padding: 0 var(--gap) calc(var(--bottom) + var(--gap)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); max-height: calc(100dvh - var(--top) - 12px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
-.sheet::after { content: ''; position: absolute; top: calc(100% - 1px); left: 0; right: 0; height: 60px; background: var(--paper); }
+.sheet-body { position: relative; background: var(--paper); border-radius: var(--r-sheet) var(--r-sheet) 0 0; padding: 0 var(--gap) calc(max(0px, var(--bottom) - var(--keys, 0px)) + var(--gap)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); max-height: calc(100dvh - var(--top) - var(--keys, 0px) - 12px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.sheet::after { content: ''; position: absolute; top: calc(100% - var(--keys, 0px) - 1px); left: 0; right: 0; height: calc(var(--keys, 0px) + 60px); background: var(--paper); }
 /* The title and the way out stay in reach, and whatever scrolls goes under them. */
 .sheet-body > header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 48px; margin: 0 calc(var(--gap) * -1) calc(var(--s3) * -1); padding: calc(var(--s4) + 2px) var(--gap) var(--s2); background: linear-gradient(var(--paper) calc(100% - 10px), transparent); touch-action: none; }
 /* To pull it by. */

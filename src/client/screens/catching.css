@@ -22,7 +22,7 @@
 .tag-code { padding: var(--s2) 0 var(--s3); font-family: var(--wide); font-size: min(34vw, 40dvh, 150px); font-weight: 860; font-stretch: 70%; line-height: 0.84; letter-spacing: 0.02em; }
 .tag-entry { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); }
 .tag-entry i { min-height: 60px; display: grid; place-items: center; border-radius: var(--r-control); background: var(--well); font-family: var(--wide); font-style: normal; font-size: var(--t-display); font-weight: 840; font-stretch: 76%; line-height: 1; }
-.tag-entry .next { box-shadow: inset 0 0 0 2px var(--ink); }
+.tag-entry .here { box-shadow: inset 0 0 0 2px var(--ink); }
 .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .keypad > * { min-height: 56px; border-radius: var(--r-control); font-size: var(--t-title); font-weight: 400; display: grid; place-items: center; transition: background-color 0.2s; }
 .keypad button { background: var(--well); }

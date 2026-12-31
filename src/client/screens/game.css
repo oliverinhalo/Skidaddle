@@ -17,12 +17,18 @@
 .game .maplibregl-ctrl-attrib.maplibregl-ctrl { font-family: var(--wide); font-stretch: 80%; font-size: min(11px, 3.1vw); letter-spacing: 0; border-radius: 12px; text-size-adjust: none; }
 
 /*
- * The tall card. It starts half way up and comes up over the map as it is read, like any other list, until only a strip
- * of map is left. The part that scrolls is the whole of that, so the map under the empty part lets touches through.
+ * The tall card. It rests half way up, and comes up over the map until only a strip of map is left. TallCard in kit.tsx
+ * moves it. At rest a finger moves the card and not what is in it, so there is nothing for the browser to scroll.
  */
-.panel.tall { top: calc(var(--top) + 60px); bottom: 0; left: 0; right: 0; padding-top: calc(48dvh - 60px - var(--top)); border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: none; box-shadow: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; pointer-events: none; }
+.panel.tall { --rest: 48dvh; top: var(--rest); bottom: 0; left: 0; right: 0; border-radius: var(--r-sheet) var(--r-sheet) 0 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: none; }
+.panel.tall:where([data-up]) { top: calc(var(--top) + 60px); touch-action: auto; }
 .panel.tall::-webkit-scrollbar { display: none; }
-.tall > .leaf { position: relative; display: flex; flex-direction: column; gap: var(--s6); min-height: 100%; min-height: calc(100% + 0px); padding: 0 var(--gap); border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--paper); box-shadow: var(--lift); pointer-events: auto; }
+.tall > .leaf { position: relative; display: flex; flex-direction: column; gap: var(--s6); min-height: 100%; min-height: calc(100% + 0px); padding: 0 var(--gap); }
+/* To pull it by, or to tap. */
+.handle-bar { position: absolute; z-index: 4; top: 0; left: calc(50% - 38px); width: 76px; height: 26px; color: var(--well-down); }
+.handle-bar::before { content: ''; position: absolute; top: 7px; left: 20px; width: 36px; height: 5px; border-radius: 3px; background: currentColor; }
+.results .handle-bar { color: rgb(255 255 255 / 0.45); }
+.results:has(.side-hunter) .handle-bar { color: rgb(0 0 0 / 0.4); }
 .tall > .leaf > * { flex: none; }
 
 /* What to do next stays in view under it all. */
@@ -152,7 +158,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 /* ---- results ---- */
 .results > .leaf { gap: var(--s5); }
 /* Everything down to the share button shows at once, if that leaves the map a good third. */
-.results.tall { padding-top: calc(clamp(38dvh, 100dvh - 470px - var(--bottom), 50dvh) - 60px - var(--top)); scroll-behavior: smooth; }
+.panel.results.tall { --rest: clamp(38dvh, 100dvh - 470px - var(--bottom), 50dvh); scroll-behavior: smooth; }
 .happened { scroll-margin-top: var(--s4); }
 .verdict { margin: 0 calc(var(--gap) * -1); padding: var(--s5) var(--gap) var(--gap); border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--board); color: #fff; }
 .verdict.side-hunter { background: var(--hunter); color: var(--on-hunter); }
@@ -246,8 +252,8 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
   :root { --side: calc(392px + var(--edge) + var(--left)); }
   .panel, .place-search { right: auto; width: calc(var(--side) - var(--edge) - var(--left)); }
   .corner { left: calc(var(--side) + var(--s2)); }
-  .panel.tall { top: calc(var(--top) + var(--edge)); bottom: var(--under); left: calc(var(--edge) + var(--left)); padding-top: 0; border-radius: var(--r-sheet); box-shadow: var(--lift); background: var(--paper); pointer-events: auto; }
-  .tall > .leaf { box-shadow: none; }
+  .panel.tall { top: calc(var(--top) + var(--edge)); bottom: var(--under); left: calc(var(--edge) + var(--left)); border-radius: var(--r-sheet); touch-action: auto; }
+  .handle-bar { display: none; }
   .start-bar { padding-bottom: var(--s4); }
   /* News goes over the map, where there is most room. */
   #root > .toasts { left: calc(var(--side) + 64px); right: 64px; top: calc(var(--top) + var(--s2)); }
@@ -255,10 +261,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
   .game .maplibregl-ctrl-top-left.maplibregl-ctrl-top-left { position: fixed; top: auto; left: auto; bottom: 6px; right: calc(6px + var(--right)); }
 }
 @media (max-height: 640px) {
-  .panel.tall { padding-top: calc(36dvh - 60px - var(--top)); }
-  .results.tall { padding-top: calc(38dvh - 60px - var(--top)); }
-}
-@media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {
-  .panel.tall.tall { padding-top: 0; }
+  .panel.tall { --rest: 36dvh; }
+  .panel.results.tall { --rest: 38dvh; }
 }
 @media (prefers-reduced-motion: reduce) { .pip .wave { animation: none; } }

@@ -230,12 +230,38 @@ export function useDialog(ref: RefObject<HTMLDialogElement | null>) {
     const d = ref.current!;
     d.showModal();
     // Somewhere to type if there is one, or the title, so that opening it reads out what it is.
-    (d.querySelector<HTMLElement>('input') ?? d.querySelector<HTMLElement>('h2'))?.focus();
+    // It is still below the screen, and an iPhone would push the whole page up to look for it.
+    (d.querySelector<HTMLElement>('input') ?? d.querySelector<HTMLElement>('h2'))?.focus({ preventScroll: true });
     return () => d.close();
   }, []);
 }
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+let roomy = 0;
+/** Lifts sheets clear of the keyboard on iPhones, which lay it over the page, and keeps what is typed in sight. */
+function useKeyboardRoom() {
+  useLayoutEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const root = document.documentElement;
+    const fit = () => {
+      // Zooming in on the page makes the view smaller too, and is not a keyboard.
+      const keys = Math.max(0, Math.round(root.clientHeight - view.height * view.scale - (view.scale > 1.01 ? 0 : view.offsetTop)));
+      root.style.setProperty('--keys', `${keys}px`);
+      const on = document.activeElement;
+      const body = keys > 0 && on?.matches('input, textarea') && on.closest('.sheet-body');
+      if (body) body.scrollTop += Math.max(0, on!.getBoundingClientRect().bottom + 16 - body.getBoundingClientRect().bottom);
+    };
+    for (const type of ['resize', 'scroll']) view.addEventListener(type, fit);
+    roomy++;
+    fit();
+    return () => {
+      for (const type of ['resize', 'scroll']) view.removeEventListener(type, fit);
+      if (!--roomy) root.style.removeProperty('--keys');
+    };
+  }, []);
+}
 
 /**
  * Pulls a sheet down with a finger, by its top, or by anywhere on it that is not further down than it can scroll.
@@ -369,6 +395,7 @@ export function Sheet({ title, onClose, children, className = '' }: {
   useDialog(ref);
   useBack(onClose);
   usePull(ref, onClose);
+  useKeyboardRoom();
   return (
     <dialog ref={ref} className={`sheet ${className}`} aria-labelledby={id}
       onCancel={(e) => { e.preventDefault(); if (e.target === ref.current) onClose(); }}
@@ -436,19 +463,151 @@ export function useClearance(map: MapEngine, panel: RefObject<HTMLElement | null
     let first = true;
     // Below the clock and battery on phones where the page goes under them.
     const inset = parseFloat(getComputedStyle(el.closest('.game')!).paddingTop) || 0;
+    const tall = el.closest<HTMLElement>('.tall');
     const measure = () => {
+      // A card that comes up over the map goes back, so where it rests is what counts.
+      if (tall?.matches('[data-up], [data-moves]') && !wide.matches) return;
       const r = el.getBoundingClientRect();
-      // A card that scrolls up over the map comes back, so where it starts is what counts.
-      const y = r.top + (el.parentElement?.scrollTop ?? 0);
       map.setPadding(
-        wide.matches ? { left: r.right, top: 16 } : { bottom: Math.max(0, document.documentElement.clientHeight - y), top: inset + top },
+        wide.matches ? { left: r.right, top: 16 } : { bottom: Math.max(0, document.documentElement.clientHeight - r.top), top: inset + top },
       );
       if (first) latest.current();
       first = false;
     };
     const watch = new ResizeObserver(measure);
     watch.observe(el);
+    tall?.addEventListener('rest', measure);
     measure();
-    return () => watch.disconnect();
+    return () => {
+      watch.disconnect();
+      tall?.removeEventListener('rest', measure);
+    };
   }, [map, panel, top]);
+}
+
+/**
+ * The card of the lobby and the results. It rests half way up the screen, and comes up over the map when it is pulled,
+ * flicked or scrolled, or by its handle. Then it scrolls like any other list, and from its top it can be pulled down again.
+ *
+ * It is no bigger than what is seen of it. It used to reach over the map and let touches through there, but iPhones do not
+ * scroll anything that lets touches through.
+ */
+export function TallCard({ className, leaf, lower, children }: {
+  className: string; leaf: RefObject<HTMLDivElement | null>; lower?: RefObject<(() => void) | null>; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [up, setUp] = useState(false);
+  const settle = useRef<(to: boolean) => void>(() => {});
+  useLayoutEffect(() => {
+    const card = ref.current!;
+    let from: { x: number; y: number; pulls: boolean; top: number; high: number; low: number } | null = null;
+    let [at, was, when, speed] = [0, 0, 0, 0];
+    let slide: Animation | undefined;
+    const isUp = () => card.hasAttribute('data-up');
+    /** Where it is when it is up, or at rest. */
+    const place = (to: boolean) => {
+      const had = isUp();
+      card.toggleAttribute('data-up', to);
+      const top = card.offsetTop;
+      card.toggleAttribute('data-up', had);
+      return top;
+    };
+    const go = (to: boolean) => {
+      const start = card.offsetTop;
+      slide?.cancel();
+      card.style.top = '';
+      card.toggleAttribute('data-up', to);
+      card.setAttribute('data-moves', '');
+      setUp(to);
+      if (!to) card.scrollTo({ top: 0, behavior: 'instant' });
+      const end = card.offsetTop;
+      const done = () => {
+        card.removeAttribute('data-moves');
+        if (!to) card.dispatchEvent(new Event('rest'));
+      };
+      if (calm.matches || wide.matches || start === end) return done();
+      slide = card.animate([{ top: `${start}px` }, { top: `${end}px` }], springy());
+      slide.finished.then(done, () => {});
+    };
+    settle.current = go;
+    if (lower) lower.current = () => go(false);
+
+    const start = (e: TouchEvent) => {
+      if (e.touches.length > 1) return end(e);
+      const on = e.target as Element;
+      const { clientX: x, clientY: y } = e.touches[0];
+      from = wide.matches || on.closest('input:not([type="checkbox"]), textarea, .hold') ? null : { x, y, pulls: false, top: 0, high: 0, low: 0 };
+      speed = 0;
+    };
+    const move = (e: TouchEvent) => {
+      if (!from) return;
+      const { clientX: x, clientY: y } = e.touches[0];
+      if (!from.pulls) {
+        const [across, down] = [Math.abs(x - from.x), y - from.y];
+        if (Math.max(across, Math.abs(down)) < 6) return;
+        // Sideways is for lists that go sideways. Once it is up it scrolls, unless it is pulled down from its top.
+        if (Math.abs(down) < across || !e.cancelable || (isUp() && (down < 0 || card.scrollTop > 0))) {
+          from = null;
+          return;
+        }
+        const top = card.offsetTop;
+        slide?.cancel();
+        from = { x, y, pulls: true, top, high: place(true), low: place(false) };
+        card.setAttribute('data-moves', '');
+        [was, when] = [y, e.timeStamp];
+      }
+      e.preventDefault();
+      at = from.top + y - from.y;
+      // It gives a little past either end.
+      if (at < from.high) at = from.high - Math.sqrt(from.high - at);
+      if (at > from.low) at = from.low + Math.sqrt(at - from.low);
+      if (e.timeStamp > when) speed = 0.6 * ((y - was) / (e.timeStamp - when)) + 0.4 * speed;
+      [was, when] = [y, e.timeStamp];
+      card.style.top = `${at}px`;
+    };
+    const end = (e: TouchEvent) => {
+      const pulled = from?.pulls ? from : null;
+      from = null;
+      if (!pulled) {
+        // Where the browser took the finger first, and let the list bounce at its top.
+        if (isUp() && !wide.matches && card.scrollTop < -40) go(false);
+        return;
+      }
+      // A finger that stopped before it let go did not flick. A third of the way is enough to mean it.
+      const to = at + (e.timeStamp - when > 90 ? 0 : speed * 160);
+      go(to < pulled.low - (pulled.low - pulled.high) * (isUp() ? 2 / 3 : 1 / 3));
+    };
+    /** By keys, a screen reader, or to show something in it. */
+    const scroll = () => {
+      if (card.scrollTop > 0 && !isUp() && !from?.pulls && !wide.matches) go(true);
+    };
+    const wheel = (e: WheelEvent) => {
+      if (wide.matches || e.ctrlKey || !(isUp() ? e.deltaY < 0 && card.scrollTop <= 0 : e.deltaY > 0)) return;
+      e.preventDefault();
+      go(!isUp());
+    };
+    card.addEventListener('touchstart', start, { passive: true });
+    card.addEventListener('touchmove', move, { passive: false });
+    card.addEventListener('touchend', end);
+    card.addEventListener('touchcancel', end);
+    card.addEventListener('scroll', scroll, { passive: true });
+    card.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      slide?.cancel();
+      card.removeEventListener('touchstart', start);
+      card.removeEventListener('touchmove', move);
+      card.removeEventListener('touchend', end);
+      card.removeEventListener('touchcancel', end);
+      card.removeEventListener('scroll', scroll);
+      card.removeEventListener('wheel', wheel);
+    };
+  }, []);
+  return (
+    <div ref={ref} className={`panel tall ${className}`}>
+      <div ref={leaf} className="leaf">
+        <button type="button" className="handle-bar" aria-expanded={up} aria-label={up ? 'Show the map' : 'Show all of this'} onClick={() => settle.current(!up)} />
+        {children}
+      </div>
+    </div>
+  );
 }

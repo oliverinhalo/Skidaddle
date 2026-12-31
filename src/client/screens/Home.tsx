@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type FormEvent, type SyntheticEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
 import { ACCOUNT_TITLE, LEGAL_MENU, SITE_NAME } from '../../shared/vars';
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
@@ -341,9 +341,12 @@ const canPaste = !!navigator.clipboard?.readText;
 
 function JoinSheet({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState(savedName);
-  const [code, setCode] = useState('');
+  /** As the keyboard has it. Some build up a word before they hand it over, and lose their place if it is changed meanwhile. */
+  const [typed, setTyped] = useState('');
+  const code = cleanCode(typed);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const [scanning, setScanning] = useState(false);
   const [game, setGame] = useState<GameInfo | null>(null);
   const nobody = `There is no game with the code ${code}. Check it with the host.`;
@@ -360,15 +363,27 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
     }, () => {});
     return () => void (here = false);
   }, [code]);
-  const take = (text: string) => {
-    setCode(cleanCode(text));
-    setProblem('');
+  const wrong = `Codes have ${CODE_LENGTH} letters and no vowels.`;
+  const take = (text: string, building = false) => {
+    const next = cleanCode(text);
+    setTyped(building ? text : next);
+    // Said again by whoever finds it out, if it still holds.
+    if (next !== code) setProblem(next.length === CODE_LENGTH && !isCode(next) ? wrong : '');
   };
+  /** Its own cursor cannot be seen, so it is always where the next letter shows. */
+  const toEnd = ({ currentTarget: it }: SyntheticEvent<HTMLInputElement>) => {
+    const end = it.value.length;
+    if (it.selectionStart !== end) it.setSelectionRange(end, end);
+  };
+  const toName = () => form.current!.querySelector<HTMLInputElement>('.field input')!.focus();
 
   const join = async (e: FormEvent) => {
     e.preventDefault();
-    if (!isCode(code)) return setProblem(`Codes have ${CODE_LENGTH} letters and no vowels.`);
-    if (!name.trim()) return setProblem('Add your name so people know who you are.');
+    if (!isCode(code)) return setProblem(wrong);
+    if (!name.trim()) {
+      toName();
+      return setProblem('Add your name so people know who you are.');
+    }
     store.set('name', name.trim());
     setProblem('');
     setBusy(true);
@@ -392,15 +407,22 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
   }
   return (
     <Sheet title="What is the code?" onClose={onClose}>
-      <form onSubmit={join}>
+      <form ref={form} onSubmit={join}>
         <label className="cells">
-          <input value={code} onChange={(e) => take(e.target.value)}
+          <input value={typed} onChange={(e) => take(e.target.value, (e.nativeEvent as InputEvent).isComposing)}
+            onCompositionEnd={(e) => take(e.currentTarget.value)}
+            onSelect={toEnd} onKeyDown={(e) => {
+              toEnd(e);
+              if (e.key !== 'Enter' || !isCode(code) || name.trim()) return;
+              e.preventDefault();
+              toName();
+            }}
             aria-label="Game code" autoFocus autoComplete="off" autoCorrect="off" autoCapitalize="characters" spellCheck={false}
             inputMode="text" enterKeyHint="next"
             // Room for a whole pasted link; cleanCode finds the code in it.
             maxLength={200} />
           {Array.from({ length: CODE_LENGTH }, (_, i) => (
-            <i key={i} className={i === Math.min(code.length, CODE_LENGTH - 1) ? 'next' : code[i] ? 'full' : ''}>{code[i]}</i>
+            <i key={i} className={i === Math.min(code.length, CODE_LENGTH - 1) ? 'here' : code[i] ? 'full' : ''}>{code[i]}</i>
           ))}
         </label>
         {/* Always there, so that nothing jumps when the answer comes. */}

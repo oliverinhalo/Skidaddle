@@ -12,7 +12,7 @@ import { isIOS, joinLink, native, shareGame } from '../platform';
 import { endWords, minutes, onFoot, seconds, wide } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
-import { Colours, IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, loadQr, toast, useClearance } from '../ui/kit';
+import { Colours, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, loadQr, toast, useClearance } from '../ui/kit';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { roughly } from './Game';
 import { BackgroundCard, BackgroundLine } from './Background';
@@ -258,7 +258,7 @@ function LobbyPanel({ map, panel, children }: {
   map: MapEngine; panel: React.RefObject<HTMLDivElement | null>; children: React.ReactNode;
 }) {
   useClearance(map, panel, 12, () => map.fitZone({ instant: true }));
-  return <div className="panel tall lobby"><div ref={panel} className="leaf">{children}</div></div>;
+  return <TallCard className="lobby" leaf={panel}>{children}</TallCard>;
 }
 
 function LocationCard({ gps }: { gps: string }) {

@@ -61,7 +61,6 @@
 
 /* ---- messages ---- */
 .talk-sheet .sheet-body { display: flex; flex-direction: column; gap: 0; height: min(94dvh, 680px); max-height: calc(100dvh - var(--top) - var(--keys, 0px) - 12px); padding-bottom: 0; overflow: hidden; }
-.talk-sheet { padding-bottom: var(--keys, 0px); }
 .talk-sheet .sheet-body > * { flex: none; }
 .talk-sheet .sheet-body > header { margin-bottom: var(--s1); }
 /* Nothing to do but read and ask. */

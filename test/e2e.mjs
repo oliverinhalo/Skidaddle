@@ -143,6 +143,32 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
 }
 
 /** Ways in: the code on the host's screen, a browser on a phone that has the app or does not, and being heard once there. */
+/** Moves a finger up or down the screen, as the browser itself would get it. */
+async function drag(page, x, from, to) {
+  const finger = await page.context().newCDPSession(page);
+  const touch = (type, y) => finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await touch('touchStart', from);
+  for (let i = 1; i <= 10; i++) {
+    await touch('touchMove', from + ((to - from) * i) / 10);
+    await page.waitForTimeout(16);
+  }
+  await touch('touchEnd');
+  await finger.detach();
+}
+/** Waits until the tall card is up or down and still, and says how far it is scrolled. */
+async function cardIs(page, up) {
+  await page.waitForFunction((up) => {
+    const card = document.querySelector('.tall');
+    return card.hasAttribute('data-up') === up && !card.hasAttribute('data-moves');
+  }, up);
+  return page.evaluate(() => {
+    const card = document.querySelector('.tall');
+    // An iPhone does not scroll anything that lets touches through.
+    if (getComputedStyle(card).pointerEvents === 'none') throw new Error('an iPhone could not scroll the card');
+    return { top: card.getBoundingClientRect().top, scrolled: card.scrollTop, bar: innerHeight - (document.querySelector('.start-bar')?.getBoundingClientRect().bottom ?? innerHeight) };
+  });
+}
+
 async function door() {
   const ada = await phone('ada-door');
   await ada.goto(SITE);
@@ -273,10 +299,53 @@ async function friends() {
   const cat = await phone('cat', { at: metres(-60, 40) });
   await cat.goto(SITE);
   await cat.press('Join a game');
-  await cat.getByLabel('Game code').fill(code.toLowerCase());
+  const box = cat.getByLabel('Game code');
+  // An iPhone lays its keyboard over the page, and says so only here.
+  const keyboard = (high) => cat.evaluate((high) => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - high });
+    visualViewport.dispatchEvent(new Event('resize'));
+  }, high);
+  await keyboard(336);
+  await cat.waitForFunction(() => document.querySelector('.sheet .slab').getBoundingClientRect().bottom <= innerHeight - 336, null, { timeout: 5000 });
+  assert.ok(await cat.evaluate(() => document.querySelector('.cells').getBoundingClientRect().top > 0), 'the code is off the screen');
+  await keyboard(0);
+  const letters = async () => (await cat.locator('.cells i').allTextContents()).join('');
+  await box.pressSequentially('bc');
+  await box.evaluate((it) => it.setSelectionRange(0, 0));
+  await cat.keyboard.type('d');
+  assert.equal(await letters(), 'BCD', 'letters do not go where they show');
+  await box.tap({ position: { x: 10, y: 20 } });
+  await cat.keyboard.type('fa');
+  assert.equal(await letters(), 'BCDFA', 'a tap on the first letter moved the next one');
+  await cat.locator('.sheet [role=alert]', { hasText: 'no vowels' }).waitFor();
+  await box.fill(code.toLowerCase());
+  await cat.getByText(/^Ada’s game/).waitFor();
+  // Next on the keyboard.
+  await box.press('Enter');
+  assert.ok(await cat.getByLabel('Your name').evaluate((it) => it === document.activeElement), 'the keyboard did not go on to the name');
   await cat.getByLabel('Your name').fill('Cat');
   await cat.press('Join', { exact: true });
   await cat.locator('.waiting-line').waitFor();
+
+  const rest = await cardIs(ada, false);
+  await drag(ada, 200, 700, 480);
+  const up = await cardIs(ada, true);
+  assert.ok(up.top < rest.top - 200 && up.scrolled === 0 && Math.abs(up.bar) < 1 && Math.abs(rest.bar) < 1, `the card did not come up: ${JSON.stringify({ rest, up })}`);
+  await drag(ada, 200, 650, 350);
+  await ada.waitForFunction(() => document.querySelector('.tall').scrollTop > 100);
+  // The list glides on for a while after a flick.
+  await ada.waitForFunction(() => {
+    const card = document.querySelector('.tall');
+    window.calm = card.scrollTop === 0 ? (window.calm ?? 0) + 1 : 0;
+    card.scrollTo(0, 0);
+    return window.calm > 10;
+  });
+  await drag(ada, 200, 200, 480);
+  assert.equal((await cardIs(ada, false)).top, rest.top, 'the card did not go back to where it was');
+  await ada.press('Show all of this');
+  await cardIs(ada, true);
+  await ada.press('Show the map');
+  await cardIs(ada, false);
 
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
   await ada.getByRole('button', { name: /^Blitz/ }).click();
@@ -612,7 +681,10 @@ async function rounds() {
   assert.deepEqual(await bob.locator('.table li').allTextContents(), ['1Bob6', '2Ada0']);
   await bob.waitForTimeout(600);
   await bob.screenshot({ path: `${SHOTS}/rounds.png` });
+  await cardIs(bob, false);
   await bob.press(/^What happened/);
+  // It opens where it can be read, and anything picked from it shows on the map.
+  assert.ok((await cardIs(bob, true)).scrolled > 0, 'the log opened out of sight');
   assert.deepEqual(await bob.locator('.log li').allTextContents().then((all) => all.map((t) => t.replace(/^[\d:]+/, ''))),
     ['The game began', 'The hunters set off', 'The runners won'], 'the log of the second round is not its own');
   // The line down the page goes through the marks, and what opens the list is as wide as the list.

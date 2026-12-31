@@ -444,23 +444,6 @@ export function Asks({ state }: { state: StateMsg }) {
 
 // ---- messages ----------------------------------------------------------------------------
 
-/** Lifts the sheet clear of the keyboard on iPhones, which lay it over the page. */
-function useKeyboardRoom() {
-  useLayoutEffect(() => {
-    const view = window.visualViewport;
-    if (!view) return;
-    const root = document.documentElement.style;
-    // Zooming in on the page makes the view smaller too, and is not a keyboard.
-    const fit = () => root.setProperty('--keys', `${Math.max(0, Math.round(document.documentElement.clientHeight - view.height * view.scale - (view.scale > 1.01 ? 0 : view.offsetTop)))}px`);
-    for (const type of ['resize', 'scroll']) view.addEventListener(type, fit);
-    fit();
-    return () => {
-      for (const type of ['resize', 'scroll']) view.removeEventListener(type, fit);
-      root.removeProperty('--keys');
-    };
-  }, []);
-}
-
 /** Everything people write, and the button for talking to everyone, which must never be mistaken for the team's. */
 export function TalkSheet({ state, start, onMark, onClose }: {
   state: StateMsg; start: Channel; onMark?: () => void; onClose: () => void;
@@ -473,7 +456,6 @@ export function TalkSheet({ state, start, onMark, onClose }: {
   const sides = playing(state) && (to === 'team' || mates(state).length > 0);
   // Somebody may write an answer before there are words for what was said.
   const shown = lines.filter((l) => l.to === to).sort((a, b) => a.at - b.at);
-  useKeyboardRoom();
 
   // Whatever was being typed was meant for the old side.
   const role = mySide(state);
