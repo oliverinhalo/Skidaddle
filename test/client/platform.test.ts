@@ -10,11 +10,10 @@ vi.stubGlobal('location', { origin: 'https://skiddadle.example', host: 'skiddadl
 const { androidAppLink } = await import('../../src/client/platform');
 
 describe('Android app link', () => {
-  it('opens the installed package and falls back to the latest APK download', () => {
-    const apk = 'https://github.com/oliverinhalo/Skiddadle/releases/latest/download/skiddadle.apk';
-    expect(androidAppLink(apk)).toBe(
+  it('opens the installed package and falls back to the website', () => {
+    expect(androidAppLink()).toBe(
       'intent://skiddadle.example/#Intent;scheme=https;package=app.skiddadle;' +
-      `S.browser_fallback_url=${encodeURIComponent(apk)};end`,
+      `S.browser_fallback_url=${encodeURIComponent('https://skiddadle.example/')};end`,
     );
   });
 });

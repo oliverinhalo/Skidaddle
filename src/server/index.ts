@@ -14,7 +14,7 @@ import {
   VOICE,
   isCode,
 } from '../shared/protocol';
-import { HOST_PASSES, SITE_NAME, passPounds } from '../shared/vars';
+import { HOST_PASSES, SITE_NAME } from '../shared/vars';
 import { findPlaces } from './places';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
 import { passwordHash, same } from './password';
@@ -27,7 +27,8 @@ interface Env {
   ACCOUNTS: DurableObjectNamespace<AccountStore>;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
-  ADMIN_EMAIL?: string;
+  ADMIN_EMAIL: string;
+  ADMIN_ACCOUNTS?: string;
   SUMUP_API_KEY?: string;
   SUMUP_MERCHANT_CODE?: string;
   /** Local tests only; never set on the deployed Worker. */
@@ -164,11 +165,51 @@ async function sumupNotify(request: Request, env: Env): Promise<Response> {
   const verified = await verifySumupCheckout(payment, event.id, env);
   if (verified === null) return json({ error: 'Could not confirm payment with SumUp.' }, 503);
   if (verified === 'invalid') return json({ error: 'Payment details did not match.' }, 400);
+  if (verified === 'paid') await notifyPaid(env, accounts, event.id);
   return json({ ok: true });
 }
 
-async function sendCode(env: Env, email: string, code: string, purpose: 'verify' | 'reset' = 'verify'): Promise<boolean> {
+async function notifyPaid(
+  env: Env,
+  accounts: {
+    paymentForReference: (reference: string) => Promise<{ id: string } | null>;
+    claimPaymentNotification: (id: string) => Promise<{ email: string; kind: string; amount: number } | null>;
+    releasePaymentNotification: (id: string) => Promise<void>;
+  },
+  providerReference: string,
+) {
+  if (!env.ADMIN_EMAIL) return;
+  const payment = await accounts.paymentForReference(providerReference);
+  if (!payment) return;
+  const claimed = await accounts.claimPaymentNotification(payment.id);
+  if (!claimed) return;
+  const kind = claimed.kind === 'lifetime' ? 'Lifetime hosting pass' : 'Single-game hosting pass';
+  const amount = `£${(claimed.amount / 100).toFixed(2)}`;
+  const sent = await sendEmail(
+    env,
+    env.ADMIN_EMAIL,
+    `${SITE_NAME}: payment received (${amount})`,
+    `A ${kind.toLowerCase()} was paid for by ${claimed.email}. Amount: ${amount}. Payment ID: ${payment.id}.`,
+    `<p>A <strong>${kind.toLowerCase()}</strong> was paid for by <strong>${claimed.email}</strong>.</p><p>Amount: <strong>${amount}</strong><br>Payment ID: <code>${payment.id}</code></p>`,
+  );
+  if (!sent) await accounts.releasePaymentNotification(payment.id);
+}
+
+async function sendEmail(env: Env, to: string, subject: string, text: string, html: string): Promise<boolean> {
   if (!env.RESEND_API_KEY) return false;
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: env.EMAIL_FROM ?? `${SITE_NAME} <onboarding@resend.dev>`, to: [to], subject, text, html }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function sendCode(env: Env, email: string, code: string, purpose: 'verify' | 'reset' = 'verify'): Promise<boolean> {
   const reset = purpose === 'reset';
   const subject = reset ? `Reset your ${SITE_NAME} password` : `Verify your ${SITE_NAME} email`;
   const text = reset
@@ -177,22 +218,7 @@ async function sendCode(env: Env, email: string, code: string, purpose: 'verify'
   const html = reset
     ? `<p>Your ${SITE_NAME} password reset code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. If you did not ask for a password reset, you can ignore this email.</p>`
     : `<p>Your ${SITE_NAME} email verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. You only need to verify your email once.</p>`;
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        from: env.EMAIL_FROM ?? `${SITE_NAME} <onboarding@resend.dev>`,
-        to: [email],
-        subject,
-        text,
-        html,
-      }),
-    });
-    return response.ok;
-  } catch {
-    return false;
-  }
+  return sendEmail(env, email, subject, text, html);
 }
 
 async function accountPayload(
@@ -286,9 +312,8 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     if (stored && stored.verified === 1) {
       const code = sixDigitCode();
       await accounts.createChallenge(challenge, stored.id, await sha256(`${challenge}:${code}`), Date.now() + CODE_FOR, 'reset');
-      if (!(await sendCode(env, email, code, 'reset'))) {
-        return json({ error: 'Could not send the password reset email. Check the email service configuration.' }, 502);
-      }
+      // Do not reveal delivery failures here: the response must remain identical for every email.
+      await sendCode(env, email, code, 'reset');
     }
     // The same answer either way, so this cannot be used to check whether an email has an account.
     return json({ challenge, message: 'If an account uses that email, we sent a six-digit reset code. It expires in 10 minutes.' });
@@ -359,7 +384,12 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
   if (savedRun && (request.method === 'GET' || request.method === 'DELETE')) {
     const account = await currentAccount(request, env);
     if (!account) return json({ error: 'Sign in to see saved runs.' }, 401);
-    const id = savedRun[1];
+    let id: string;
+    try {
+      id = decodeURIComponent(savedRun[1]);
+    } catch {
+      return json({ error: 'Invalid saved run id.' }, 400);
+    }
     if (!/^[A-Z]+:\d+$/.test(id)) return json({ error: 'Invalid saved run id.' }, 400);
     if (request.method === 'DELETE') {
       await accounts.deleteRun(id, account.id);
@@ -376,9 +406,10 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     if (!env.SUMUP_API_KEY || !env.SUMUP_MERCHANT_CODE) return json({ error: 'Payments are not configured yet.' }, 503);
     const body = await request.json().catch(() => null) as { pass?: unknown } | null;
     if (body?.pass !== 'game' && body?.pass !== 'lifetime') return json({ error: 'Choose a valid hosting pass.' }, 400);
-    const pass = HOST_PASSES[body.pass];
-    const id = randomHex(16);
     const accounts = env.ACCOUNTS.getByName('global');
+    const prices = await accounts.getPrices();
+    const pass = { ...HOST_PASSES[body.pass], amount: prices[body.pass] };
+    const id = randomHex(16);
     await accounts.createPayment(id, account.id, account.email, body.pass, pass.amount);
     const origin = new URL(request.url).origin;
     const response = await fetch('https://api.sumup.com/v0.1/checkouts', {
@@ -386,7 +417,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
       headers: { authorization: `Bearer ${env.SUMUP_API_KEY}`, 'content-type': 'application/json' },
       body: JSON.stringify({
         checkout_reference: id,
-        amount: passPounds(body.pass),
+        amount: pass.amount / 100,
         currency: 'GBP',
         merchant_code: env.SUMUP_MERCHANT_CODE,
         description: pass.description,
@@ -406,6 +437,11 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     await accounts.setPaymentReference(id, checkout.id);
     return json({ url: checkout.hosted_checkout_url });
   }
+  if (path === '/api/admin/weekly-report' && request.method === 'GET') {
+    const token = sessionToken(request);
+    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
+    return json(await accounts.weeklyReport(Date.now() - 7 * 24 * 60 * 60_000));
+  }
   if (path === '/api/payments/status' && request.method === 'GET') {
     const account = await currentAccount(request, env);
     if (!account) return json({ error: 'Sign in to check your pass.' }, 401);
@@ -420,7 +456,25 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     const verified = await verifySumupCheckout(payment, payment.providerRef, env);
     if (verified === null) return json({ error: 'Could not confirm payment with SumUp.' }, 503);
     if (verified === 'invalid') return json({ error: 'Payment details did not match.' }, 502);
+    if (verified === 'paid') await notifyPaid(env, accounts, payment.providerRef);
     return json({ status: verified });
+  }
+  if (path === '/api/admin/prices' && request.method === 'GET') {
+    const token = sessionToken(request);
+    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
+    return json(await accounts.getPrices());
+  }
+  if (path === '/api/admin/prices' && request.method === 'POST') {
+    const token = sessionToken(request);
+    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
+    const body = await request.json().catch(() => null) as { game?: unknown; lifetime?: unknown } | null;
+    const prices = { game: Number(body?.game), lifetime: Number(body?.lifetime) };
+    if (![prices.game, prices.lifetime].every((amount) => Number.isSafeInteger(amount) && amount >= 0 && amount <= 100000)) {
+      return json({ error: 'Prices must be whole pence from £0 to £1,000.' }, 400);
+    }
+    await accounts.setPrice('game', prices.game);
+    await accounts.setPrice('lifetime', prices.lifetime);
+    return json(prices);
   }
   if (path === '/api/admin/stats' && request.method === 'GET') {
     const token = sessionToken(request);
@@ -474,7 +528,27 @@ function newCode(): string {
   return code;
 }
 
+async function sendWeeklyReport(env: Env) {
+  if (!env.ADMIN_EMAIL || !env.RESEND_API_KEY) return;
+  const report = await env.ACCOUNTS.getByName('global').weeklyReport(Date.now() - 7 * 24 * 60 * 60_000);
+  const lifetime = report.lifetime.length
+    ? report.lifetime.map((p) => `${p.email} (£${(p.amount / 100).toFixed(2)})`).join('\n')
+    : 'None';
+  const text = [
+    `${SITE_NAME} weekly report`,
+    `Signups: ${report.signups}`,
+    `Games played: ${report.games}`,
+    `Amount earned: £${(report.earned / 100).toFixed(2)}`,
+    '', 'Paid lifetime passes:', lifetime,
+  ].join('\n');
+  const html = `<h1>${SITE_NAME} weekly report</h1><ul><li>Signups: ${report.signups}</li><li>Games played: ${report.games}</li><li>Amount earned: £${(report.earned / 100).toFixed(2)}</li></ul><h2>Paid lifetime passes</h2><pre>${lifetime}</pre>`;
+  await sendEmail(env, env.ADMIN_EMAIL, `${SITE_NAME} weekly report`, text, html);
+}
+
 export default {
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(sendWeeklyReport(env));
+  },
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -485,7 +559,7 @@ export default {
       const origin = request.headers.get('origin');
       if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
       if (['/api/auth/start', '/api/auth/verify', '/api/auth/forgot', '/api/auth/reset',
-        '/api/account/password', '/api/payments/checkout'].includes(path)
+        '/api/account/password', '/api/payments/checkout', '/api/payments/status'].includes(path)
         && await tooMany(request, env.AUTH, 'auth')) return json({ error: 'Too many attempts. Wait a minute.' }, 429);
       const auth = await authApi(request, env, path);
       if (auth) return auth;
@@ -511,6 +585,8 @@ export default {
     }
 
     if (path === '/api/games' && request.method === 'POST') {
+      const origin = request.headers.get('origin');
+      if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
       if (await tooMany(request, env.LIMITER, 'games')) return json({ error: 'Too many games. Wait a minute.' }, 429);
       const body = (await request.json().catch(() => ({}))) as { practice?: unknown };
       const practice = body?.practice === true;
@@ -533,6 +609,7 @@ export default {
     const match = path.match(/^\/api\/games\/([A-Z]+)(?:\/(ws|loc|leave))?$/);
     if (match && isCode(match[1])) {
       if (match[2] !== 'loc' && (await tooMany(request, env.DOOR, 'door'))) return json({ error: 'Too many tries. Wait a minute.' }, 429);
+      if (match[2] === 'loc' && (await tooMany(request, env.DOOR, 'location'))) return json({ error: 'Too many location updates. Wait a minute.' }, 429);
       const room = env.GAMES.getByName(match[1]);
       if (match[2] === 'ws') {
         if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'Expected a WebSocket.' }, 426);

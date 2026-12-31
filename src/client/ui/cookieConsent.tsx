@@ -5,7 +5,7 @@ type Consent = 'accept' | 'reject';
 
 function storedConsent(): Consent | null {
   try {
-    const stored = localStorage.getItem('cookie-consent');
+    const stored = localStorage.getItem('skiddadle.cookie-consent');
     return stored === 'accept' || stored === 'reject' ? stored : null;
   } catch {
     return null;
@@ -24,7 +24,7 @@ export function CookieConsent({ onAccept, later }: { onAccept: () => void; later
 
   const decide = (value: Consent) => {
     try {
-      localStorage.setItem('cookie-consent', value);
+      localStorage.setItem('skiddadle.cookie-consent', value);
     } catch {
       // Storage off: the choice still applies for this visit.
     }

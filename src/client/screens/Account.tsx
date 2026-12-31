@@ -52,8 +52,8 @@ const cleanAddress = () => {
   if (new URLSearchParams(location.search).has('payment')) history.replaceState(history.state, '', location.pathname);
 };
 
-/** Every two seconds for a minute. After that whoever is waiting can ask again. */
-const TRIES = 30;
+/** Seconds between asking. The server takes 5 of these a minute and turns down the rest. After the last, whoever is waiting can ask again. */
+const WAITS = [3, 7, 15, 30, 20];
 
 function usePayment(): [Payment | null, () => void] {
   const [payment, setPayment] = useState<Payment | null>(() => (!returned ? null : returned.cancelled ? 'cancelled' : 'checking'));
@@ -87,11 +87,11 @@ function usePayment(): [Payment | null, () => void] {
         // No signal, or signed out in between. The next try may do better.
       }
       if (!here) return;
-      if (tries >= TRIES || !reference) {
+      if (tries > WAITS.length || !reference) {
         void refreshAccount(true).catch(() => {});
         return settle('late');
       }
-      timer = setTimeout(check, 2000);
+      timer = setTimeout(check, WAITS[tries - 1] * 1000);
     };
     void check();
     return () => {

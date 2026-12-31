@@ -71,6 +71,7 @@ export function Home() {
   const returning = !!code && link !== 'idle' && !!net.token(code);
 
   const make = async (name: string, practice: boolean) => {
+    if (busy) return;
     setProblem('');
     setBusy(true);
     try {
@@ -105,7 +106,9 @@ export function Home() {
           <p className="lede">Hide and seek, all over town.</p>
         </header>
         <section ref={card} className="home-card">
-          {(bye || problem) && <p className="notice" role="alert">{problem || bye}</p>}
+          {(bye || problem) && <div className="notice"><p role="alert">{problem || bye}</p>
+            {bye && !problem && <IconButton icon="close" label="Dismiss" className="small" onClick={() => net.dismissBye()} />}
+          </div>}
           {blind ? <NoMap /> : returning ? (
             <div className="rejoin">
               <p role="status">Getting you back into <b className="code">{code}</b></p>
@@ -123,7 +126,7 @@ export function Home() {
               <button type="button" className="slab" disabled={busy} onClick={() => setOpen('join')}>Join a game</button>
             </div>
             <nav className="home-links">
-              <button type="button" className="text-button" disabled={busy} onClick={() => make(savedName() || 'Player 1', true)}>Play against bots</button>
+              <button type="button" className="text-button" disabled={busy} onClick={() => void make(savedName() || 'Player 1', true)}>Play against bots</button>
               <IconButton icon="person" label={account ? `Signed in as ${account.name}` : ACCOUNT_TITLE} onClick={() => setOpen('account')} />
               <IconButton icon="more" label="More" onClick={() => setOpen('more')} />
             </nav>
@@ -140,7 +143,10 @@ export function Home() {
       {open === 'more' && <Sheet title="More" onClose={() => setOpen(null)}>
         <button type="button" className="menu-row" onClick={() => setOpen('help')}>How to play <Icon name="chevron" turn={-90} /></button>
         {iPhoneBrowser && <button type="button" className="menu-row" onClick={() => setOpen('iphone')}>iPhone app <Icon name="chevron" turn={-90} /></button>}
-        {APK_URL && <a className="menu-row" href={androidAppLink(APK_URL)}>Open or get the Android app <Icon name="save" /></a>}
+        {APK_URL && <>
+          <a className="menu-row" href={androidAppLink()}>Open the Android app <Icon name="chevron" turn={-90} /></a>
+          <a className="menu-row" href={APK_URL} download>Download the Android app <Icon name="save" /></a>
+        </>}
         {LEGAL_MENU.map(({ href, label }) => (
           <a key={href} className="menu-row" href={href} target="_blank" rel="noopener noreferrer">{label}</a>
         ))}
@@ -304,7 +310,7 @@ function JoinForm({ code }: { code: string }) {
         setGame(found);
         if (!found) setProblem(`There is no game with the code ${code}. Check it with the host.`);
       },
-      () => {},
+      (error) => setProblem(explain(error)),
     );
   }, [code]);
   const join = (e: FormEvent) => {
