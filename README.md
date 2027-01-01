@@ -107,7 +107,7 @@ It does not update by itself. With a Cloudflare token for that account in `CLOUD
 node scripts/skidaddle.mjs --deploy
 ```
 
-Its legal pages name whoever runs it, in place of the main site's address. That email address is the secret `CONTACT` of the Worker, set in Cloudflare under **Settings**, **Variables and secrets**. Without `--deploy` it only builds and checks.
+Its legal pages name whoever runs it, in place of the main site's address. That email address is the secret `CONTACT` of the Worker, set in Cloudflare under **Settings**, **Variables and secrets**. Until that is saved they say that the address is coming soon, and the command only goes ahead with `--without-contact` added. Without `--deploy` it only builds and checks.
 
 ## What updates by itself
 

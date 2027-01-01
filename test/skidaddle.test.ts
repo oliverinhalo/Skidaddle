@@ -55,5 +55,7 @@ describe('the files of the second site', () => {
     expect(await (await page()).text()).toBe('Email: me@example.com.');
     const again = await page({ headers: { 'if-none-match': '"Email: {{contact}}."' } });
     expect([again.status, again.headers.get('etag')]).toEqual([200, null]);
+    const nobody = await serve(named, new Request('https://skidaddle.app/privacy'));
+    expect(await nobody.text()).toBe('Email: (address coming soon).');
   });
 });

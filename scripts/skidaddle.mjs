@@ -1,5 +1,5 @@
 // Builds the game for its second home, skidaddle.app, and puts it online there when asked.
-// Run with: node scripts/skidaddle.mjs [--deploy]
+// Run with: node scripts/skidaddle.mjs [--deploy [--without-contact]]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,8 +10,9 @@ const deploy = process.argv.includes('--deploy');
 const run = (...args) => execFileSync('npx', args, { stdio: 'inherit' });
 
 // The legal pages say who to write to, for people who want their data deleted. Whoever runs this site keeps that address in
-// Cloudflare, as the secret CONTACT, so it is not in here. Without it those pages would name nobody.
-if (deploy) {
+// Cloudflare, as the secret CONTACT, so it is not in here. Until it is saved those pages say that
+// it is coming soon, which has to be asked for: --without-contact. Once saved it shows at once, without another update.
+if (deploy && !process.argv.includes('--without-contact')) {
   const list = execFileSync('npx', ['wrangler', 'secret', 'list', '--config', 'wrangler.skidaddle.jsonc', '--format', 'json'], { encoding: 'utf8' });
   if (!JSON.parse(list.slice(list.indexOf('['))).some(({ name }) => name === 'CONTACT')) {
     console.error('Save the email address that people should write to about this site as the secret CONTACT of the Worker first.');

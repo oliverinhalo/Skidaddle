@@ -41,6 +41,6 @@ export async function serve(files: Record<string, File>, request: Request, conta
   headers.set('content-type', file.type);
   if (request.method === 'HEAD') return new Response(null, { headers });
   if (!file.named) return new Response(file.body, { headers });
-  const who = contact.trim().replace(/[<>&"]/g, '');
+  const who = contact.trim().replace(/[<>&"]/g, '') || '(address coming soon)';
   return new Response((await new Response(file.body).text()).replaceAll('{{contact}}', () => who), { headers });
 }
