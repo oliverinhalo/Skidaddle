@@ -81,6 +81,8 @@
 .line-box li b .icon { color: var(--soft); }
 .line-box time { color: var(--soft); font-size: var(--t-small); }
 .line-box li > p:last-child { grid-column: 2 / -1; line-height: 1.35; overflow-wrap: anywhere; }
+.line-box .waiting > :not(small) { opacity: 0.6; }
+.line-box .waiting > small { color: var(--soft); font-size: var(--t-small); }
 .line-box .mark { width: 14px; height: 14px; }
 .line-box .mark.out { height: 3px; }
 .turned { grid-column: 1 / -1; margin: var(--s2) 0 var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); color: var(--soft); font-size: var(--t-small); }

@@ -15,6 +15,9 @@ const ARRIVED = 20_000;
 const SAVE_EVERY = 15_000;
 /** Longer than any game. */
 const MOST = 3000;
+/** In a letter: fewer are not worth it, as each says where we are by itself, and more would take too long to go. */
+const FEW = 8;
+const MANY = 60;
 
 interface Kept {
   code: string;
@@ -37,6 +40,8 @@ class Trail {
       this.steps = this.steps.filter(([at]) => at > until);
       this.save();
     };
+    // The oldest first, as many as go in one. What is kept is told apart by its time, so the rest goes in the next.
+    net.cargo.push(() => (this.steps.length >= FEW && net.get().code === this.code ? { steps: this.steps.slice(0, MANY) } : {}));
     let { link } = net.get();
     net.subscribe(() => {
       const before = link;

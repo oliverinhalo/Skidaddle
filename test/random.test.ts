@@ -147,6 +147,7 @@ function overhears(game: Game, p: Player, e: GameEvent) {
   if (e.kind === 'looted' && (e.side === 'runners') !== runner && (e.id || e.what)) wrong();
   if ((e.kind === 'taken' && e.id && !runner) || (e.kind === 'vip' && !runner && !isReferee(p, game.d.phase))) wrong();
   if (e.kind === 'freed' && e.by && !runner) wrong();
+  if (e.kind === 'found' && runner && e.id !== p.id) wrong();
   if (e.kind === 'freeing' && (!runner || (e.by && e.id === p.id))) wrong();
   if (e.kind === 'squeak' && e.loud && !runner) wrong();
   if ((e.kind === 'claimed' && e.id !== p.id) || (e.kind === 'asks' && game.d.hostId !== p.id)) wrong();
@@ -235,13 +236,23 @@ function play(seed: number) {
   /** Checked at once, because a moment later somebody may have changed sides. */
   const hear = () => {
     const news = game.outbox.splice(0);
-    const moved = new Set(news.flatMap(({ event: e }) => (e.kind === 'caught' ? [e.id] : e.kind === 'it' || e.kind === 'found' ? [e.id, e.by] : e.kind === 'swapped' ? [e.hunter, e.runner] : [])));
+    const moved = new Set(news.flatMap(({ event: e }) => (e.kind === 'caught' ? [e.id] : e.kind === 'it' || e.kind === 'spotted' ? [e.id, e.by] : e.kind === 'swapped' ? [e.hunter, e.runner] : [])));
     const all = news.some(({ event }) => event.kind === 'sides');
     for (const { to, event } of news) {
       const p = game.player(to);
       numbers(event);
       if (p && game.running && !all && !moved.has(to)) overhears(game, p, event);
     }
+  };
+  /** Without signal they stood somewhere for a while, and quite likely at a spot that is worth it. */
+  const away = (p: Player) => {
+    const spots = [...(game.d.objectives?.open ?? []), ...game.d.players.flatMap((q) => q.wait?.spot ?? [])];
+    const spot = spots.length && d.chance(0.7) ? d.pick(spots) : near();
+    const from = now - d.upTo(200) * 1000;
+    const steps = Array.from({ length: d.upTo(30) }, (_, i) => [from + i * 5000, ...Object.values(offset(spot, d.next(), d.next() * 360))] as [number, number, number]);
+    done.push(`${Math.round((now - START) / 1000) % 1e6} ${p.name} was away, and took ${steps.length} steps`);
+    game.fillIn(p.id, d.chance(0.05) ? (junk(d) as never) : steps, now);
+    hear();
   };
   const people = () => game.d.players.filter((p) => !p.bot && !p.left);
   const check = () => {
@@ -286,7 +297,13 @@ function play(seed: number) {
         for (const p of people()) {
           if (!p.online) {
             if (d.chance(0.05)) game.setOnline(p.id, true, now);
-            continue;
+            // A letter gets through now and then, with where they have been and what they did meanwhile.
+            else if (!d.chance(0.1)) continue;
+            away(p);
+            if (!p.online) {
+              if (d.chance(0.5) && game.player(p.id)) act(p, Object.assign(move(d, game, p, near), { ago: d.upTo(90) }));
+              continue;
+            }
           }
           if (d.chance(0.004)) game.setOnline(p.id, false, now);
           // Hunters go for a runner, runners go anywhere, and every now and then somebody jumps.

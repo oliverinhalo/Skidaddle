@@ -1,13 +1,18 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  type Answer,
   CODE_ALPHABET,
   CODE_LENGTH,
   type Channel,
   type ClientMsg,
   type GameInfo,
+  LETTER_PART,
+  type Letter,
+  type Line,
   MAX_PLAYERS,
   type Replay,
   type Role,
+  type Sent,
   type ServerMsg,
   type StateMsg,
   type Track,
@@ -756,10 +761,11 @@ async function api(request: Request, env: Env, url: URL, path: string): Promise<
     return json({ error: 'Could not make a game. Try again.' }, 503);
   }
 
-  const match = path.match(/^\/api\/games\/([A-Z]+)(?:\/(ws|loc|leave))?$/);
+  const match = path.match(/^\/api\/games\/([A-Z]+)(?:\/(ws|loc|letter|leave))?$/);
   if (match && isCode(match[1])) {
-    if (match[2] !== 'loc' && (await tooMany(request, env.DOOR, 'door'))) return json({ error: 'Too many tries. Wait a minute.' }, 429);
-    if (match[2] === 'loc' && (await tooMany(request, env.DOOR, 'location'))) return json({ error: 'Too many location updates. Wait a minute.' }, 429);
+    const moving = match[2] === 'loc' || match[2] === 'letter';
+    if (!moving && (await tooMany(request, env.DOOR, 'door'))) return json({ error: 'Too many tries. Wait a minute.' }, 429);
+    if (moving && (await tooMany(request, env.DOOR, 'location'))) return json({ error: 'Too many location updates. Wait a minute.' }, 429);
     const room = env.GAMES.getByName(match[1]);
     if (match[2] === 'ws') {
       if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'Expected a WebSocket.' }, 426);
@@ -772,6 +778,10 @@ async function api(request: Request, env: Env, url: URL, path: string): Promise<
     const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
     if (match[2] === 'leave' && request.method === 'POST') {
       return (await room.leave(token)) ? json({ ok: true }) : json({ error: 'Unknown player.' }, 401);
+    }
+    if (match[2] === 'letter' && request.method === 'POST') {
+      const answer = await room.letter(token, await bodyOf(request, MAX_LETTER));
+      return answer ? json(answer) : json({ error: 'Unknown player.' }, 401);
     }
     if (match[2] === 'loc' && request.method === 'POST') {
       const loc = await bodyOf(request);
@@ -804,6 +814,8 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 const TICK = 1000;
+/** A phone on a poor line hears where people are once in this many ticks. */
+const WEAK_TICKS = 4;
 const SAVE_EVERY = 10_000;
 /** Changes closer together than this share one write, and one message to each phone. */
 const SAVE_GAP = 1000;
@@ -811,6 +823,8 @@ const TELL_GAP = 200;
 /** With nobody connected and nothing heard for this long, the clock stops until somebody is back. */
 const EMPTY_AFTER = 60_000;
 const MAX_MESSAGE = 8192;
+/** As many steps as there can be in one message, and some messages besides. */
+const MAX_LETTER = 24_000;
 /** Steps of a route closer together than this are the same one twice. */
 const STEP_GAP = 2500;
 /** Per connection, per second. Far more than the app ever sends. */
@@ -841,6 +855,12 @@ interface Talk {
 }
 
 /** One of these per game code. Holds the sockets, the clock and the storage. */
+/** Where the answer to something goes: down the line it came by, or into the reply to a letter. */
+type Back = WebSocket | ((problem: string) => void);
+
+/** What a phone does not have yet. A line that was still growing when it lost its signal comes again. */
+const linesSince = (lines: Line[], since: unknown) => (typeof since === 'number' ? lines.filter((l) => l.id > since) : lines);
+
 export class GameRoom extends DurableObject<Env> {
   private game: Game | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -853,6 +873,9 @@ export class GameRoom extends DurableObject<Env> {
   private views = new WeakMap<WebSocket, string>();
   /** The live positions each phone was last sent. */
   private shown = new WeakMap<WebSocket, string>();
+  /** Phones on a poor line, which are told where people are less often. */
+  private weak = new WeakSet<WebSocket>();
+  private ticks = 0;
   private rates = new WeakMap<WebSocket, { second: number; count: number }>();
   /** By player. */
   private talks = new Map<string, Talk>();
@@ -941,6 +964,28 @@ export class GameRoom extends DurableObject<Env> {
     return true;
   }
 
+  /** Everything somebody has to say and to know in one request, when they cannot keep a line open. */
+  async letter(token: string, letter: unknown): Promise<Answer | null> {
+    const p = token && this.game?.d.players.find((q) => q.token === token);
+    if (!p) return null;
+    const now = Date.now();
+    const { loc, heard, steps, sent, since } = (letter ?? {}) as Letter;
+    const problems: string[] = [];
+    const turnedDown = (why: string) => void problems.push(why);
+    if (!p.online) p.offlineAt = now;
+    if (loc) this.apply(() => this.game!.handle(p.id, { t: 'loc', lat: loc.lat, lng: loc.lng, acc: loc.acc }, now));
+    if (heard) this.apply(() => this.game!.handle(p.id, { t: 'heard', heard }, now));
+    const kept = Array.isArray(steps) && steps.length ? this.fillIn(p.id, steps, now) : undefined;
+    for (const m of Array.isArray(sent) ? sent.slice(0, LETTER_PART) : []) {
+      if (m && typeof m === 'object') await this.act(p.id, m, now, turnedDown);
+    }
+    const { game } = this;
+    // The game can have ended meanwhile, or they have left it with this.
+    const me = game?.player(p.id);
+    if (!game || me?.token !== token) return null;
+    return { state: game.viewFor(me, now), lines: linesSince(game.linesFor(me), since), got: me.got ?? 0, kept, problems };
+  }
+
   /** For someone who left with no signal, and whose phone can only say so later. */
   async leave(token: string): Promise<boolean> {
     const p = token && this.game?.d.players.find((q) => q.token === token);
@@ -966,7 +1011,7 @@ export class GameRoom extends DurableObject<Env> {
     if ((typeof raw === 'string' ? raw.length : raw.byteLength) > MAX_MESSAGE) return ws.close(1009, 'too big');
     if (typeof raw !== 'string') return this.passOn(ws, raw);
     if (this.flooding(ws)) return;
-    let m: ClientMsg;
+    let m: Sent;
     try {
       m = JSON.parse(raw);
     } catch {
@@ -984,30 +1029,54 @@ export class GameRoom extends DurableObject<Env> {
       if (replay) this.send(ws, { t: 'replay', replay });
       return;
     }
-    if (m.t === 'trail') return this.fillIn(ws, id, m.steps, now);
+    if (m.t === 'trail') {
+      const until = this.fillIn(id, m.steps, now, ws);
+      if (until !== undefined) this.send(ws, { t: 'kept', until });
+      return;
+    }
+    if (m.t === 'line') return void (m.weak === true ? this.weak.add(ws) : this.weak.delete(ws));
     if (m.t === 'talk') return this.apply(() => (m.on === true ? this.startTalk(ws, id, m.to) : this.endTalk(id)), ws);
+    await this.act(id, m, now, ws);
+    if (Number.isSafeInteger(m.n)) this.send(ws, { t: 'got', n: m.n! });
+
+    // Everyone else can wait a moment, but the next tap goes on from what this one did.
+    const p = this.game?.player(id);
+    if (p && this.game!.dirty && m.t !== 'loc' && m.t !== 'leave') this.show(ws, p, now);
+  }
+
+  /** One thing somebody did, whichever way it got here. */
+  private async act(id: string, m: Sent, now: number, back: Back) {
+    const who = this.game?.player(id);
+    if (!this.game || !who) return;
+    if (Number.isSafeInteger(m.n)) {
+      // It is here already, and only the answer never got there.
+      if (m.n! <= (who.got ?? 0)) return;
+      who.got = m.n;
+    }
     if (m.t === 'start' && this.game.d.hostId === id && this.game.d.phase === 'lobby' && !this.game.startBlocker()) {
       const passProblem = await this.startPassProblem();
-      if (passProblem) return this.send(ws, { t: 'error', msg: passProblem });
-      if (!this.game) return ws.close(4004, 'gone');
+      if (passProblem) return this.refuse(back, passProblem);
+      if (!this.game) return;
     }
-    this.apply(() => this.game!.handle(id, m, now), ws);
+    this.apply(() => this.game!.handle(id, m, now), back);
 
     const target = m.t === 'leave' ? id : m.t === 'kick' ? m.id : null;
     if (target && !this.game.player(target)?.online) this.seeOut(target, m.t === 'kick' ? 'kicked' : 'gone');
-
-    // Everyone else can wait a moment, but the next tap goes on from what this one did.
-    const p = this.game.player(id);
-    if (p && this.game.dirty && m.t !== 'loc' && m.t !== 'leave') this.show(ws, p, now);
   }
 
-  /** Someone is back who had no signal for a while. If the game is over by now, everyone's replay is missing a piece. */
-  private fillIn(ws: WebSocket, id: string, steps: Track, now: number) {
+  /**
+   * Someone is back who had no signal for a while. If the game is over by now, everyone's replay is missing a piece.
+   * Says up to when the steps were that have arrived.
+   */
+  private fillIn(id: string, steps: Track, now: number, back?: Back): number | undefined {
     let used = 0;
-    this.apply(() => void (used = this.game!.fillIn(id, steps, now)), ws);
+    this.apply(() => void (used = this.game!.fillIn(id, steps, now)), back);
+    if (used) this.passOnSteps();
     const until = Array.isArray(steps) ? Number(steps.at(-1)?.[0]) : NaN;
-    if (Number.isFinite(until)) this.send(ws, { t: 'kept', until });
-    if (!used) return;
+    return Number.isFinite(until) ? until : undefined;
+  }
+
+  private passOnSteps() {
     this.saveSoon();
     const replay = this.replay();
     if (!replay) return;
@@ -1067,8 +1136,8 @@ export class GameRoom extends DurableObject<Env> {
         await this.ctx.storage.put('accountPlayers', this.accountPlayers);
       }
       ws.serializeAttachment({ id: p.id, accountId: this.accountPlayers[p.id] ?? null });
-      this.send(ws, { t: 'welcome', id: p.id, token: p.token });
-      this.sendLines(ws, p);
+      this.send(ws, { t: 'welcome', id: p.id, token: p.token, got: p.got ?? 0 });
+      this.sendLines(ws, p, m.since);
       this.apply(() => {
         game.setOnline(p.id, true, now);
         game.dirty = true;
@@ -1087,8 +1156,8 @@ export class GameRoom extends DurableObject<Env> {
     }
   }
 
-  private sendLines(ws: WebSocket, p: Player) {
-    const lines = this.game!.linesFor(p);
+  private sendLines(ws: WebSocket, p: Player, since?: number) {
+    const lines = linesSince(this.game!.linesFor(p), since);
     const said = lines.filter((l) => l.said);
     this.send(ws, { t: 'lines', lines: lines.filter((l) => !l.said) });
     if (said.length) this.send(ws, { t: 'said', lines: said });
@@ -1236,8 +1305,14 @@ export class GameRoom extends DurableObject<Env> {
 
   // ---- plumbing --------------------------------------------------------------
 
+  /** Tells whoever asked why not. */
+  private refuse(back: Back, msg: string) {
+    if (typeof back === 'function') back(msg);
+    else this.send(back, { t: 'error', msg });
+  }
+
   /** Runs one change, then delivers whatever it caused. */
-  private apply(change: () => void, ws?: WebSocket) {
+  private apply(change: () => void, back?: Back) {
     const game = this.game!;
     try {
       // The clock stops while nobody is here, so catch up first.
@@ -1245,7 +1320,7 @@ export class GameRoom extends DurableObject<Env> {
       change();
     } catch (e) {
       if (!(e instanceof Refused)) throw e;
-      if (ws) this.send(ws, { t: 'error', msg: e.message });
+      if (back) this.refuse(back, e.message);
     }
     if (game.clearTracks) {
       game.clearTracks = false;
@@ -1326,11 +1401,17 @@ export class GameRoom extends DurableObject<Env> {
     if (!game?.running) return this.stop();
     const now = Date.now();
     this.apply(() => game.advance(now));
+    this.ticks++;
     if (game.moved) {
       game.moved = false;
       for (const [socket, id] of this.sockets()) {
         const p = game.player(id);
         if (!p) continue;
+        if (this.ticks % WEAK_TICKS && this.weak.has(socket)) {
+          // They get it at the next turn, also if nobody takes another step.
+          game.moved = true;
+          continue;
+        }
         // Hunters mostly have nobody to see, and every message wakes a phone's radio.
         const live = game.liveFor(p);
         const text = JSON.stringify(live);
@@ -1381,6 +1462,7 @@ export class GameRoom extends DurableObject<Env> {
     if (settings.infection) modes.push('infection');
     if (settings.autoCatch) modes.push('automatic catches');
     if (settings.swap) modes.push('sides change');
+    if (settings.patchy) modes.push('poor signal');
     await this.env.ACCOUNTS.getByName('global').recordModes(runId, day, modes);
 
     const people = game.d.players.filter((p) => !p.bot);

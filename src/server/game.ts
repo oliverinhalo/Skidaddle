@@ -1,8 +1,6 @@
 import { type LatLng, bearing, distance, offset } from '../shared/geo';
 import {
   BOT_TAG_RANGE,
-  CLAIM_ASK,
-  CLAIM_JUDGE,
   CLAIM_RANGE,
   CLAIM_WAIT,
   type CatchHow,
@@ -21,6 +19,7 @@ import {
   type Happening,
   LAST_TEAM,
   LINE_LENGTH,
+  LONGEST_WAIT,
   type Lead,
   type Line,
   type LivePositions,
@@ -49,16 +48,20 @@ import {
   SAYINGS,
   SWAP_SAFE,
   type Saying,
+  type Sent,
   type Side,
   type StateMsg,
   TAG_SAFE,
   TOUCH_DBM,
   TRAIL_PART,
+  type Track,
   type Turn,
   WARM_DBM,
   type Waiting,
   type Warmth,
+  askTime,
   isReferee,
+  judgeTime,
   newest,
 } from '../shared/protocol';
 import { DEFAULTS, type Settings, huntersFor, infectionOn, mergeSettings, objectivesFor, playersNeeded, rescueOn, vipOn } from '../shared/settings';
@@ -66,6 +69,7 @@ import { TEAM_NAMES, type Team, newTeams } from '../shared/teams';
 import {
   type Zone,
   type ZonePlan,
+  type ZoneState,
   checkZone,
   edgeAt,
   inPlay,
@@ -82,6 +86,13 @@ import { wayRound } from './wayRound';
 const PING_HISTORY = 5;
 const LOST_AFTER = 60_000;
 const HOST_GRACE = 90_000;
+/** In a game on poor signal: the same, and how old a position may be for the time outside the zone to go on counting. */
+const HOST_GRACE_PATCHY = 300_000;
+const EDGE_FRESH = 10_000;
+/** Steps a phone kept are five seconds apart. With more than this in between, nobody knows where it was. */
+const STEP_BREAK = 15_000;
+/** There is no saying how good the GPS was for those, so this is allowed for it, in metres. */
+const STEP_VAGUE = 5;
 const KEEP_RESULTS = 6 * 3600_000;
 const KEEP_IDLE = 24 * 3600_000;
 const TAG_TRIES = 5;
@@ -204,6 +215,10 @@ export interface Player {
   warmth: Warmth | null;
   /** Freeze tag: who is right beside them, and for how long, in milliseconds. */
   thaw: { by: string; held: number } | null;
+  /** The last of their numbered messages that got here. */
+  got?: number;
+  /** In a game on poor signal: their phone had gone quiet at the last ping, so they are pinged when it is back. */
+  owed?: boolean;
 }
 
 /** `held` is in milliseconds here. */
@@ -225,7 +240,7 @@ export interface Speech extends Omit<Line, 'text' | 'said'> {
 }
 
 /** What is kept of someone whose phone was asleep when the next round was set up. */
-type Away = Pick<Player, 'id' | 'token' | 'name' | 'points' | 'hunts' | 'team' | 'pin'>;
+type Away = Pick<Player, 'id' | 'token' | 'name' | 'points' | 'hunts' | 'team' | 'pin' | 'got'>;
 
 export interface GameData {
   code: string;
@@ -308,6 +323,8 @@ export class Game {
   tracks: Step[] = [];
   /** How much each phone has sent of where it was without signal, so that nobody can fill the storage. */
   private filled = new Map<string, number>();
+  /** Whose time outside the zone stands still, because their phone cannot be reached. */
+  private unheard = new Set<string>();
   /** Something beyond live positions changed, so everyone needs a fresh state. */
   dirty = false;
   /** Somebody is not where they were. */
@@ -644,11 +661,13 @@ export class Game {
 
   // ---- messages --------------------------------------------------------------
 
-  handle(id: string, m: ClientMsg, now: number) {
+  handle(id: string, m: ClientMsg & Pick<Sent, 'ago'>, now: number) {
     const p = this.player(id);
     if (!p) return;
     const { d } = this;
     d.touchedAt = now;
+    // Without a line that stays open, but not gone.
+    if (!p.online) p.offlineAt = now;
     const host = () => {
       if (d.hostId !== id) throw new Refused('Only the host can do that.');
     };
@@ -697,6 +716,11 @@ export class Game {
         return this.leave(id, now);
       case 'settings':
         host();
+        // Nobody knows how poor the signal is until they are out there.
+        if (this.running && Object.keys(m.patch ?? {}).join() === 'patchy') {
+          d.settings = mergeSettings(d.settings, m.patch);
+          break;
+        }
         lobby();
         this.change(m.patch);
         break;
@@ -897,7 +921,7 @@ export class Game {
         break;
       }
       case 'text':
-        return this.write(p, m.to, m.text, now);
+        return this.write(p, m.to, m.text, now - Math.min(LONGEST_WAIT, Math.max(0, Number(m.ago) || 0)) * 1000);
       case 'ask': {
         const { asking, speakers } = d.floor;
         if (m.on !== true) {
@@ -957,6 +981,7 @@ export class Game {
     return was;
   }
 
+  /** `now` is when they wrote it, however long it then took to get here. */
   private write(p: Player, to: Channel, said: unknown, now: number) {
     const { d } = this;
     if (to !== 'team' && to !== 'all') return;
@@ -1187,6 +1212,7 @@ export class Game {
       p.idle = 0;
       p.latecomer = false;
       p.it = s.play === 'tag' && p.role !== 'out' ? { time: 0, since: null } : null;
+      delete p.owed;
       p.tag = p.role === 'runner' ? this.freeTag() : '';
       p.fix = p.bot ? { ...this.randomSpot(now), acc: 5, at: now } : null;
     }
@@ -1258,7 +1284,7 @@ export class Game {
     for (const p of d.players) if (p.hunted || (p.startRole === 'hunter' && d.settings.play !== 'tag')) p.hunts++;
     d.away = [...d.players.filter((p) => !p.online && !p.bot && !p.left), ...d.away]
       .slice(0, MAX_PLAYERS)
-      .map(({ id, token, name, points, hunts, team, pin }) => ({ id, token, name, points, hunts, team, pin }));
+      .map(({ id, token, name, points, hunts, team, pin, got }) => ({ id, token, name, points, hunts, team, pin, got }));
     d.phase = 'lobby';
     d.plan = null;
     d.drop = null;
@@ -1287,6 +1313,7 @@ export class Game {
         battery: p.battery,
         stops: p.stops,
         team: p.team,
+        got: p.got,
       }));
     this.clearTracks = true;
     this.tracks = [];
@@ -1296,7 +1323,7 @@ export class Game {
   advance(now: number) {
     const { d } = this;
     const host = this.player(d.hostId);
-    if (host && !host.online && now - host.offlineAt >= HOST_GRACE) {
+    if (host && !host.online && now - host.offlineAt >= this.hostGrace) {
       const before = d.hostId;
       this.passHost(before);
       if (d.hostId !== before) this.dirty = true;
@@ -1358,13 +1385,17 @@ export class Game {
     this.moveClaims(now);
     this.moveGrabs(now);
     if (!this.running) return;
-    this.checkEdges(now);
+    this.checkEdges(dt * 1000, now);
     this.checkWin(now);
   }
 
   private planPing(now: number) {
     const every = this.d.settings.pingEvery * 1000;
     while (this.d.nextPing <= now) this.d.nextPing += every;
+  }
+
+  private get hostGrace() {
+    return this.d.settings.patchy ? HOST_GRACE_PATCHY : HOST_GRACE;
   }
 
   /**
@@ -1449,11 +1480,15 @@ export class Game {
 
   // ---- objectives --------------------------------------------------------------
 
+  private get goalLasts() {
+    return Math.max(120_000, this.d.settings.duration * 15_000);
+  }
+
   /** Keeps a few on the map, far from each other and from `last`, and not under anyone's feet. */
   private openObjectives(now: number, last: LatLng[] = []) {
     const o = this.d.objectives;
     if (!o) return;
-    const lasts = Math.max(120_000, this.d.settings.duration * 15_000);
+    const lasts = this.goalLasts;
     while (o.open.length < Math.min(OBJECTIVES_OPEN, o.total - o.taken)) {
       const others = [...o.open, ...last];
       const room = (at: LatLng) => Math.min(Infinity, ...others.map((q) => distance(at, q)));
@@ -1605,11 +1640,20 @@ export class Game {
     }
   }
 
-  private checkEdges(now: number) {
+  private checkEdges(ms: number, now: number) {
     const { d } = this;
     const z = zoneStateAt(d.plan!, now);
     for (const p of this.having('runner')) {
       if (!p.fix) continue;
+      if (d.settings.patchy && now - p.fix.at > EDGE_FRESH) {
+        // They may be back in by now, with a phone that cannot say so.
+        if (p.outsideSince === null || p.exposed) continue;
+        p.outsideSince = Math.min(now, p.outsideSince + ms);
+        this.unheard.add(p.id);
+        continue;
+      }
+      // Their own phone counts as well, and should have the same time left.
+      if (this.unheard.delete(p.id)) this.fresh.add(p.id);
       // Give imprecise GPS the benefit of the doubt.
       const { metres, off } = edgeAt(z, p.fix, now);
       const outside = metres < -Math.min(20, p.fix.acc / 2);
@@ -1651,6 +1695,7 @@ export class Game {
         this.note({ kind: 'ghost', id: p.id }, now);
         continue;
       }
+      if (p.role === 'runner') p.owed = d.settings.patchy && armed !== 'decoy' && (!p.fix || now - p.fix.at > HOLD_FRESH);
       const at = armed === 'decoy' ? p.decoyAt : p.fix;
       if (!at) {
         if (p.role === 'runner') unseen.add(p.id);
@@ -1667,6 +1712,20 @@ export class Game {
     if (d.settings.compassOnly) for (const p of this.having('hunter')) p.lead = this.leadFor(p, now);
     this.tell({ kind: 'pinged' }, (q) => !unseen.has(q.id) && !decoys.has(q.id));
     this.tell({ kind: 'pinged', decoy: true }, (q) => decoys.has(q.id));
+    this.dirty = true;
+  }
+
+  /** In a game on poor signal: having none at a ping only puts it off, or the best hiding place would be a dead spot. */
+  private pingLate(p: Player, now: number) {
+    p.owed = false;
+    p.pings = [{ lat: round(p.fix!.lat), lng: round(p.fix!.lng), at: now, age: 0 }, ...p.pings].slice(0, PING_HISTORY);
+    if (this.d.settings.compassOnly) {
+      for (const h of this.having('hunter')) {
+        const lead = this.leadFor(h, now);
+        if (lead && (!h.lead || lead.metres < h.lead.metres)) h.lead = lead;
+      }
+    }
+    this.tell({ kind: 'found', id: p.id }, (q) => q === p || (this.side(q) !== 'runner' && this.insider(q)));
     this.dirty = true;
   }
 
@@ -1827,7 +1886,7 @@ export class Game {
       return true;
     }
     this.turn(by, 'runner', now);
-    this.sidesChanged({ kind: 'found', id: by.id, by: p.id, left: this.having('hunter').length }, now);
+    this.sidesChanged({ kind: 'spotted', id: by.id, by: p.id, left: this.having('hunter').length }, now);
     this.checkWin(now);
     return true;
   }
@@ -2052,7 +2111,7 @@ export class Game {
     }
     if (how === 'touching') return this.tagged(q, p, 'phones', now);
     if (q.bot) return this.tagged(q, p, 'near', now);
-    d.claims.push({ by: p.id, id: q.id, judge: null, said: null, metres: metres === null ? null : Math.round(metres), until: now + CLAIM_ASK });
+    d.claims.push({ by: p.id, id: q.id, judge: null, said: null, metres: metres === null ? null : Math.round(metres), until: now + askTime(d.settings.patchy) });
     this.tell({ kind: 'claimed', id: q.id, by: p.id }, (r) => r === q);
   }
 
@@ -2062,7 +2121,7 @@ export class Game {
     if (!judge) return this.settle(c, null, now);
     c.said = said;
     c.judge = judge.id;
-    c.until = now + CLAIM_JUDGE;
+    c.until = now + judgeTime(this.d.settings.patchy);
     this.tell({ kind: 'unsure', id: c.id, by: c.by, judge: judge.id }, (p) => [c.id, c.by, judge.id].includes(p.id));
     this.dirty = true;
   }
@@ -2234,6 +2293,7 @@ export class Game {
     p.heard = {};
     p.grab = null;
     p.thaw = null;
+    p.owed = false;
     p.claimAfter = 0;
     this.d.claims = this.d.claims.filter((c) => c.by !== p.id && c.id !== p.id);
   }
@@ -2354,7 +2414,9 @@ export class Game {
       this.dirty = true;
       return;
     }
-    if (!this.d.pause) this.record(p, now);
+    if (this.d.pause) return;
+    this.record(p, now);
+    if (p.owed && p.role === 'runner' && this.d.phase === 'active' && !this.timeUp(now)) this.pingLate(p, now);
   }
 
   private record(p: Player, now: number) {
@@ -2376,8 +2438,9 @@ export class Game {
   }
 
   /**
-   * Adds where a phone was while it had no signal, and says how many of its steps were of any use. This is only for looking
-   * back: nobody is caught, seen or let off by it. The clock may have been stopped meanwhile, and the phone never knew.
+   * Adds where a phone was while it had no signal, and says how many of its steps were of any use. This is for looking back:
+   * nobody is caught, seen or let off by it. Only in a game on poor signal does standing at a spot count afterwards too.
+   * The clock may have been stopped meanwhile, and the phone never knew.
    */
   fillIn(id: string, steps: unknown, now: number): number {
     const { d } = this;
@@ -2389,6 +2452,7 @@ export class Game {
     const end = (d.phase === 'ended' ? d.endedAt : d.pause?.at ?? now) - d.startedAt;
     const last = p.role === 'out' && p.caughtAt !== null ? Math.min(end, p.caughtAt - d.startedAt) : end;
     let used = 0;
+    const walked: Track = [];
     for (const step of steps.slice(0, TRAIL_PART)) {
       if (!Array.isArray(step) || !step.every(Number.isFinite)) continue;
       const [when, lat, lng] = step as [number, number, number];
@@ -2397,13 +2461,28 @@ export class Game {
       const at = this.played(when);
       if (at < 0 || at > last) continue;
       this.tracks.push([id, at, round(lat), round(lng)]);
+      walked.push([d.startedAt + at, lat, lng]);
       used++;
       // Anything older has been counted already.
       if (d.startedAt + at <= p.trackedAt) continue;
       p.trackedAt = d.startedAt + at;
       this.walk(p, { lat, lng }, 0);
     }
+    if (d.settings.patchy) this.countStays(p, walked, now);
     return used;
+  }
+
+  /** What a runner did without signal counts once it is known: an objective they stood at, or a friend they set free. */
+  private countStays(p: Player, walked: Track, now: number) {
+    const { d } = this;
+    const may = () => d.phase === 'active' && !d.pause && !this.timeUp(now) && p.role === 'runner';
+    for (const spot of [...(d.objectives?.open ?? [])]) {
+      if (may() && longestStay(walked, spot, OBJECTIVE_RANGE, spot.until - this.goalLasts) >= OBJECTIVE_HOLD) this.take(spot, [p], now);
+    }
+    for (const q of d.players) {
+      if (!may() || !q.wait?.spot || !this.mates(p, q)) continue;
+      if (longestStay(walked, q.wait.spot, RESCUE_RANGE, Math.max(q.caughtAt!, p.safeUntil)) >= RESCUE_HOLD) this.setFree(q, [p], now);
+    }
   }
 
   // ---- bots ------------------------------------------------------------------
@@ -2606,6 +2685,14 @@ export class Game {
     };
   }
 
+  /** The one after the next circle. Never more, so that nobody can plan for the last one. */
+  private zoneAhead(now: number): ZoneState | null {
+    const { plan, pause } = this.d;
+    if (!plan || !this.running) return null;
+    const next = plan.windows[zoneStateAt(plan, pause?.at ?? now).stage];
+    return next ? zoneStateAt(plan, next.reveal) : null;
+  }
+
   viewFor(viewer: Player, now: number): StateMsg {
     const { d } = this;
     const pings: StateMsg['pings'] = {};
@@ -2626,6 +2713,7 @@ export class Game {
         // The host may still go back outside, and then it is there again.
         zone: d.settings.indoors ? null : d.zone,
         live: d.plan && zoneStateAt(d.plan, d.phase === 'ended' ? d.endedAt : (d.pause?.at ?? now)),
+        ...(d.settings.patchy && { ahead: this.zoneAhead(now) }),
         hostId: d.hostId,
         startedAt: d.startedAt,
         hideUntil: d.hideUntil,
@@ -2707,9 +2795,24 @@ export class Game {
     if (this.running) return empty ? Math.max(now + 1000, pause ? pause.at + PAUSE_LIMIT : endsAt) : now + 30_000;
     const host = this.player(this.d.hostId);
     const waiting = host && !host.online && this.d.players.some((p) => p.online && !p.bot);
-    const at = waiting ? Math.min(this.expiresAt(), host.offlineAt + HOST_GRACE) : this.expiresAt();
+    const at = waiting ? Math.min(this.expiresAt(), host.offlineAt + this.hostGrace) : this.expiresAt();
     return Math.max(now + 1000, at);
   }
+}
+
+/** How long somebody stayed within a few metres of a spot, by the steps their phone wrote down, in milliseconds. */
+function longestStay(steps: Track, spot: LatLng, range: number, from: number): number {
+  let best = 0, began = 0, last = -Infinity;
+  for (const [at, lat, lng] of [...steps].sort((a, b) => a[0] - b[0])) {
+    if (at < from || distance({ lat, lng }, spot) > range + STEP_VAGUE) {
+      last = -Infinity;
+      continue;
+    }
+    if (at - last > STEP_BREAK) began = at;
+    best = Math.max(best, at - began);
+    last = at;
+  }
+  return best;
 }
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;

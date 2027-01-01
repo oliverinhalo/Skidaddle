@@ -41,7 +41,7 @@ describe('tag in words', () => {
 describe('sardines in words', () => {
   it('knows who hid, who found them, and who was last', () => {
     const players = [player('Ann', 'runner'), player('Bob', 'runner', { catches: 1 }), player('Cat', 'hunter')];
-    const log: LogEntry[] = [{ kind: 'released', at: 2000 }, { kind: 'found', id: 'Bob', by: 'Ann', left: 1, at: 61_000 }];
+    const log: LogEntry[] = [{ kind: 'released', at: 2000 }, { kind: 'spotted', id: 'Bob', by: 'Ann', left: 1, at: 61_000 }];
     const game = { ...round, play: 'sardines' as const, players, log, winners: ['Ann', 'Bob'] };
     expect(players.map((p) => fateOf(p, game))).toEqual(['Hid first', 'Found them at 1:00', 'The last one looking']);
     expect(headline(game)).toBe('Cat was last');

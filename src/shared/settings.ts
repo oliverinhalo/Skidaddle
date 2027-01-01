@@ -51,6 +51,8 @@ export interface Settings {
   play: Play;
   /** Minutes without a catch after which sides change. 0 never does that. */
   swap: number;
+  /** For places with poor signal: the rules wait for phones that cannot be reached. The host can turn it on during a game too. */
+  patchy: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -78,6 +80,7 @@ export const DEFAULTS: Settings = {
   indoors: false,
   play: 'hide',
   swap: 0,
+  patchy: false,
 };
 
 export const RANGES = {
@@ -164,8 +167,8 @@ function moved(current: Settings, patch: object): Settings {
   if (!next.indoors) next.play = 'hide';
   if (next.indoors === current.indoors && next.play === current.play) return next;
   if (next.indoors) return Object.assign(next, INDOORS[next.play]);
-  const { teams, hunters, vip, powerups, captions } = current;
-  return { ...DEFAULTS, teams, hunters, vip, powerups, captions };
+  const { teams, hunters, vip, powerups, captions, patchy } = current;
+  return { ...DEFAULTS, teams, hunters, vip, powerups, captions, patchy };
 }
 
 /** Applies untrusted changes, dropping unknown keys and clamping the rest. */

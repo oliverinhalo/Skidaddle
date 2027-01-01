@@ -50,13 +50,22 @@ The host can change the game length, number of hunters (or leave it on automatic
 - They talk to everyone, can pause the game, and decide when a hunter and a runner do not agree about a catch.
 - Nobody sees them on the map, and they score no points.
 
-Five options change the game:
+Six options change the game:
 
 - **Objectives.** Spots appear in the zone. A runner takes one by standing on it for 15 seconds. The runners win as soon as they have them all, and lose if the clock runs out first.
 - **Compass only.** Hunters never see a runner on the map. Each ping gives them just the direction and rough distance to the nearest one.
 - **Rescue.** Caught runners wait where they were caught. A friend sets one free by standing next to them for 10 seconds, and then nobody can catch them for 20. The hunters win once everyone is caught at the same time.
 - **VIP.** One runner is the VIP. The runners know who and have to keep them safe, and the hunters win the moment they catch them. The hunters only know that there is one, and each catch tells them whether that was it.
 - **Catch by staying close.** A hunter who stays right next to a runner for 5 seconds catches them, with nobody pressing anything. The runner is warned and can still get away. It is for open places, because it only goes by GPS when that is good.
+- **Poor signal.** For woods, hills and crowds. There is longer to answer a catch, and time outside the zone waits while a phone cannot be reached. Nobody hides in a dead spot for nothing either: a runner who had no signal at a ping is pinged the moment they do. An objective or a rescue that was done without signal still counts. The host can also turn it on from the menu once the game is running, and is told when that would help.
+
+**With little or no signal**, in every game:
+
+- What you do is kept and sent as soon as it can be: messages, catches, marks, answers and calls for help. The screen says what is still waiting, and tells you if something came too late.
+- The game goes on by the clock on your phone, and shows where everyone was last seen and how long ago that was.
+- Where no line stays open, everything goes back and forth in single short requests instead, which often still get through.
+- Once you are back, you are told what you missed.
+- If a call for help cannot go out, you can send where you are as a text message, which often gets through when nothing else does.
 
 To try it alone, choose **Play against bots** and tap the map to walk.
 
@@ -190,7 +199,8 @@ npm run build && npm run e2e   # whole games in real browsers
 - **Past games** stay on the phone of whoever played, and nowhere else: who won, what happened when, and that person's own route. Nobody else's route is kept.
 - **Same as last time** and **Your zones** keep the host's last game, and the last 8 zones they played in, on their own phone. A zone goes to your server only when the host picks it.
 - For places with no signal, a phone keeps what it has drawn of the zone's map for a week, offers to save the rest of a large one, and the game as it last showed it until the game is over.
-- It also keeps where you went while there was no signal, even if the page is closed, and sends it once the signal is back. That fills the gap in the replay and in your distance, and nothing else: nobody is caught or shown to hunters by it afterwards.
+- It also keeps where you went while there was no signal, even if the page is closed, and sends it once the signal is back. That fills the gap in the replay and in your distance. Nobody is caught or shown to hunters by it afterwards. In a game on **Poor signal**, standing at an objective or beside a caught friend also counts afterwards.
+- Whatever you did that has not been sent yet waits on your phone for up to ten minutes, also if the page is closed.
 - Account access uses email, a password hash and a short-lived email code once at signup to verify the address; subsequent sign-ins use the password and do not send another code. A forgotten-password reset emails another short-lived six-digit code and replies the same way whether or not the email has an account, so it cannot be used to look up accounts. The server stores no plaintext password or email-code value. Analytics are daily aggregate page counts by referral domain and broad device category; IP addresses and user-agent strings are not retained.
 - Replay saving defaults on for non-bot players and can be turned off by each player before the game starts. A finished replay is saved to accounts of signed-in players who opted in; opted-out players are labeled Anonymous and their routes are removed. Archived copies omit transient live positions and are capped at 300 route points per player. Guest players can opt in too, but need an account to receive a cloud copy.
 - There are no adverts or cross-site tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.

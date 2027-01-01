@@ -1,4 +1,4 @@
-import { Capacitor, type PluginListenerHandle, registerPlugin } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, type PluginListenerHandle, registerPlugin } from '@capacitor/core';
 import { SITE_NAME } from '../shared/vars';
 
 export const native = Capacitor.isNativePlatform();
@@ -143,6 +143,31 @@ export const hasWitness = native && Capacitor.isPluginAvailable('Witness');
 /** An iPhone showing the website in a browser, rather than from its own icon. */
 export const iPhoneBrowser =
   !native && isIOS && !matchMedia('(display-mode: standalone)').matches && !(navigator as { standalone?: boolean }).standalone;
+
+/** Long enough for very little signal. */
+const ANSWER_WITHIN = 20_000;
+
+/** One request to the server, and its answer. Null if nothing came of it. */
+export async function post<T>(path: string, token: string, data: object): Promise<T | null> {
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${token}` };
+  // Out of sight, Android can freeze the page's own networking. Then it goes through the system's.
+  if (native && document.hidden) {
+    const late = new Promise<null>((done) => setTimeout(done, ANSWER_WITHIN, null));
+    const asked = CapacitorHttp.post({ url: SERVER + path, headers, data, connectTimeout: ANSWER_WITHIN, readTimeout: ANSWER_WITHIN })
+      .then((res) => (res.status === 200 ? (res.data as T) : null), () => null);
+    return Promise.race([asked, late]);
+  }
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ANSWER_WITHIN);
+  try {
+    const res = await fetch(SERVER + path, { method: 'POST', headers, body: JSON.stringify(data), signal: stop.signal });
+    return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export const joinLink = (code: string) => `${SERVER}/${code}`;
 

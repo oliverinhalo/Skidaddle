@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { connect, createServer as createTcp } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
@@ -994,12 +995,15 @@ async function vip() {
   await ada.screenshot({ path: `${SHOTS}/vip-lobby.png` });
   await ada.press('Start the game');
 
-  await Promise.all([ada, bob, cat].map((page) => page.locator('.reveal').waitFor()));
-  const isBob = (await bob.locator('.reveal b').textContent()) === 'VIP';
+  // All at once, because it is only there for a few seconds.
+  const [[, adaTold], [bobIs, bobTold], [, catTold]] = await Promise.all([ada, bob, cat].map((page) =>
+    page.locator('.reveal').evaluate((it) => [it.querySelector('b').textContent, it.textContent])));
+  const isBob = bobIs === 'VIP';
   const [star, friend, name, other] = isBob ? [bob, cat, 'Bob', 'Cat'] : [cat, bob, 'Cat', 'Bob'];
-  await star.locator('.reveal').getByText('If they catch you the hunters win').waitFor();
-  await friend.locator('.reveal').getByText(`${name} is the VIP. If they are caught, the hunters win.`).waitFor();
-  await ada.locator('.reveal').getByText('One of them is the VIP. Catch that one and you win at once.').waitFor();
+  const [starTold, friendTold] = isBob ? [bobTold, catTold] : [catTold, bobTold];
+  assert.ok(starTold.includes('If they catch you the hunters win'), starTold);
+  assert.ok(friendTold.includes(`${name} is the VIP. If they are caught, the hunters win.`), friendTold);
+  assert.ok(adaTold.includes('One of them is the VIP. Catch that one and you win at once.'), adaTold);
   await star.waitForTimeout(500);
   await Promise.all([[ada, 'hunter'], [star, 'star'], [friend, 'friend']].map(([page, who]) => page.screenshot({ path: `${SHOTS}/vip-reveal-${who}.png` })));
   await Promise.all([ada, bob, cat].map((page) => page.locator('.reveal').waitFor({ state: 'detached' })));
@@ -2172,10 +2176,10 @@ async function signal() {
   }
   await bob.reload();
   await bob.locator('.waiting-line').waitFor();
-  await bob.getByText('Reconnecting').waitFor();
+  await bob.locator('.offline').waitFor();
   await drawn('lobby', 0);
   await bob.context().setOffline(false);
-  await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
+  await bob.locator('.offline').waitFor({ state: 'detached' });
 
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
   await ada.getByRole('button', { name: /More rules/ }).click();
@@ -2204,7 +2208,7 @@ async function signal() {
   await bob.stand(60, 60);
   await bob.locator('.alarm').waitFor({ state: 'detached' });
   await bob.context().setOffline(false);
-  await bob.getByText('Reconnecting').waitFor({ state: 'detached' });
+  await bob.locator('.offline').waitFor({ state: 'detached' });
 
   // The replay has that walk in it, though it was told only afterwards.
   await ada.press('Menu');
@@ -2214,6 +2218,153 @@ async function signal() {
   const north = metres(0, 1000).latitude;
   await bob.waitForFunction((north) => Object.entries(localStorage).some(([key, value]) =>
     key.startsWith('skiddadle.history.') && JSON.parse(value).route.some(([lat]) => lat > north)), north);
+}
+
+/** A line as poor as in the woods, between one phone and the server. What is under way when it dies gets there once it is back. */
+async function poorLine() {
+  const line = { url: '', delay: 0, dead: false, onlyLetters: false };
+  const gate = createTcp((phone) => {
+    const site = connect({ port: PORT, host: 'localhost' });
+    let open = false;
+    const pass = (from, to) => {
+      let last = Promise.resolve();
+      const after = (then) => {
+        const at = Date.now() + line.delay;
+        last = last.then(async () => {
+          while (line.dead || (open && line.onlyLetters) || Date.now() < at) await new Promise((done) => setTimeout(done, 20));
+          if (!to.destroyed) then();
+        });
+      };
+      from.on('data', (part) => {
+        // A line that stays open, and no request with one answer.
+        if (from === phone && /^upgrade: websocket/im.test(part.toString('latin1'))) open = true;
+        after(() => to.write(part));
+      });
+      from.on('end', () => after(() => to.end()));
+      from.on('error', () => to.destroy());
+    };
+    pass(phone, site);
+    pass(site, phone);
+  });
+  await new Promise((done) => gate.listen(0, 'localhost', done));
+  gate.unref();
+  line.url = `http://localhost:${gate.address().port}`;
+  return line;
+}
+
+/** A game in the woods: what Bob does without signal gets there, and he hears what he missed. */
+async function patchy() {
+  const line = await poorLine();
+  const ada = await phone('patchy-ada', { at: metres(0, 0) });
+  const bob = await phone('patchy-bob', { at: metres(90, 0) });
+  const cat = await phone('patchy-cat', { at: metres(120, 40), colorScheme: 'dark' });
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const code = new URL(ada.url()).pathname.slice(1);
+  for (const [page, name, site] of [[bob, 'Bob', line.url], [cat, 'Cat', SITE]]) {
+    await page.goto(`${site}/${code}`);
+    await page.getByLabel('Your name').fill(name);
+    await page.press('Join game');
+    await page.locator('.waiting-line').waitFor();
+  }
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  await ada.getByRole('button', { name: /^Poor signal/ }).click();
+  await ada.getByRole('button', { name: /^Poor signal/, pressed: true }).scrollIntoViewIfNeeded();
+  await ada.screenshot({ path: `${SHOTS}/patchy-lobby.png` });
+  const less = ada.getByRole('button', { name: 'Less: Head start for runners' });
+  for (let i = 0; i < 12 && await less.isEnabled(); i++) await less.click();
+  await ada.press('Start the game');
+  await Promise.all([ada, bob, cat].map(async (p) => {
+    await p.locator('.reveal').waitFor();
+    await p.locator('.reveal').waitFor({ state: 'detached' });
+  }));
+  const band = bob.locator('.offline');
+  assert.equal(await band.count(), 0);
+
+  // Slow, but it goes. The button says that it has not got there yet.
+  line.delay = 2000;
+  await bob.press(/^Ghost/);
+  await bob.getByRole('button', { name: 'Ghost, waiting for signal' }).waitFor();
+  await band.getByText('Weak signal. Still sending 1 thing.').waitFor();
+  await bob.screenshot({ path: `${SHOTS}/patchy-slow.png` });
+  await bob.getByRole('button', { name: 'Ghost ready' }).waitFor();
+  await band.waitFor({ state: 'detached' });
+
+  // Then nothing goes at all. He writes, and asks for help, and is told that nobody knows.
+  line.dead = true;
+  await band.waitFor({ timeout: 30_000 });
+  await bob.press(/^Messages/);
+  const sheet = bob.locator('.talk-sheet');
+  await sheet.getByRole('textbox').fill('At the old oak');
+  await sheet.getByRole('textbox').press('Enter');
+  await sheet.locator('.waiting').getByText('Waiting for signal').waitFor();
+  await bob.waitForTimeout(600);
+  await bob.screenshot({ path: `${SHOTS}/patchy-written.png` });
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await bob.press('Menu');
+  await bob.hold('Hold if you need help');
+  const help = bob.getByRole('dialog').filter({ hasText: 'Nobody knows yet' });
+  await help.waitFor();
+  assert.match(decodeURIComponent(await help.getByRole('link', { name: 'Text where you are' }).getAttribute('href')), /^sms:\?&body=I need help\. I am here: .*51\.507\d\d,-0\.164\d\d$/);
+  await bob.screenshot({ path: `${SHOTS}/patchy-help.png` });
+  await help.getByRole('button', { name: 'Close' }).click();
+  await band.getByText(/^No signal for \d:\d\d\. 2 things to send\.$/).waitFor();
+  // Where Ada was when there was some is still worth knowing.
+  await bob.getByText(/^Hunter, \d:\d\d ago$/).waitFor();
+  await bob.screenshot({ path: `${SHOTS}/patchy-none.png` });
+  assert.equal(await ada.locator('dialog').count(), 0);
+  line.dead = false;
+  line.delay = 0;
+  await ada.getByText('Bob needs help').first().waitFor({ timeout: 30_000 });
+  await cat.getByText('At the old oak').first().waitFor();
+  await band.waitFor({ state: 'detached' });
+  await bob.press('I am OK now');
+  await ada.press('Carry on');
+  await bob.getByText('Nearest hunter').waitFor();
+
+  // Too little for a line, and enough for a letter now and then.
+  line.onlyLetters = true;
+  await band.getByText(/^Weak signal\. This is from \d+ sec ago\.$/).waitFor({ timeout: 30_000 });
+  await bob.screenshot({ path: `${SHOTS}/patchy-letters.png` });
+  // What happens meanwhile comes with one, and what he says goes with the next.
+  await ada.stand(120, 30);
+  await ada.press('Catch a runner');
+  await ada.press('Their code');
+  const { tag } = await cat.evaluate(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    return JSON.parse(localStorage.getItem('skiddadle.last')).state.you;
+  });
+  for (const digit of tag) await ada.press(digit, { exact: true });
+  await bob.getByText('While you had no signal, Cat was caught.').waitFor();
+  await bob.screenshot({ path: `${SHOTS}/patchy-missed.png` });
+  await bob.press('Menu');
+  await bob.hold('Hold if you need help');
+  await ada.getByText('Bob needs help').first().waitFor();
+  line.onlyLetters = false;
+  await band.waitFor({ state: 'detached', timeout: 30_000 });
+  await bob.press('I am OK now');
+  // The signal turned out to be fine, which the host can say at any time.
+  await ada.press('Menu');
+  const mode = ada.getByRole('switch', { name: /^Poor signal/ });
+  assert.ok(await mode.isChecked());
+  await mode.scrollIntoViewIfNeeded();
+  await ada.screenshot({ path: `${SHOTS}/patchy-menu.png` });
+  await mode.click();
+  await ada.getByRole('switch', { name: /^Poor signal/, checked: false }).waitFor();
+  await bob.waitForFunction(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    return JSON.parse(localStorage.getItem('skiddadle.last')).state.game.settings.patchy === false;
+  });
+  await ada.press('End game');
+  await ada.press('End it for everyone');
+  await bob.getByRole('button', { name: /^What happened/ }).waitFor();
 }
 
 /** An account, by somebody who does everything that ordinary people do by accident. */
@@ -2507,7 +2658,7 @@ try {
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   // The longest first, so that every part of "2/4" gets one of those.
-  const runs = { rounds, compass, catching, signal, friends, rescue, teams, practice, talk, bluetooth, layouts, updates, recovery, vip, door, account, admin, referee };
+  const runs = { rounds, compass, catching, signal, patchy, friends, rescue, teams, practice, talk, bluetooth, layouts, updates, recovery, vip, door, account, admin, referee };
   const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];
   const only = part ? Object.keys(runs).filter((_, i) => i % parts === part - 1) : process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {

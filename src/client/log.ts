@@ -34,7 +34,7 @@ function fateInTurns(p: LoggedPlayer, { play, log, startedAt, players }: Round<L
   if (p.caughtHow === 'left' || (play !== 'tag' && play !== 'sardines')) return null;
   if (play === 'tag') return p.it && p.it.time > 0 ? `It for ${clock(p.it.time)}` : 'Never it';
   if (p.startRole === 'hunter') return players.filter((q) => q.startRole === 'hunter').length === 1 ? 'The last one looking' : 'Still looking';
-  const found = log?.find((e) => e.kind === 'found' && e.id === p.id);
+  const found = log?.find((e) => e.kind === 'spotted' && e.id === p.id);
   if (found || p.catches) return `Found them${found ? ` at ${clock(found.at - startedAt)}` : ''}`;
   return players.some((q) => q.startRole === 'runner' && q.catches) ? 'Hid first' : 'Never found';
 }
@@ -109,7 +109,7 @@ export function logLines(round: Round<Pick<LoggedPlayer, 'id' | 'name' | 'startR
       case 'resumed': return { text: 'The game went on' };
       case 'wiped': return { text: `Everyone in ${round.teams?.[e.team]?.name ?? 'one team'} was caught` };
       case 'it': return e.by ? { text: `${name(e.by)} tagged ${name(e.id)}`, side: 'hunter', big: true } : { text: `${name(e.id)} was it next`, side: 'hunter' };
-      case 'found': return { text: `${name(e.id)} found them, ${e.left === 1 ? 'one' : e.left} still looking`, side: 'runner', big: true };
+      case 'spotted': return { text: `${name(e.id)} found them, ${e.left === 1 ? 'one' : e.left} still looking`, side: 'runner', big: true };
       case 'swapped': return { text: `Nobody was caught, so ${name(e.hunter)} and ${name(e.runner)} swapped`, big: true };
       case 'sides': return { text: `Nobody was caught, so it was the turn of ${round.teams?.[e.team]?.name ?? 'another team'} to hunt`, big: true };
     }

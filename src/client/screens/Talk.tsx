@@ -9,6 +9,7 @@ import { net, useNet } from '../net';
 import { LATEST_APK, isIOS, native, store } from '../platform';
 import { type Cut, type Talker, type Trouble, radio, useRadio } from '../radio';
 import { amReferee } from '../referee';
+import { act } from '../signal';
 import { mySide, sideOf } from '../rescue';
 import { Said, readingTime } from '../said';
 import { hush } from '../sound';
@@ -94,6 +95,7 @@ const CUT: Record<Cut, string> = {
   long: 'One go lasts a minute. Press again to carry on.',
   taken: 'You were cut off. Press again to carry on.',
   ready: 'Your microphone is ready. Hold the button to talk.',
+  weak: 'Your signal is too weak for talking. Write it instead, that gets through.',
 };
 
 /** One for each line of what somebody says, away from the numbers that other messages count with. */
@@ -478,7 +480,7 @@ export function TalkSheet({ state, start, onMark, onClose }: {
   }, [to]);
 
   const call = (text: string) => {
-    if (!net.send({ t: 'text', to: 'team', text })) toast(NO_SIGNAL);
+    act({ t: 'text', to: 'team', text });
     onClose();
   };
   const side = sideFor(state);
@@ -492,20 +494,22 @@ export function TalkSheet({ state, start, onMark, onClose }: {
       {to === 'all' ? <Floor state={state} /> : role !== 'out' && !game.pause && (
         <div className="quick">
           <button type="button" onClick={onMark}><Icon name="flag" size={20} /> Mark a spot</button>
-          {marks[you.id] && <button type="button" onClick={() => { net.send({ t: 'mark', at: null }); onClose(); }}><Icon name="close" size={20} /> Take my mark away</button>}
+          {marks[you.id] && <button type="button" onClick={() => { act({ t: 'mark', at: null }); onClose(); }}><Icon name="close" size={20} /> Take my mark away</button>}
           {Object.values(SAYINGS[role]).map((text) => <button key={text} type="button" onClick={() => call(text)}>{text}</button>)}
         </div>
       )}
       {/* Keyed so that nothing on one side of the tabs is ever left behind on the other. */}
       <Lines key={`lines-${to}`} state={state} lines={shown} talkers={to === 'all' && mayAll(state) ? NOBODY : talkers}
-        empty={to === 'all' ? 'Nothing written to everyone yet.' : `Only ${side.who} can read what you write here.`} />
+        to={to} empty={to === 'all' ? 'Nothing written to everyone yet.' : `Only ${side.who} can read what you write here.`} />
       {(to === 'team' || mayAll(state)) && <Writer key={`writer-${to}`} to={to} label={to === 'all' ? 'Write to everyone' : `Write to ${side.who}`} />}
     </Sheet>
   );
 }
 
-function Lines({ state, lines, talkers, empty }: { state: StateMsg; lines: Line[]; talkers: Talker[]; empty: string }) {
+function Lines({ state, lines, talkers, to, empty }: { state: StateMsg; lines: Line[]; talkers: Talker[]; to: Channel; empty: string }) {
   const { you, players } = state;
+  /** Mine that have no signal to go by yet. */
+  const waiting = useNet().unsent.flatMap(({ n, at, m }) => (m.t === 'text' && m.to === to ? { n, at, text: m.text } : []));
   const box = useRef<HTMLDivElement>(null);
   /** Whoever is reading further up stays there while people talk. */
   const atEnd = useRef(true);
@@ -513,19 +517,19 @@ function Lines({ state, lines, talkers, empty }: { state: StateMsg; lines: Line[
   useLayoutEffect(() => {
     const list = box.current!;
     const end = () => atEnd.current && (list.scrollTop = list.scrollHeight);
-    atEnd.current ||= lines.at(-1)?.from === you.id;
+    atEnd.current ||= lines.at(-1)?.from === you.id || waiting.length > 0;
     end();
     // The newest stays in view when the keyboard comes up, too.
     const room = new ResizeObserver(end);
     room.observe(list);
     return () => room.disconnect();
-  }, [lines.length, letters, talkers.length]);
+  }, [lines.length, letters, talkers.length, waiting.length]);
   const caughtAt = players.find((p) => p.id === you.id)?.caughtAt ?? 0;
   const turned = you.role === 'hunter' ? caughtAt : 0;
   return (
     <div ref={box} className="line-box" role="log" aria-label="Messages" tabIndex={0}
       onScroll={({ currentTarget: e }) => void (atEnd.current = e.scrollHeight - e.scrollTop - e.clientHeight < 40)}>
-      {!lines.length && <p className="aside">{empty}</p>}
+      {!lines.length && !waiting.length && <p className="aside">{empty}</p>}
       <ol>
         {lines.map((l, i) => {
           const from = players.find((p) => p.id === l.from);
@@ -543,6 +547,14 @@ function Lines({ state, lines, talkers, empty }: { state: StateMsg; lines: Line[
             </li>
           );
         })}
+        {waiting.map((l) => (
+          <li key={`waiting-${l.n}`} className="mine waiting">
+            <i className={`mark ${mySide(state)}`} />
+            <b><span>You</span></b>
+            <small>Waiting for signal</small>
+            <p>{l.text}</p>
+          </li>
+        ))}
       </ol>
       <OnAir state={state} talkers={talkers} />
     </div>
@@ -585,7 +597,7 @@ function Floor({ state }: { state: StateMsg }) {
   const { talkers } = useRadio();
   const { speakers, asking } = game.floor;
   const host = nameOf(state, game.hostId);
-  const ask = (on: boolean) => net.send({ t: 'ask', on }) || toast(NO_SIGNAL);
+  const ask = (on: boolean) => act({ t: 'ask', on });
   return (
     <div className="floor">
       {mayAll(state) ? (

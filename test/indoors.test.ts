@@ -467,7 +467,7 @@ describe('sardines', () => {
     expect(people.map((p) => p.role)).toEqual(['runner', 'hunter', 'hunter', 'hunter']);
     tag(cal, ann);
     expect(cal).toMatchObject({ role: 'runner', catches: 1 });
-    expect(heard(bea, 'found')).toEqual([{ kind: 'found', id: cal.id, by: ann.id, left: 2 }]);
+    expect(heard(bea, 'spotted')).toEqual([{ kind: 'spotted', id: cal.id, by: ann.id, left: 2 }]);
     // Any of those who hide will do.
     tag(bea, cal);
     expect(game.d).toMatchObject({ phase: 'ended', winner: 'runners' });

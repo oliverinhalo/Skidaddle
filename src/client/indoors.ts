@@ -75,16 +75,16 @@ const ONCE = 4000;
 /** When it is time for the phones to squeak. */
 export class Squeaks {
   private last = -Infinity;
-  private done = 0;
+  /** The one that is coming, and not the one after it, which the game may already speak of by then. */
+  private next = Infinity;
 
-  /** By this phone's own clock, so that all of them squeak together and on the dot, however slow the signal is. */
+  /** By this phone's own clock, so that all of them squeak together and on the dot, also with no signal at all. */
   due({ phase, pause, nextPing, endsAt, swapAt }: Pick<GameView, 'phase' | 'pause' | 'nextPing' | 'endsAt' | 'swapAt'>, now: number): boolean {
-    const at = nextSqueak({ nextPing, endsAt });
-    if (phase !== 'active' || pause || !at || at === this.done || now < at || now - at > ONCE) return false;
+    const over = now >= this.next && now - this.next < ONCE;
     // Sides change before that, and only the server knows who is who then.
-    if (swapAt && swapAt <= at) return false;
-    this.done = at;
-    return this.told(now);
+    const at = phase === 'active' && !pause && !(swapAt && swapAt <= nextPing) ? nextSqueak({ nextPing, endsAt }) : null;
+    this.next = at && at > now ? at : Infinity;
+    return over && phase === 'active' && !pause && this.told(now);
   }
 
   /** The server says so. True unless it was heard already. */

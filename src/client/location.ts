@@ -1,11 +1,11 @@
-import { CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { registerPlugin } from '@capacitor/core';
 import type { BackgroundGeolocationPlugin } from '@capacitor-community/background-geolocation';
 import { useSyncExternalStore } from 'react';
 import { type LatLng, bearing, distance, offset } from '../shared/geo';
 import type { Gps } from '../shared/protocol';
 import { SITE_NAME } from '../shared/vars';
 import { net } from './net';
-import { SERVER, native } from './platform';
+import { native } from './platform';
 import { Stillness } from './still';
 import { trail } from './trail';
 
@@ -24,8 +24,8 @@ interface Snapshot {
 }
 
 const SEND_EVERY = 2000;
-/** Each of these is a request of its own, and there are only so many of those in a day. */
-const DETOUR_EVERY = 5000;
+/** On a poor line, where they would only queue up behind each other. */
+const WEAK_EVERY = 4000;
 /** Standing still, there is nothing new to say, only that we are still here. */
 const STILL_EVERY = 5000;
 /** Standing still can silence the GPS, so repeat the last fix to show we are still here. */
@@ -42,15 +42,20 @@ class Locator {
   private stopWatch: (() => void) | null = null;
   private sharing = false;
   private sentAt = 0;
-  private detourAt = 0;
   private later = 0;
   private walkTo: LatLng | null = null;
   private walker = 0;
   private stillness = new Stillness();
-  /** What was heard over Bluetooth and is still to be told. Goes along on the detour. The witness sets this. */
+  /** What was heard over Bluetooth and is still to be told. Goes along in a letter. The witness sets this. */
   heard: () => [beacon: string, dbm: number][] = () => [];
 
   constructor() {
+    net.cargo.push(() => {
+      const { me } = this.snap;
+      if (!this.sharing || !me) return {};
+      const heard = this.heard();
+      return { loc: { lat: me.lat, lng: me.lng, acc: me.acc }, ...(heard.length > 0 && { heard }) };
+    });
     setInterval(() => {
       if (this.sharing && this.snap.me && Date.now() - this.sentAt > REPEAT_EVERY) this.push(true);
     }, 5000);
@@ -188,7 +193,7 @@ class Locator {
     if (!this.walking) trail.add(me);
     const now = Date.now();
     clearTimeout(this.later);
-    const wait = this.sentAt + SEND_EVERY - now;
+    const wait = this.sentAt + (net.get().weak ? WEAK_EVERY : SEND_EVERY) - now;
     if (!force && wait > 0) {
       // Too soon, but it must still go: if you stop here, no newer fix may follow.
       this.later = window.setTimeout(() => this.push(), wait);
@@ -199,23 +204,13 @@ class Locator {
     if (hidden) net.beat();
     const sent = net.send({ t: 'loc', ...loc });
     if (sent || native) this.sentAt = now;
-    // Backgrounded Android can freeze the page's own networking. Then go through the system's.
-    if (native && (!sent || (hidden && !net.lively)) && now - this.detourAt >= DETOUR_EVERY) this.detour();
+    // Timers may be asleep by now, and positions are not.
+    if (!sent || (hidden && !net.lively)) net.write();
   }
 
-  /** Also called by hand, for something heard that cannot wait for its turn. */
+  /** For something heard that cannot wait for its turn. */
   detour() {
-    const { me } = this.snap;
-    const { code } = net.get();
-    const token = code && net.token(code);
-    if (!native || !this.sharing || !me || !token) return;
-    this.detourAt = Date.now();
-    const heard = this.heard();
-    void CapacitorHttp.post({
-      url: `${SERVER}/api/games/${code}/loc`,
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      data: { lat: me.lat, lng: me.lng, acc: me.acc, ...(heard.length > 0 && { heard }) },
-    }).catch(() => {});
+    if (native && this.sharing && this.snap.me) net.write(true);
   }
 
   // ---- practice games: tap the map to walk ---------------------------------------
