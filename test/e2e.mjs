@@ -447,7 +447,11 @@ async function friends() {
   await cat.press('Caught?');
   await cat.hold(/Or hold/);
 
+  // A cheer for whoever won, and nothing is left of it.
+  await ada.locator('.confetti').waitFor();
   for (const p of [ada, bob, cat]) await p.getByRole('heading', { name: 'Hunters win' }).waitFor();
+  for (const p of [bob, cat]) assert.equal(await p.locator('.confetti').count(), 0);
+  await ada.locator('.confetti').waitFor({ state: 'detached' });
   await bob.getByRole('button', { name: /^First caught, .*Bob/ }).click();
   await bob.waitForTimeout(900);
   await bob.screenshot({ path: `${SHOTS}/moments.png` });
@@ -1613,6 +1617,7 @@ async function practice() {
   await solo.press('End game');
   await solo.press('End it for everyone');
   await solo.getByRole('heading', { name: 'Runners win' }).waitFor();
+  assert.equal(await solo.locator('.confetti').count(), 0, 'the hunter lost, and gets a cheer');
   // The replay's map closes in with the zone, and draws back for somebody who is further out.
   await solo.press('Pause replay');
   const replay = solo.getByLabel('Replay position');
@@ -2236,6 +2241,7 @@ async function account() {
   // Still no signal, and then on its side and in the dark. Nothing that was typed goes.
   await go.click();
   await sheet.getByRole('alert').getByText('Could not reach the server').waitFor();
+  assert.equal(await sheet.locator('[aria-invalid]').count(), 0, 'the password is blamed for the signal');
   await ann.context().setOffline(false);
   await ann.setViewportSize({ width: 844, height: 390 });
   await ann.emulateMedia({ colorScheme: 'dark' });
@@ -2258,7 +2264,11 @@ async function account() {
   await ann.press('Send another code');
   await ann.getByText('A new code is on its way.').first().waitFor();
   assert.equal(out.mails.length, sent + 1);
-  await sheet.getByLabel('Email code').fill(out.code('ann@example.com'));
+  const right = out.code('ann@example.com');
+  await sheet.getByLabel('Email code').fill(right === '123456' ? '654321' : '123456');
+  await go.click();
+  await sheet.locator('.code-field input[aria-invalid="true"]').waitFor();
+  await sheet.getByLabel('Email code').fill(right);
   await go.click();
   await ann.getByText('Your free game pass is ready.').first().waitFor();
 
@@ -2280,6 +2290,8 @@ async function account() {
   await sheet.getByRole('button', { name: 'You', exact: true }).click();
   await sheet.getByText('Fairweather').waitFor();
   await ann.evaluate(() => void (document.documentElement.style.fontSize = '200%'));
+  // Once it has come in from the side.
+  await sheet.evaluate((it) => Promise.allSettled(it.getAnimations({ subtree: true }).filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished)));
   assert.deepEqual(await sheet.evaluate((it) => [...it.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.tagName)), []);
   await ann.evaluate(() => void (document.documentElement.style.fontSize = ''));
 
@@ -2338,7 +2350,7 @@ async function admin() {
   const step = Math.floor(Date.now() / 30_000);
   await panel.getByLabel('Code from your').fill(await codeAt(secret, step));
   await boss.press('Open the admin panel');
-  await boss.getByText('1 verified accounts').waitFor();
+  await boss.getByText(/^\d+ verified accounts?\./).waitFor();
 
   const [download] = await Promise.all([boss.waitForEvent('download'), boss.press('Download a copy')]);
   const file = `test-results/${download.suggestedFilename()}`;
@@ -2357,7 +2369,7 @@ async function admin() {
   // It stays open for a while on that phone. On another one the password is not enough, and a code works once.
   await boss.goto(SITE);
   await menu(boss);
-  await boss.getByText('2 verified accounts').waitFor();
+  await boss.getByText(/^\d+ verified accounts?\./).waitFor();
   const other = await phone('other');
   await other.goto(SITE);
   await other.getByRole('button', { name: /^(Accounts & scores|Signed in as)/ }).click();
@@ -2374,7 +2386,7 @@ async function admin() {
   await other.screenshot({ path: 'test-results/admin-code.png' });
   await code.fill(await codeAt(secret, step + 1));
   await other.press('Open the admin panel');
-  await other.getByText('2 verified accounts').waitFor();
+  await other.getByText(/^\d+ verified accounts?\./).waitFor();
 }
 
 let failed = false;

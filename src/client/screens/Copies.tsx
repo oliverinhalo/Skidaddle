@@ -1,6 +1,6 @@
 import { type ChangeEvent, useRef, useState } from 'react';
 import { request } from '../account';
-import { toast } from '../ui/kit';
+import { Problem, toast } from '../ui/kit';
 
 type Row = Record<string, string | number | null>;
 /** Accounts go first, because the rest belongs to them. */
@@ -83,7 +83,7 @@ export function Copies() {
         <button type="button" className="button" disabled={!!doing} onClick={() => file.current?.click()}>{doing === 'Putting back' ? doing : 'Put a copy back'}</button>
         <input ref={file} type="file" accept="application/json,.json" hidden aria-label="Copy to put back" onChange={putBack} />
       </div>
-      {problem && <p className="problem" role="alert">{problem}</p>}
+      {problem && <Problem>{problem}</Problem>}
     </section>
   );
 }

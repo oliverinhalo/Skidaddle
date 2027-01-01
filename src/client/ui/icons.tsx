@@ -55,7 +55,7 @@ export function Icon({ name, size = 22, turn }: { name: IconName; size?: number;
       stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
       style={turn === undefined ? undefined : { transform: `rotate(${turn}deg)` }}
     >
-      <path d={PATHS[name]} />
+      <path d={PATHS[name]} pathLength={1} />
     </svg>
   );
 }

@@ -3,7 +3,8 @@ import { expect, it, vi } from 'vitest';
 const phone = vi.hoisted(() => ({ dark: false, stored: null as string | null, on: { theme: '' } }));
 vi.hoisted(() => {
   vi.stubGlobal('matchMedia', () => ({ get matches() { return phone.dark; }, addEventListener: () => {} }));
-  vi.stubGlobal('document', { documentElement: { dataset: phone.on } });
+  vi.stubGlobal('document', { documentElement: { dataset: phone.on, classList: { add: () => {}, remove: () => {} } } });
+  vi.stubGlobal('requestAnimationFrame', () => 0);
 });
 vi.mock('../../src/client/platform', () => ({ native: false, store: { get: () => phone.stored, set: (_: string, to: string) => void (phone.stored = to) } }));
 

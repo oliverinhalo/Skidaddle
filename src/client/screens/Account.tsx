@@ -1,12 +1,12 @@
 import { type FormEvent, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { Replay, StateMsg } from '../../shared/protocol';
 import { ACCOUNT_TITLE, HOST_PASSES, type HostPass, LEGAL_CONSENT_ERROR, LEGAL_LINKS, formatPrice } from '../../shared/vars';
-import { type AccountInfo, awaitCode, awaited, refreshAccount, request, updateAccount, useAccount } from '../account';
+import { type AccountInfo, awaitCode, awaited, mistyped, refreshAccount, request, updateAccount, useAccount } from '../account';
 import { useBack } from '../back';
 import { store } from '../platform';
 import { part } from '../update';
 import { Icon } from '../ui/icons';
-import { IconButton, Segmented, Sheet, toast } from '../ui/kit';
+import { Busy, Fold, IconButton, Loading, Problem, Segmented, Sheet, Slide, toast } from '../ui/kit';
 import './account.css';
 
 interface BoardRow {
@@ -109,6 +109,7 @@ function usePayment(): [Payment | null, () => void] {
 // ---- the sheet ----------------------------------------------------------------
 
 type Tab = 'passes' | 'runs' | 'scores' | 'you';
+const TABS: { value: Tab; label: string }[] = [{ value: 'runs', label: 'Runs' }, { value: 'scores', label: 'Scores' }, { value: 'passes', label: 'Passes' }, { value: 'you', label: 'You' }];
 
 /** `hosting` is for whoever wanted to start a game, and cannot without an account or a pass. `onReady` starts it. */
 export function AccountSheet({ onClose, onReady, hosting = false }: { onClose: () => void; onReady: () => void; hosting?: boolean }) {
@@ -138,27 +139,29 @@ export function AccountSheet({ onClose, onReady, hosting = false }: { onClose: (
   return (
     <Sheet title={!hosting ? ACCOUNT_TITLE : account ? 'Get a hosting pass' : 'First, an account'} onClose={onClose} className="account-sheet">
       {payment && <div className={`payment ${payment}`}>
+        {payment === 'confirmed' && <i className="done"><Icon name="check" /></i>}
         <p role="status">{payment === 'confirmed' ? <><b>Your pass is ready</b> The payment is confirmed.</>
           : payment === 'failed' ? <><b>The payment did not go through</b> You did not get a pass. You can try again below.</>
           : payment === 'cancelled' ? <><b>Payment cancelled</b> You have not been charged.</>
           : payment === 'late' ? <><b>Still waiting for the payment</b> This can take a few minutes. If you paid, your pass shows up here by itself.</>
-          : <><b>Checking your payment</b> This takes a few seconds.</>}</p>
+          : <><b><Busy>Checking your payment</Busy></b> This takes a few seconds.</>}</p>
         {payment === 'late' && <button type="button" className="button" onClick={checkAgain}>Check again</button>}
         {payment === 'confirmed' && account && <button type="button" className="button yes" onClick={onReady}>Start a game</button>}
       </div>}
-      {!checked && checking ? <p className="aside" role="status">Checking your account</p> : !account ? <>
+      {!checked && checking ? <Loading label="Checking your account" /> : !account ? <>
         <SignIn hosting={hosting} onDone={signedIn} />
         {!hosting && <section>
           <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>Leaderboard <Icon name="chevron" turn={listed ? 180 : 0} /></button>
-          {listed && <Leaders />}
+          <Fold open={listed}><Leaders /></Fold>
         </section>}
       </> : <>
-        <Segmented<Tab> label="What to show" value={tab} onChange={setTab}
-          options={[{ value: 'runs', label: 'Runs' }, { value: 'scores', label: 'Scores' }, { value: 'passes', label: 'Passes' }, { value: 'you', label: 'You' }]} />
-        {tab === 'passes' ? <Passes account={account} hosting={hosting} />
-          : tab === 'runs' ? <Runs account={account} />
-          : tab === 'scores' ? <Leaders />
-          : <You account={account} />}
+        <Segmented<Tab> label="What to show" value={tab} onChange={setTab} options={TABS} />
+        <Slide at={TABS.findIndex((it) => it.value === tab)}>
+          {tab === 'passes' ? <Passes account={account} hosting={hosting} />
+            : tab === 'runs' ? <Runs account={account} />
+            : tab === 'scores' ? <Leaders />
+            : <You account={account} />}
+        </Slide>
       </>}
     </Sheet>
   );
@@ -209,6 +212,8 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
   const [challenge, setChallenge] = useState(before?.challenge ?? '');
   const [agree, setAgree] = useState(false);
   const [problem, setProblem] = useState('');
+  /** It was the password or the code, and not the signal or the server. */
+  const [typo, setTypo] = useState(false);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   lastEmail = email;
@@ -233,6 +238,7 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
       await what();
     } catch (error) {
       setProblem((error as Error).message);
+      setTypo(mistyped(error));
     } finally {
       running.current = false;
       setBusy(false);
@@ -300,51 +306,51 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
     });
   };
 
-  const wrong = problem && <p className="problem" role="alert">{problem}</p>;
+  const wrong = problem && <Problem of={typo && (waiting ? '.code-field input' : 'input[type="password"]')}>{problem}</Problem>;
   const back = <button type="button" className="text-button" onClick={toForm}>Back to sign in</button>;
 
   if (step === 'verify') {
     return (
-      <form onSubmit={verify}>
+      <Slide at={1}><form onSubmit={verify}>
         <p className="aside">We sent a code with six digits to <b>{email}</b>. You only do this once.</p>
         <CodeField label="Email code" value={code} onChange={setCode} />
         {wrong}
-        <button className="slab go" disabled={code.length !== 6 || busy}>{busy ? 'Checking' : hosting ? 'Verify and start the game' : 'Verify email'}</button>
+        <button className="slab go" disabled={code.length !== 6 || busy}>{busy ? <Busy>Checking</Busy> : hosting ? 'Verify and start the game' : 'Verify email'}</button>
         <div className="account-links">{back}
           <button type="button" className="text-button" disabled={busy} onClick={() => void again()}>Send another code</button>
         </div>
-      </form>
+      </form></Slide>
     );
   }
   if (step === 'forgot') {
     return (
-      <form onSubmit={(e) => { e.preventDefault(); void sendReset(); }}>
+      <Slide at={2}><form onSubmit={(e) => { e.preventDefault(); void sendReset(); }}>
         <p className="aside">We will send you a code with six digits, so you can choose a new password.</p>
         <label className="field"><span>Email</span>
           <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" autoFocus required />
         </label>
         {wrong}
-        <button className="slab go" disabled={busy}>{busy ? 'Sending' : 'Send the code'}</button>
+        <button className="slab go" disabled={busy}>{busy ? <Busy>Sending</Busy> : 'Send the code'}</button>
         <div className="account-links">{back}</div>
-      </form>
+      </form></Slide>
     );
   }
   if (step === 'reset') {
     return (
-      <form onSubmit={reset}>
+      <Slide at={3}><form onSubmit={reset}>
         <p className="aside">If <b>{email}</b> has an account, a code with six digits is on its way there. It works for 10 minutes.</p>
         <CodeField label="Reset code" value={code} onChange={setCode} />
         <PasswordField label="New password" value={newPassword} onChange={setNewPassword} fresh />
         {wrong}
-        <button className="slab go" disabled={code.length !== 6 || newPassword.length < 12 || busy}>{busy ? 'Saving' : 'Set new password'}</button>
+        <button className="slab go" disabled={code.length !== 6 || newPassword.length < 12 || busy}>{busy ? <Busy>Saving</Busy> : 'Set new password'}</button>
         <div className="account-links">{back}
           <button type="button" className="text-button" disabled={busy} onClick={() => void sendReset()}>Send another code</button>
         </div>
-      </form>
+      </form></Slide>
     );
   }
   return (
-    <form onSubmit={begin}>
+    <Slide at={0}><form onSubmit={begin}>
       <p className="aside">{hosting ? 'It is free, and so is your first game. Your friends can join without one.' : 'An account is free, and comes with one free game to host. Joining games never needs one.'}</p>
       <Segmented label="Sign in or create an account" value={creating ? 'create' : 'in'} onChange={(to) => { setCreating(to === 'create'); setProblem(''); }}
         options={[{ value: 'create', label: 'Create account' }, { value: 'in', label: 'Sign in' }]} />
@@ -359,10 +365,10 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
       {creating && <ConsentField checked={agree} onChange={setAgree} />}
       {wrong}
       <button className="slab go" disabled={busy}>
-        {busy ? (creating ? 'Creating account' : 'Signing in') : creating ? 'Create account' : 'Sign in'}
+        {busy ? <Busy>{creating ? 'Creating account' : 'Signing in'}</Busy> : creating ? 'Create account' : 'Sign in'}
       </button>
       {!creating && <div className="account-links"><button type="button" className="text-button" onClick={() => go('forgot')}>Forgot password?</button></div>}
-    </form>
+    </form></Slide>
   );
 }
 
@@ -424,8 +430,8 @@ function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }
         ))}
       </div>
       <ConsentField checked={agree} onChange={setAgree} />
-      {problem && <p className="problem" role="alert">{problem}</p>}
-      <button className="slab go" disabled={opening}>{opening ? 'Opening the payment page' : `Buy for ${formatPrice(prices[pass])}`}</button>
+      {problem && <Problem>{problem}</Problem>}
+      <button className="slab go" disabled={opening}>{opening ? <Busy>Opening the payment page</Busy> : `Buy for ${formatPrice(prices[pass])}`}</button>
       <p className="aside">SumUp handles the payment. Your pass is here as soon as they confirm it.</p>
     </form>
   );
@@ -475,13 +481,13 @@ function Runs({ account }: { account: AccountInfo }) {
     }
   };
   return <>
-    {problem && <p className="problem" role="alert">{problem}</p>}
-    {runs === null ? <p className="aside" role="status">Loading your runs</p> : runs.length ? <ul className="account-list">
+    {problem && <Problem>{problem}</Problem>}
+    {runs === null ? <Loading label="Loading your runs" /> : runs.length ? <ul className="account-list">
       {runs.map((run) => (
         <li key={run.id}>
           <button type="button" className="who" disabled={!!opening} onClick={() => void open(run.id)}>
             <b>{run.won ? 'Won' : 'Played'}{run.place && `, ${run.place}`}</b>
-            <small>{opening === run.id ? 'Opening' : [new Date(run.createdAt).toLocaleDateString(), many(run.players, 'player'), many(run.score, 'point'), many(run.catches, 'catch')].join(', ')}</small>
+            <small>{opening === run.id ? <Busy>Opening</Busy> : [new Date(run.createdAt).toLocaleDateString(), many(run.players, 'player'), many(run.score, 'point'), many(run.catches, 'catch')].join(', ')}</small>
           </button>
           {removing !== run.id && <IconButton icon="trash" label="Remove saved replay" className="small" onClick={() => setRemoving(run.id)} />}
           {removing === run.id && <div className="account-sure">
@@ -509,7 +515,7 @@ function Leaders() {
     }, (e: Error) => here && setProblem(e.message));
     return () => void (here = false);
   }, []);
-  if (!leaders) return problem ? <p className="problem" role="alert">{problem}</p> : <p className="aside" role="status">Loading the leaderboard</p>;
+  if (!leaders) return problem ? <Problem>{problem}</Problem> : <Loading label="Loading the leaderboard" />;
   if (!leaders.length) return <p className="aside">Nobody is on it yet. Games count for players who are signed in and keep Save full replay on.</p>;
   return (
     <ol className="account-list leaders">
@@ -526,6 +532,7 @@ function You({ account }: { account: AccountInfo }) {
   const [fresh, setFresh] = useState('');
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
+  const [typo, setTypo] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const remove = async (e: FormEvent) => {
     e.preventDefault();
@@ -540,6 +547,7 @@ function You({ account }: { account: AccountInfo }) {
       toast('Your account is deleted.');
     } catch (error) {
       setProblem((error as Error).message);
+      setTypo(mistyped(error));
       setSaving(false);
     }
   };
@@ -563,6 +571,7 @@ function You({ account }: { account: AccountInfo }) {
       toast('Password changed.');
     } catch (error) {
       setProblem((error as Error).message);
+      setTypo(mistyped(error));
     } finally {
       setSaving(false);
     }
@@ -577,26 +586,26 @@ function You({ account }: { account: AccountInfo }) {
       setProblem((error as Error).message);
     }
   };
-  const wrong = problem && <p className="problem" role="alert">{problem}</p>;
+  const wrong = problem && <Problem of={typo && 'input[type="password"]'}>{problem}</Problem>;
   return <>
     <p className="account-hello"><b>{account.name}</b><small>{account.email}</small></p>
     <section>
       <button type="button" className="menu-row" aria-expanded={changing} onClick={() => show(changing ? null : 'change')}>Change password <Icon name="chevron" turn={changing ? 180 : 0} /></button>
-      {changing && <form onSubmit={change}>
+      <Fold open={changing}><form onSubmit={change}>
         <PasswordField label="Current password" value={current} onChange={setCurrent} fresh={false} />
         <PasswordField label="New password" value={fresh} onChange={setFresh} fresh />
         <p className="aside">Your other devices are signed out.</p>
         {wrong}
-        <button className="slab ink" disabled={saving}>{saving ? 'Changing' : 'Change password'}</button>
-      </form>}
+        <button className="slab ink" disabled={saving}>{saving ? <Busy>Changing</Busy> : 'Change password'}</button>
+      </form></Fold>
       <button type="button" className="menu-row" aria-expanded={deleting} onClick={() => show(deleting ? null : 'delete')}>Delete account <Icon name="chevron" turn={deleting ? 180 : 0} /></button>
-      {deleting && <form onSubmit={remove}>
+      <Fold open={deleting}><form onSubmit={remove}>
         <p className="aside">This deletes your account, saved runs and scores for good{account.lifetime ? ', and your lifetime pass with them'
           : account.gamePasses ? `, and the ${many(account.gamePasses, 'game')} you have left to host` : ''}. Past games kept on this phone stay.</p>
         <PasswordField label="Your password" value={current} onChange={setCurrent} fresh={false} />
         {wrong}
-        <button className="slab danger" disabled={saving}>{saving ? 'Deleting' : 'Delete my account'}</button>
-      </form>}
+        <button className="slab danger" disabled={saving}>{saving ? <Busy>Deleting</Busy> : 'Delete my account'}</button>
+      </form></Fold>
     </section>
     {!changing && !deleting && wrong}
     <button type="button" className="button" onClick={() => void leave()}>Sign out</button>

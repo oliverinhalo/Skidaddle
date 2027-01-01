@@ -22,12 +22,15 @@
 .tag-code { padding: var(--s2) 0 var(--s3); font-family: var(--wide); font-size: min(34vw, 40dvh, 150px); font-weight: 860; font-stretch: 70%; line-height: 0.84; letter-spacing: 0.02em; }
 .tag-entry { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); }
 .tag-entry i { min-height: 60px; display: grid; place-items: center; border-radius: var(--r-control); background: var(--well); font-family: var(--wide); font-style: normal; font-size: var(--t-display); font-weight: 840; font-stretch: 76%; line-height: 1; }
+.tag-entry[data-wrong] i { box-shadow: inset 0 0 0 2px var(--stop); }
+.tag-entry s { text-decoration: none; color: var(--stop); animation: dissolve 0.45s 0.15s ease-in forwards; }
+@keyframes dissolve { to { opacity: 0; filter: blur(6px); } }
 .tag-entry .here { box-shadow: inset 0 0 0 2px var(--ink); }
 .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.keypad > * { min-height: 56px; border-radius: var(--r-control); font-size: var(--t-title); font-weight: 400; display: grid; place-items: center; transition: background-color 0.2s; }
+.keypad > * { min-height: 56px; border-radius: var(--r-control); font-size: var(--t-title); font-weight: 400; display: grid; place-items: center; transition: background-color 0.2s, scale 0.15s ease-out; }
 .keypad button { background: var(--well); }
 .keypad button[aria-label] { background: none; }
-.keypad button:active { background: var(--hunter); color: var(--on-hunter); transition: none; }
+.keypad button:active { background: var(--hunter); color: var(--on-hunter); transition-duration: 0s, 0.15s; }
 
 @media (orientation: landscape) and (max-height: 640px) {
   /* Two lines of news would reach down over the clock or the digits. */

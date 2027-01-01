@@ -6,7 +6,7 @@ import { useMe } from '../location';
 import { net } from '../net';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { Digits, HoldButton, Segmented, Sheet, useProblems } from '../ui/kit';
+import { Digits, HoldButton, Problem, Segmented, Sheet, useProblems } from '../ui/kit';
 import './catching.css';
 
 const nameIn = (state: StateMsg, id: string) => state.players.find((p) => p.id === id)?.name ?? 'Someone';
@@ -43,6 +43,8 @@ export const hasJudge = ({ game, players }: StateMsg, { by, id }: Pick<Claim, 'b
 export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: number; onClose: () => void }) {
   const [how, setHow] = useState<'name' | 'code'>('name');
   const [tag, setTag] = useState('');
+  /** Digits that were not right. They are seen to go. */
+  const [refused, setRefused] = useState('');
   const [problem, setProblem] = useState('');
   const { me } = useMe();
   const mine = state.players.find((p) => p.id === state.you.id)!.catches;
@@ -58,6 +60,7 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
     last.current = claim;
   }, [claim]);
   useProblems((msg) => {
+    setRefused(tag);
     setTag('');
     setProblem(msg);
     play('back');
@@ -66,6 +69,7 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
     if (tag.length >= 4) return;
     const next = tag + d;
     setProblem('');
+    setRefused('');
     setTag(next);
     if (next.length === 4 && !net.send({ t: 'catch', tag: next })) {
       setTag('');
@@ -92,9 +96,9 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
       {how === 'code' ? <>
         <p className="aside">Type the 4 digits on their screen. They tap “Caught?” to show them.</p>
         <output className="tag-entry" aria-label="Digits so far">
-          {[0, 1, 2, 3].map((i) => <i key={i} className={i === tag.length ? 'here' : ''}>{tag[i]}</i>)}
+          {[0, 1, 2, 3].map((i) => <i key={i} className={i === tag.length ? 'here' : ''}>{tag[i] ?? <s aria-hidden="true">{refused[i]}</s>}</i>)}
         </output>
-        {problem && <p className="problem" role="alert">{problem}</p>}
+        {problem && <Problem of={!!refused && '.tag-entry'}>{problem}</Problem>}
         <div className="keypad">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0'].map((d) =>
             d ? <button key={d} type="button" onClick={() => press(d)}>{d}</button> : <span key="gap" />)}
@@ -102,7 +106,7 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
         </div>
       </> : claim ? <Waiting state={state} claim={claim} now={now} /> : <>
         <p className="aside">Tap who you caught, and stay next to them. If your phones cannot tell, the runner is asked.</p>
-        {problem && <p className="problem" role="alert">{problem}</p>}
+        {problem && <Problem>{problem}</Problem>}
         <ul className="claim-names">
           {byNearness(state, me).map((p) => (
             <li key={p.id}>

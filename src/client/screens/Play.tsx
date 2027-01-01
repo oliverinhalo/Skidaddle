@@ -21,7 +21,7 @@ import { liveFirst } from '../sights';
 import { myTeam, withMe } from '../teams';
 import { clock, metres, useClock } from '../ui/format';
 import { Icon, type IconName } from '../ui/icons';
-import { Colours, Digits, HoldButton, IconButton, Segmented, Sheet, Toasts, springy, toast, useClearance, useDialog, wide } from '../ui/kit';
+import { Colours, Digits, Fold, HoldButton, IconButton, Segmented, Sheet, Toasts, letGo, springy, toast, useClearance, useDialog, wide } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { canSpeak, setVoice, speak, voiceOn } from '../voice';
 import { BackgroundLine } from './Background';
@@ -592,7 +592,7 @@ function Lines({ panel, lines }: { panel: RefObject<HTMLDivElement | null>; line
     const high = card.offsetHeight;
     return { from, high, low: high - extra.current!.offsetHeight };
   };
-  const settle = (to: boolean, { from, low, high }: { from: number; low: number; high: number }) => {
+  const settle = (to: boolean, { from, low, high, speed }: { from: number; low: number; high: number; speed?: number }) => {
     const card = panel.current!;
     const end = to ? high : low;
     card.style.height = `${end}px`;
@@ -602,7 +602,9 @@ function Lines({ panel, lines }: { panel: RefObject<HTMLDivElement | null>; line
       setBig(to);
     };
     if (calm.matches || from === end) return done();
-    card.animate([{ height: `${from}px` }, { height: `${end}px` }], springy()).finished.then(done, () => {});
+    const slide = speed ? card.animate(...letGo(from - end, speed, (y) => ({ height: `${end + y}px` })))
+      : card.animate([{ height: `${from}px` }, { height: `${end}px` }], springy());
+    slide.finished.then(done, () => {});
   };
   return <>
     {more > 0 && (
@@ -624,11 +626,12 @@ function Lines({ panel, lines }: { panel: RefObject<HTMLDivElement | null>; line
           [p.was, p.at] = [e.clientY, e.timeStamp];
           panel.current!.style.height = `${Math.max(p.low, Math.min(p.high, p.from + up))}px`;
         }}
-        onLostPointerCapture={() => {
+        onLostPointerCapture={(e) => {
           const p = pull.current;
           pull.current = null;
           if (!p) return;
           const from = panel.current!.offsetHeight;
+          if (e.timeStamp - p.at > 90) p.speed = 0;
           // A tap turns it over. Pulled, it goes where the finger was taking it.
           settle(p.moved ? from + p.speed * 160 > (p.low + p.high) / 2 : p.from < p.high - 1, { ...p, from });
         }}
@@ -912,7 +915,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
       <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
         Players <span className="count">{players.length}</span> <Icon name="chevron" turn={listed ? 180 : 0} />
       </button>
-      {listed && <section>
+      <Fold open={listed}><section>
         {!game.practice && <p className="aside">To join, use the code <b className="code">{game.code}</b></p>}
         {you.host && <p className="hint">Tap a player to change their side or remove them.</p>}
         <ul className="players in-game">
@@ -926,18 +929,18 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
             return (
               <li key={p.id}>
                 {you.host ? <button type="button" className="player-row" aria-expanded={picked === p.id} onClick={() => setPicked(picked === p.id ? null : p.id)}>{row}</button> : row}
-                {picked === p.id && (
+                <Fold open={picked === p.id}>
                   <div className="host-tools">
                     <Segmented label={`Side for ${p.name}`} value={p.role} onChange={(role) => net.send({ t: 'role', id: p.id, role })}
                       options={[{ value: 'runner', label: 'Runner' }, { value: 'hunter', label: 'Hunter' }, { value: 'out', label: 'Out' }]} />
                     {p.id !== you.id && !p.bot && <button type="button" className="button" onClick={() => net.send({ t: 'kick', id: p.id })}>Remove</button>}
                   </div>
-                )}
+                </Fold>
               </li>
             );
           })}
         </ul>
-      </section>}
+      </section></Fold>
       <div className="menu-end">
         {you.host && !game.pause && (
           <button type="button" className="button" onClick={() => { net.send({ t: 'pause' }); onClose(); }}>Pause</button>

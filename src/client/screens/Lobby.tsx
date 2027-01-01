@@ -12,7 +12,7 @@ import { isIOS, joinLink, native, shareGame } from '../platform';
 import { endWords, minutes, onFoot, seconds, wide } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
-import { Colours, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, loadQr, toast, useClearance } from '../ui/kit';
+import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, loadQr, toast, useClearance } from '../ui/kit';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { roughly } from './Game';
 import { BackgroundCard, BackgroundLine } from './Background';
@@ -395,7 +395,7 @@ function Rules({ settings, zone, playerCount, hunting, talk }: { settings: Setti
       <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
         {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
       </button>
-      {more && (
+      <Fold open={more}>
         <div className="rows">
           <Stepper label="Game length" value={s.duration} shown={minutes(s.duration)} steps={DURATIONS} onChange={(duration) => set({ duration })} />
           {!s.teams && <Stepper label="Hunters" value={s.hunters} shown={s.hunters ? String(s.hunters) : `Auto, ${huntersFor(s, playerCount)}`} steps={upTo(0, Math.max(1, Math.min(RANGES.hunters[1], playerCount - 1), s.hunters))} onChange={(hunters) => set({ hunters })} />}
@@ -426,7 +426,7 @@ function Rules({ settings, zone, playerCount, hunting, talk }: { settings: Setti
             <Toggle label="Write down what people say" hint="For whoever has the sound off. It goes through a speech model at Cloudflare" value={s.captions} onChange={(captions) => set({ captions })} />
           </>}
         </div>
-      )}
+      </Fold>
     </section>
   );
 }

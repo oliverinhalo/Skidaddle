@@ -63,7 +63,7 @@ export function updateAccount(account: AccountInfo | null) {
 /** Longer than the server waits for the services behind it. A phone with one bar would otherwise wait for ever. */
 const PATIENCE = 25_000;
 
-async function ask(path: string, init?: RequestInit): Promise<{ ok: boolean; body: unknown }> {
+async function ask(path: string, init?: RequestInit): Promise<{ ok: boolean; status: number; body: unknown }> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), PATIENCE);
   try {
@@ -75,7 +75,7 @@ async function ask(path: string, init?: RequestInit): Promise<{ ok: boolean; bod
     } catch {
       // Not from our server, or cut short. Without words of its own it gets the usual ones.
     }
-    return { ok: response.ok, body };
+    return { ok: response.ok, status: response.status, body };
   } catch {
     throw new Error(stop.signal.aborted ? 'No answer. Check your signal and try again.' : 'Could not reach the server. Check your signal and try again.');
   } finally {
@@ -103,10 +103,18 @@ export function refreshAccount(force = false): Promise<AccountInfo | null> {
   return request;
 }
 
+/** What the server says went wrong, and whether it was a password or a code that was not right. */
+export class Refused extends Error {
+  constructor(message: string, readonly typed: boolean) {
+    super(message);
+  }
+}
+export const mistyped = (error: unknown) => error instanceof Refused && error.typed;
+
 /** Asks the server for something, and puts what it says went wrong into an error. */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const { ok, body } = await ask(path, { ...init, headers: { 'content-type': 'application/json', ...init?.headers } });
-  if (!ok) throw new Error((body as { error?: string } | null)?.error || 'That did not work. Try again.');
+  const { ok, status, body } = await ask(path, { ...init, headers: { 'content-type': 'application/json', ...init?.headers } });
+  if (!ok) throw new Refused((body as { error?: string } | null)?.error || 'That did not work. Try again.', status === 401);
   return body as T;
 }
 

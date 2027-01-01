@@ -116,7 +116,7 @@
 /* What a thumb does without looking: always here, in the same places, whatever else is going on. */
 .actions { position: relative; display: flex; gap: var(--s2); }
 .actions .button { flex: 1; min-width: 0; min-height: 58px; padding: 0 var(--s2); border-radius: var(--r-card); }
-.power, .talk-key.small .talk:not(.on) { position: relative; flex: none; width: 60px; min-height: 58px; display: grid; place-items: center; align-content: center; gap: 1px; border-radius: var(--r-card); background: var(--well); font-size: min(var(--t-small), max(12px, 3.7vw)); font-weight: 600; line-height: 1.2; transition: background-color 0.15s, transform var(--t-spring) var(--spring); }
+.power, .talk-key.small .talk:not(.on) { position: relative; flex: none; width: 60px; min-height: 58px; display: grid; place-items: center; align-content: center; gap: 1px; border-radius: var(--r-card); background: var(--well); font-size: min(var(--t-small), max(12px, 3.7vw)); font-weight: 600; line-height: 1.2; transition: background-color 0.15s, scale 0.15s ease-out; }
 .power i { position: absolute; top: 5px; right: 8px; font-style: normal; font-size: min(0.75rem, 13px); }
 .power:disabled { color: var(--soft); }
 .power:disabled .icon { opacity: 0.55; }
@@ -218,3 +218,4 @@
 .player-row { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 56px; text-align: left; }
 .in-game li:has(.host-tools) { flex-wrap: wrap; }
 .host-tools { display: grid; gap: var(--s2); width: 100%; padding-bottom: var(--s3); }
+.in-game li > div { width: 100%; }
