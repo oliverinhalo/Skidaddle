@@ -73,21 +73,26 @@ async function away(setting, then = 'true') {
 mkdirSync(SHOTS, { recursive: true });
 const server = spawn(
   process.execPath,
-  ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--port', String(PORT), '--inspector-port', '0',
+  ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--port', String(PORT), '--inspector-port', '0', '--var', 'DEV_UNPAID_HOSTING:true',
     '--persist-to', mkdtempSync(join(tmpdir(), 'skiddadle-')), '--show-interactive-dev-session=false'],
   { stdio: 'ignore', detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } },
 );
 
 /** Bob hosts the game and hunts. He is a few lines of code, so that the emulator has the computer to itself. */
 async function hostGame() {
-  const { code, hostKey } = await (await fetch(`${SITE}/api/games`, { method: 'POST', body: '{}' })).json();
+  const made = await fetch(`${SITE}/api/games`, { method: 'POST', body: '{}' });
+  const { code, hostKey, error } = await made.json();
+  assert.ok(made.ok, `no game to play: ${error}`);
   const ws = new WebSocket(`ws://localhost:${PORT}/api/games/${code}/ws`);
   const bob = { code, state: null, send: (m) => ws.send(JSON.stringify(m)), player: (name) => bob.state?.players.find((p) => p.name === name) };
   ws.onmessage = ({ data }) => {
     const m = typeof data === 'string' ? JSON.parse(data) : {};
     if (m.t === 'state') bob.state = m;
   };
-  await new Promise((done) => (ws.onopen = done));
+  await new Promise((done, fail) => {
+    ws.onopen = done;
+    ws.onerror = () => fail(new Error('Bob could not get into his game'));
+  });
   bob.send({ t: 'join', name: 'Bob', hostKey });
   bob.send({ t: 'zone', zone: { type: 'circle', center: MID, radius: 300 } });
   bob.send({ t: 'settings', patch: { headStart: 0, shrinks: 0, grace: 120 } });
