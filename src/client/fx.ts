@@ -36,6 +36,8 @@ const SOUNDS = {
   tick: { type: 'square', notes: [[880, 0, 0.08, 0.3]], buzz: [18] },
   said: { type: 'sine', notes: [[784, 0, 0.08, 0.24], [1047, 0.09, 0.14, 0.24]], buzz: [35, 40, 35] },
   back: { type: 'triangle', notes: [[587, 0, 0.1, 0.2], [880, 0.1, 0.25, 0.22]], buzz: [30] },
+  // A hiding place indoors. It sweeps, and is full of overtones, because nobody can tell where a clean, steady note comes from.
+  squeak: { type: 'square', notes: [0, 0.2, 0.4, 0.9, 1.1, 1.3, 1.8].map((start): Note => [1100, start, 0.15, 0.95, 3400]), buzz: [40, 60, 40] },
   join: { type: 'sine', notes: [[440, 0, 0.09, 0.2, 660]], buzz: [] },
   leave: { type: 'sine', notes: [[440, 0, 0.12, 0.16, 294]], buzz: [] },
 } satisfies Record<string, Effect>;
@@ -45,6 +47,11 @@ let ctx: AudioContext | null = null;
 let out: AudioNode | null = null;
 let on = store.get('sound', true);
 let buzzing = store.get('buzz', true);
+
+/** Somebody is hiding, and only what hunters are meant to hear may come out of this phone. */
+let hiding = false;
+export const keepQuiet = (quiet: boolean) => void (hiding = quiet);
+export const keptQuiet = () => hiding;
 
 export const soundOn = () => on;
 export function setSound(next: boolean) {
@@ -124,7 +131,7 @@ export const nudge = () => buzz([60]);
 export function play(name: Sound, { quiet = false }: { quiet?: boolean } = {}) {
   const effect: Effect = SOUNDS[name];
   if (!quiet) buzz(effect.buzz, name === 'siren');
-  if (!on || !ctx || !out || ctx.state !== 'running') return;
+  if (!on || !ctx || !out || ctx.state !== 'running' || (hiding && name !== 'squeak')) return;
   for (const [freq, start, length, volume, to] of effect.notes) {
     const at = ctx.currentTime + start;
     const osc = ctx.createOscillator();
