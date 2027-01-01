@@ -58,7 +58,7 @@ describe('archived replay privacy and size', () => {
   });
 });
 
-function storeFor(adminEmail = 'admin@example.com') {
+function storeFor(adminEmail = 'admin@example.com', adminAccounts?: string) {
   const db = new DatabaseSync(':memory:');
   let ready: Promise<unknown> = Promise.resolve();
   const ctx = {
@@ -77,11 +77,18 @@ function storeFor(adminEmail = 'admin@example.com') {
       },
     },
   };
-  const store = new AccountStore(ctx as never, { ADMIN_EMAIL: adminEmail });
+  const store = new AccountStore(ctx as never, { ADMIN_EMAIL: adminEmail, ADMIN_ACCOUNTS: adminAccounts });
   return { store, ready };
 }
 
 describe('account storage', () => {
+  it('authorizes only addresses in the configured admin secrets', async () => {
+    const { store, ready } = storeFor('', 'admin@example.com, second@example.com');
+    await ready;
+    expect(store.isAdmin('SECOND@example.com')).toBe(true);
+    expect(store.isAdmin('attacker@example.com')).toBe(false);
+  });
+
   it('verifies a short-lived code, issues a session, and scopes admin to the configured email', async () => {
     const { store, ready } = storeFor();
     await ready;
