@@ -29,7 +29,6 @@ interface RunSummary {
 }
 
 const ArchivedRun = lazy(() => import('./ArchivedRun'));
-const Admin = lazy(() => import('./Admin'));
 
 // Kept for the life of the page so reopening the sheet refreshes quietly instead of flashing empty.
 const runCache = new Map<string, RunSummary[]>();
@@ -351,6 +350,13 @@ function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }
   const [agree, setAgree] = useState(false);
   const [opening, setOpening] = useState(false);
   const [problem, setProblem] = useState('');
+  /** In pence, as whoever runs the site last set them. Until they are here, the usual ones. */
+  const [prices, setPrices] = useState<Record<HostPass, number>>({ game: HOST_PASSES.game.amount, lifetime: HOST_PASSES.lifetime.amount });
+  useEffect(() => {
+    let here = true;
+    request<Record<HostPass, number>>('/api/payments/prices').then((now) => here && setPrices(now), () => {});
+    return () => void (here = false);
+  }, []);
   if (account.lifetime) return <p className="pass-now"><b>Lifetime pass</b> Host as many games as you like.</p>;
   const buy = async (e: FormEvent) => {
     e.preventDefault();
@@ -373,13 +379,13 @@ function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }
       <div className="pass-options" role="group" aria-label="Which pass">
         {(['game', 'lifetime'] as const).map((it) => (
           <button key={it} type="button" aria-pressed={pass === it} onClick={() => setPass(it)}>
-            <b>{WHAT[it][0]}</b><em>{formatPrice(HOST_PASSES[it].amount)}</em><small>{WHAT[it][1]}</small>
+            <b>{WHAT[it][0]}</b><em>{formatPrice(prices[it])}</em><small>{WHAT[it][1]}</small>
           </button>
         ))}
       </div>
       <ConsentField checked={agree} onChange={setAgree} />
       {problem && <p className="problem" role="alert">{problem}</p>}
-      <button className="slab go" disabled={opening}>{opening ? 'Opening the payment page' : `Buy for ${formatPrice(HOST_PASSES[pass].amount)}`}</button>
+      <button className="slab go" disabled={opening}>{opening ? 'Opening the payment page' : `Buy for ${formatPrice(prices[pass])}`}</button>
       <p className="aside">SumUp handles the payment. Your pass is here as soon as they confirm it.</p>
     </form>
   );
@@ -476,7 +482,6 @@ function Leaders() {
 
 function You({ account }: { account: AccountInfo }) {
   const [changing, setChanging] = useState(false);
-  const [admin, setAdmin] = useState(false);
   const [current, setCurrent] = useState('');
   const [fresh, setFresh] = useState('');
   const [saving, setSaving] = useState(false);
@@ -520,8 +525,6 @@ function You({ account }: { account: AccountInfo }) {
         {wrong}
         <button className="slab ink" disabled={saving}>{saving ? 'Changing' : 'Change password'}</button>
       </form>}
-      {account.admin && <button type="button" className="menu-row" aria-expanded={admin} onClick={() => setAdmin(!admin)}>Admin <Icon name="chevron" turn={admin ? 180 : 0} /></button>}
-      {account.admin && admin && <Suspense fallback={<p className="aside" role="status">Loading</p>}><Admin /></Suspense>}
     </section>
     {!changing && wrong}
     <button type="button" className="button" onClick={() => void leave()}>Sign out</button>
