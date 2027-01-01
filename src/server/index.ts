@@ -27,7 +27,7 @@ interface Env {
   ACCOUNTS: DurableObjectNamespace<AccountStore>;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
-  ADMIN_EMAIL: string;
+  ADMIN_EMAIL?: string;
   ADMIN_ACCOUNTS?: string;
   SUMUP_API_KEY?: string;
   SUMUP_MERCHANT_CODE?: string;
