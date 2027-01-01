@@ -1,11 +1,12 @@
 import {
-  type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState,
+  type CSSProperties, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState,
   useSyncExternalStore,
 } from 'react';
 import { useBack } from '../back';
 import { play } from '../fx';
 import type { MapEngine } from '../map/engine';
 import { Icon, type IconName } from './icons';
+import { type Choice, setTheme, useThemeChoice } from './theme';
 
 // ---- toasts ---------------------------------------------------------------------
 
@@ -152,7 +153,9 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
   label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void;
 }) {
   return (
-    <div className="segmented" role="group" aria-label={label}>
+    <div className="segmented" role="group" aria-label={label}
+      style={{ '--of': options.length, '--at': options.findIndex((o) => o.value === value) } as CSSProperties}>
+      <i />
       {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
           {o.label}
@@ -162,12 +165,23 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
   );
 }
 
-export function IconButton({ icon, label, onClick, className = '', turn }: {
-  icon: IconName; label: string; onClick: () => void; className?: string; turn?: number;
+/** The colours of the whole app. Left alone, they follow the phone, and how dark it is where the game is. */
+export function Colours() {
+  return (
+    <div className="row stack">
+      <span className="row-label">Colours</span>
+      <Segmented<Choice> label="Colours" value={useThemeChoice()} onChange={setTheme}
+        options={[{ value: 'auto', label: 'Automatic' }, { value: 'day', label: 'Day' }, { value: 'night', label: 'Night' }]} />
+    </div>
+  );
+}
+
+export function IconButton({ icon, label, onClick, className = '', turn, size }: {
+  icon: IconName; label: string; onClick: () => void; className?: string; turn?: number; size?: number;
 }) {
   return (
     <button type="button" className={`icon-button ${className}`} aria-label={label} title={label} onClick={onClick}>
-      <Icon name={icon} turn={turn} />
+      <Icon name={icon} turn={turn} size={size} />
     </button>
   );
 }
@@ -216,9 +230,155 @@ export function useDialog(ref: RefObject<HTMLDialogElement | null>) {
     const d = ref.current!;
     d.showModal();
     // Somewhere to type if there is one, or the title, so that opening it reads out what it is.
-    (d.querySelector<HTMLElement>('input') ?? d.querySelector<HTMLElement>('h2'))?.focus();
+    // It is still below the screen, and an iPhone would push the whole page up to look for it.
+    (d.querySelector<HTMLElement>('input') ?? d.querySelector<HTMLElement>('h2'))?.focus({ preventScroll: true });
     return () => d.close();
   }, []);
+}
+
+export const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+let roomy = 0;
+/** Lifts sheets clear of the keyboard on iPhones, which lay it over the page, and keeps what is typed in sight. */
+function useKeyboardRoom() {
+  useLayoutEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const root = document.documentElement;
+    const fit = () => {
+      // Zooming in on the page makes the view smaller too, and is not a keyboard.
+      const keys = Math.max(0, Math.round(root.clientHeight - view.height * view.scale - (view.scale > 1.01 ? 0 : view.offsetTop)));
+      root.style.setProperty('--keys', `${keys}px`);
+      const on = document.activeElement;
+      const body = keys > 0 && on?.matches('input, textarea') && on.closest('.sheet-body');
+      if (body) body.scrollTop += Math.max(0, on!.getBoundingClientRect().bottom + 16 - body.getBoundingClientRect().bottom);
+    };
+    for (const type of ['resize', 'scroll']) view.addEventListener(type, fit);
+    roomy++;
+    fit();
+    return () => {
+      for (const type of ['resize', 'scroll']) view.removeEventListener(type, fit);
+      if (!--roomy) root.style.removeProperty('--keys');
+    };
+  }, []);
+}
+
+/**
+ * Pulls a sheet down with a finger, by its top, or by anywhere on it that is not further down than it can scroll.
+ * Let go of it low enough, or with enough of a flick, and it closes.
+ */
+function usePull(ref: RefObject<HTMLDialogElement | null>, onClose: () => void) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const d = ref.current!;
+    let from: { x: number; y: number; pulls: boolean } | null = null;
+    let [at, was, when, speed] = [0, 0, 0, 0];
+    /** Something here has been scrolled down, so a finger going down scrolls it back up. */
+    const scrolled = (el: Element | null): boolean => !!el && el !== d && (el.scrollTop > 0 || scrolled(el.parentElement));
+    const start = (on: Element, x: number, y: number) => {
+      from = wide.matches || on.closest('input, textarea, .hold') || scrolled(on) ? null : { x, y, pulls: false };
+      [at, speed] = [0, 0];
+    };
+    /** Says whether the finger moves the sheet, and nothing else should follow it. */
+    const move = (x: number, y: number, t: number) => {
+      if (!from) return false;
+      const [across, down] = [Math.abs(x - from.x), y - from.y];
+      if (!from.pulls) {
+        if (Math.max(across, Math.abs(down)) < 6) return false;
+        if (down < across) {
+          from = null;
+          return false;
+        }
+        from = { x, y, pulls: true };
+        [was, when] = [y, t];
+      }
+      at = y - from.y;
+      // It gives a little the other way too.
+      if (at < 0) at = -Math.sqrt(-at);
+      if (t > when) speed = 0.6 * ((y - was) / (t - when)) + 0.4 * speed;
+      [was, when] = [y, t];
+      d.style.transform = `translateY(${at}px)`;
+      return true;
+    };
+    const end = (t: number) => {
+      const pulled = from?.pulls;
+      from = null;
+      if (!pulled) return;
+      // A finger that stopped before it let go did not flick.
+      const flick = t - when > 90 ? 0 : speed * 160;
+      if (at > 0 && at + flick > Math.min(220, d.offsetHeight * 0.4)) return close.current();
+      d.style.transform = '';
+      if (!calm.matches) d.animate([{ transform: `translateY(${at}px)` }, { transform: 'none' }], springy());
+    };
+    const touchStart = (e: TouchEvent) => (e.touches.length === 1 ? start(e.target as Element, e.touches[0].clientX, e.touches[0].clientY) : end(e.timeStamp));
+    const touchMove = (e: TouchEvent) => {
+      // Once a browser scrolls, it goes on scrolling.
+      if (from && !from.pulls && !e.cancelable) from = null;
+      if (move(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp) && e.cancelable) e.preventDefault();
+    };
+    const lift = (e: Event) => end(e.timeStamp);
+    const mouseDown = (e: PointerEvent) => {
+      const on = e.target as Element;
+      if (e.pointerType === 'touch' || e.button || !on.closest('header') || on.closest('button')) return;
+      start(on, e.clientX, e.clientY);
+      const slide = (e: PointerEvent) => move(e.clientX, e.clientY, e.timeStamp);
+      window.addEventListener('pointermove', slide);
+      window.addEventListener('pointerup', (e) => {
+        window.removeEventListener('pointermove', slide);
+        end(e.timeStamp);
+      }, { once: true });
+    };
+    d.addEventListener('touchstart', touchStart, { passive: true });
+    d.addEventListener('touchmove', touchMove, { passive: false });
+    d.addEventListener('touchend', lift);
+    d.addEventListener('touchcancel', lift);
+    d.addEventListener('pointerdown', mouseDown);
+    return () => {
+      d.removeEventListener('touchstart', touchStart);
+      d.removeEventListener('touchmove', touchMove);
+      d.removeEventListener('touchend', lift);
+      d.removeEventListener('touchcancel', lift);
+      d.removeEventListener('pointerdown', mouseDown);
+    };
+  }, []);
+}
+
+/** The springs of tokens.css, for what is moved from here. */
+export const springy = (): KeyframeAnimationOptions => {
+  const css = getComputedStyle(document.documentElement);
+  return { duration: parseFloat(css.getPropertyValue('--t-spring')) * 1000, easing: css.getPropertyValue('--spring').trim() || 'ease-out' };
+};
+
+/**
+ * A closed sheet is gone at once, so that nobody waits for it before the next tap. What is seen sliding away is a picture
+ * of it, which can do nothing.
+ */
+function slideAway(d: HTMLDialogElement) {
+  const body = d.querySelector('.sheet-body');
+  if (calm.matches || !body) return;
+  const { left, top, width, height } = d.getBoundingClientRect();
+  const gone = document.createElement('div');
+  const dim = document.createElement('div');
+  gone.className = `${d.className} sheet-gone`;
+  dim.className = 'sheet-dim';
+  for (const it of [gone, dim]) {
+    it.inert = true;
+    it.setAttribute('aria-hidden', 'true');
+  }
+  const copy = body.cloneNode(true) as Element;
+  for (const it of copy.querySelectorAll('[id]')) it.removeAttribute('id');
+  gone.append(copy);
+  Object.assign(gone.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+  document.body.append(dim, gone);
+  copy.scrollTop = body.scrollTop;
+  const how = { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.9, 0.6)', fill: 'forwards' } as const;
+  dim.animate([{ opacity: 1 }, { opacity: 0 }], how);
+  gone.animate(wide.matches ? [{}, { opacity: 0, transform: 'scale(0.96)' }] : [{}, { transform: `translateY(${innerHeight - top}px)` }], how)
+    .finished.catch(() => {}).then(() => {
+      dim.remove();
+      gone.remove();
+    });
 }
 
 export function Sheet({ title, onClose, children, className = '' }: {
@@ -228,8 +388,14 @@ export function Sheet({ title, onClose, children, className = '' }: {
   /** Where the press began. One that slides off a button or out of a text is not meant to close anything. */
   const pressed = useRef<{ on: Element; x: number; y: number; early: boolean } | null>(null);
   const id = useId();
+  useLayoutEffect(() => {
+    const d = ref.current!;
+    return () => slideAway(d);
+  }, []);
   useDialog(ref);
   useBack(onClose);
+  usePull(ref, onClose);
+  useKeyboardRoom();
   return (
     <dialog ref={ref} className={`sheet ${className}`} aria-labelledby={id}
       onCancel={(e) => { e.preventDefault(); if (e.target === ref.current) onClose(); }}
@@ -251,7 +417,7 @@ export function Sheet({ title, onClose, children, className = '' }: {
       <div className="sheet-body">
         <header>
           <h2 id={id} tabIndex={-1}>{title}</h2>
-          <IconButton icon="close" label="Close" onClick={onClose} />
+          <IconButton icon="close" size={16} label="Close" onClick={onClose} />
         </header>
         {children}
       </div>
@@ -263,7 +429,7 @@ export function Sheet({ title, onClose, children, className = '' }: {
 /** Not part of the first download. A lobby fetches it early, so that it is there when somebody asks for the code. */
 export const loadQr = () => import('qr');
 
-export function QrCode({ text }: { text: string }) {
+export function QrCode({ text, label = 'QR code to join this game' }: { text: string; label?: string }) {
   const [{ size, path }, setCode] = useState({ size: 1, path: '' });
   // Before the first paint if it is here already. If not, its white square keeps the place.
   useLayoutEffect(() => {
@@ -276,7 +442,7 @@ export function QrCode({ text }: { text: string }) {
     return () => void (here = false);
   }, [text]);
   return (
-    <svg className="qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code to join this game" shapeRendering="crispEdges">
+    <svg className="qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} shapeRendering="crispEdges">
       <rect width={size} height={size} fill="#fff" />
       <path d={path} fill="#111" />
     </svg>
@@ -296,8 +462,11 @@ export function useClearance(map: MapEngine, panel: RefObject<HTMLElement | null
     if (!el) return;
     let first = true;
     // Below the clock and battery on phones where the page goes under them.
-    const inset = parseFloat(getComputedStyle(el.parentElement!).paddingTop) || 0;
+    const inset = parseFloat(getComputedStyle(el.closest('.game')!).paddingTop) || 0;
+    const tall = el.closest<HTMLElement>('.tall');
     const measure = () => {
+      // A card that comes up over the map goes back, so where it rests is what counts.
+      if (tall?.matches('[data-up], [data-moves]') && !wide.matches) return;
       const r = el.getBoundingClientRect();
       map.setPadding(
         wide.matches ? { left: r.right, top: 16 } : { bottom: Math.max(0, document.documentElement.clientHeight - r.top), top: inset + top },
@@ -307,7 +476,138 @@ export function useClearance(map: MapEngine, panel: RefObject<HTMLElement | null
     };
     const watch = new ResizeObserver(measure);
     watch.observe(el);
+    tall?.addEventListener('rest', measure);
     measure();
-    return () => watch.disconnect();
+    return () => {
+      watch.disconnect();
+      tall?.removeEventListener('rest', measure);
+    };
   }, [map, panel, top]);
+}
+
+/**
+ * The card of the lobby and the results. It rests half way up the screen, and comes up over the map when it is pulled,
+ * flicked or scrolled, or by its handle. Then it scrolls like any other list, and from its top it can be pulled down again.
+ *
+ * It is no bigger than what is seen of it. It used to reach over the map and let touches through there, but iPhones do not
+ * scroll anything that lets touches through.
+ */
+export function TallCard({ className, leaf, lower, children }: {
+  className: string; leaf: RefObject<HTMLDivElement | null>; lower?: RefObject<(() => void) | null>; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [up, setUp] = useState(false);
+  const settle = useRef<(to: boolean) => void>(() => {});
+  useLayoutEffect(() => {
+    const card = ref.current!;
+    let from: { x: number; y: number; pulls: boolean; top: number; high: number; low: number } | null = null;
+    let [at, was, when, speed] = [0, 0, 0, 0];
+    let slide: Animation | undefined;
+    const isUp = () => card.hasAttribute('data-up');
+    /** Where it is when it is up, or at rest. */
+    const place = (to: boolean) => {
+      const had = isUp();
+      card.toggleAttribute('data-up', to);
+      const top = card.offsetTop;
+      card.toggleAttribute('data-up', had);
+      return top;
+    };
+    const go = (to: boolean) => {
+      const start = card.offsetTop;
+      slide?.cancel();
+      card.style.top = '';
+      card.toggleAttribute('data-up', to);
+      card.setAttribute('data-moves', '');
+      setUp(to);
+      if (!to) card.scrollTo({ top: 0, behavior: 'instant' });
+      const end = card.offsetTop;
+      const done = () => {
+        card.removeAttribute('data-moves');
+        if (!to) card.dispatchEvent(new Event('rest'));
+      };
+      if (calm.matches || wide.matches || start === end) return done();
+      slide = card.animate([{ top: `${start}px` }, { top: `${end}px` }], springy());
+      slide.finished.then(done, () => {});
+    };
+    settle.current = go;
+    if (lower) lower.current = () => go(false);
+
+    const start = (e: TouchEvent) => {
+      if (e.touches.length > 1) return end(e);
+      const on = e.target as Element;
+      const { clientX: x, clientY: y } = e.touches[0];
+      from = wide.matches || on.closest('input:not([type="checkbox"]), textarea, .hold') ? null : { x, y, pulls: false, top: 0, high: 0, low: 0 };
+      speed = 0;
+    };
+    const move = (e: TouchEvent) => {
+      if (!from) return;
+      const { clientX: x, clientY: y } = e.touches[0];
+      if (!from.pulls) {
+        const [across, down] = [Math.abs(x - from.x), y - from.y];
+        if (Math.max(across, Math.abs(down)) < 6) return;
+        // Sideways is for lists that go sideways. Once it is up it scrolls, unless it is pulled down from its top.
+        if (Math.abs(down) < across || !e.cancelable || (isUp() && (down < 0 || card.scrollTop > 0))) {
+          from = null;
+          return;
+        }
+        const top = card.offsetTop;
+        slide?.cancel();
+        from = { x, y, pulls: true, top, high: place(true), low: place(false) };
+        card.setAttribute('data-moves', '');
+        [was, when] = [y, e.timeStamp];
+      }
+      e.preventDefault();
+      at = from.top + y - from.y;
+      // It gives a little past either end.
+      if (at < from.high) at = from.high - Math.sqrt(from.high - at);
+      if (at > from.low) at = from.low + Math.sqrt(at - from.low);
+      if (e.timeStamp > when) speed = 0.6 * ((y - was) / (e.timeStamp - when)) + 0.4 * speed;
+      [was, when] = [y, e.timeStamp];
+      card.style.top = `${at}px`;
+    };
+    const end = (e: TouchEvent) => {
+      const pulled = from?.pulls ? from : null;
+      from = null;
+      if (!pulled) {
+        // Where the browser took the finger first, and let the list bounce at its top.
+        if (isUp() && !wide.matches && card.scrollTop < -40) go(false);
+        return;
+      }
+      // A finger that stopped before it let go did not flick. A third of the way is enough to mean it.
+      const to = at + (e.timeStamp - when > 90 ? 0 : speed * 160);
+      go(to < pulled.low - (pulled.low - pulled.high) * (isUp() ? 2 / 3 : 1 / 3));
+    };
+    /** By keys, a screen reader, or to show something in it. */
+    const scroll = () => {
+      if (card.scrollTop > 0 && !isUp() && !from?.pulls && !wide.matches) go(true);
+    };
+    const wheel = (e: WheelEvent) => {
+      if (wide.matches || e.ctrlKey || !(isUp() ? e.deltaY < 0 && card.scrollTop <= 0 : e.deltaY > 0)) return;
+      e.preventDefault();
+      go(!isUp());
+    };
+    card.addEventListener('touchstart', start, { passive: true });
+    card.addEventListener('touchmove', move, { passive: false });
+    card.addEventListener('touchend', end);
+    card.addEventListener('touchcancel', end);
+    card.addEventListener('scroll', scroll, { passive: true });
+    card.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      slide?.cancel();
+      card.removeEventListener('touchstart', start);
+      card.removeEventListener('touchmove', move);
+      card.removeEventListener('touchend', end);
+      card.removeEventListener('touchcancel', end);
+      card.removeEventListener('scroll', scroll);
+      card.removeEventListener('wheel', wheel);
+    };
+  }, []);
+  return (
+    <div ref={ref} className={`panel tall ${className}`}>
+      <div ref={leaf} className="leaf">
+        <button type="button" className="handle-bar" aria-expanded={up} aria-label={up ? 'Show the map' : 'Show all of this'} onClick={() => settle.current(!up)} />
+        {children}
+      </div>
+    </div>
+  );
 }

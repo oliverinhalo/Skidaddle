@@ -1,11 +1,13 @@
 import '@fontsource-variable/archivo/wdth.css';
+// Before the screens, so that each of them can change what it needs to.
+import './ui/tokens.css';
+import './ui/kit.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { keepAppUpToDate } from './appUpdate';
 import { Safety } from './Safety';
 import { native } from './platform';
 import { keepUpToDate } from './update';
-import './styles.css';
 
 keepUpToDate();
 keepAppUpToDate();

@@ -13,10 +13,6 @@ import { tilesFor } from './tiles';
  */
 const FROM = 'https://tiles.openfreemap.org/';
 const PLANET = `${FROM}planet`;
-const FONTS = `${FROM}fonts/`;
-const PLAIN = ['Regular', 'Bold', 'Italic'].map((face) => `${FONTS}Noto%20Sans%20${face}/0-255.pbf`);
-/** The letters the map has met. Without the others it uses the phone's own. */
-const letters = new Set<string>();
 /** The tiles the map has drawn, as "zoom/x/y". */
 const drawn = new Set<string>();
 export const drew = (tile: string) => void drawn.add(tile);
@@ -59,11 +55,7 @@ export const viaKept = (url: string): RequestParameters => ({ url: url.startsWit
 export async function fromKept(asked: RequestParameters, { signal }: AbortController): Promise<{ data: Planet | ArrayBuffer }> {
   const url = asked.url.replace('kept:', 'https:');
   if (url === PLANET) return { data: await (planet = newest()) };
-  if (!url.startsWith(FONTS)) return { data: await ((await kept(url)) ?? (await get(url, { signal }))).arrayBuffer() };
-  letters.add(encodeURI(url));
-  // Whichever comes first. They are small, and nothing with a name on it is drawn without them.
-  const here = Promise.resolve(kept(url)).then((res) => res ?? Promise.reject(new Error('Not kept')));
-  return { data: await (await Promise.any([here, get(url, { signal })])).arrayBuffer() };
+  return { data: await ((await kept(url)) ?? (await get(url, { signal }))).arrayBuffer() };
 }
 
 /** The map says that something it asked for never came. */
@@ -114,11 +106,11 @@ async function fill(zone: Zone, on: () => boolean) {
     const [z, x, y] = tile.split('/');
     return [about.tiles[0].replace('{z}', z).replace('{x}', x).replace('{y}', y), tile];
   }));
-  const wanted = new Set([...letters, ...(all ? PLAIN : []), ...[...urls].filter(([, tile]) => all || drawn.has(tile)).map(([url]) => url)]);
+  const wanted = new Set([...urls].filter(([, tile]) => all || drawn.has(tile)).map(([url]) => url));
   for (const { url } of await cache.keys()) {
     wanted.delete(url);
     // Tiles of the zone before this one, or of last week's map.
-    if (!urls.has(url) && url !== PLANET && !url.startsWith(FONTS)) await cache.delete(url);
+    if (!urls.has(url) && url !== PLANET) await cache.delete(url);
   }
   const left = [...wanted];
   const next = async () => {

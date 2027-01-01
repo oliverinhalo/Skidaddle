@@ -5,18 +5,21 @@ import { useMe } from '../location';
 import { canTurnUp, heard, hush, playWithout, turnUp, useHush, useTried } from '../sound';
 import { toast } from '../ui/kit';
 
-/** Asks people to turn their sound on while there is still time. Location and background use go first: one question at a time. */
-export function SoundCard({ state: { game } }: { state: StateMsg }) {
+/**
+ * Asks people to turn their sound on while there is still time. Location and background use go first: one question at a
+ * time. With `wrong` it is only there when something is, and without it only when nobody knows yet.
+ */
+export function SoundCard({ state: { game }, wrong = false }: { state: StateMsg; wrong?: boolean }) {
   const why = useHush(game.code);
   const [tried, tryIt] = useTried();
   const { gps } = useMe();
   const background = useBackground();
   // A few minutes against bots are no reason to test the speaker.
-  if (!why || (game.practice ? why === 'unsure' : gps !== 'ok' || background.ask)) return null;
+  if (!why || wrong === (why === 'unsure') || (game.practice ? why === 'unsure' : gps !== 'ok' || background.ask)) return null;
   const down = why === 'down';
   const fix = () => void turnUp().catch(() => toast('Your phone did not allow that. Use the buttons on its side.', 'warn'));
   return (
-    <div className="location-card">
+    <div className={`location-card ${wrong ? '' : 'quiet'}`}>
       <b role="status">{why === 'off' ? 'Your sound is off' : down ? 'Your phone is turned down' : tried ? 'Did you hear that?' : 'Turn your sound on'}</b>
       <p>
         {tried && why === 'unsure' ? 'If not, turn the volume up and switch silent mode off. Then play it again.'

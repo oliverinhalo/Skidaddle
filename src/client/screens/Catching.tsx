@@ -92,7 +92,7 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
       {how === 'code' ? <>
         <p className="aside">Type the 4 digits on their screen. They tap “Caught?” to show them.</p>
         <output className="tag-entry" aria-label="Digits so far">
-          {[0, 1, 2, 3].map((i) => <i key={i} className={i === tag.length ? 'next' : ''}>{tag[i]}</i>)}
+          {[0, 1, 2, 3].map((i) => <i key={i} className={i === tag.length ? 'here' : ''}>{tag[i]}</i>)}
         </output>
         {problem && <p className="problem" role="alert">{problem}</p>}
         <div className="keypad">
@@ -138,7 +138,7 @@ export function AskedSheet({ state, claim, now, onClose }: { state: StateMsg; cl
         : 'Say no, or nothing, and it does not count. Nobody else is here to decide.'}</p>
       <Countdown until={claim.until} of={CLAIM_ASK} now={now} label="Time to answer" />
       <div className="claim-answers">
-        <HoldButton className="slab course" onHeld={() => answer(true)}>Hold for yes</HoldButton>
+        <HoldButton className="slab" onHeld={() => answer(true)}>Hold for yes</HoldButton>
         <button type="button" className="slab ink" onClick={() => answer(false)}>No, they did not</button>
       </div>
     </Sheet>
@@ -161,7 +161,7 @@ export function JudgeSheet({ state, claim, now, onClose }: { state: StateMsg; cl
       </ul>
       <Countdown until={claim.until} of={CLAIM_JUDGE} now={now} label="Time to decide" />
       <div className="claim-answers two">
-        <button type="button" className="slab course" onClick={() => judge(true)}>Caught</button>
+        <button type="button" className="slab ink" onClick={() => judge(true)}>Caught</button>
         <button type="button" className="slab ink" onClick={() => judge(false)}>Not caught</button>
       </div>
     </Sheet>

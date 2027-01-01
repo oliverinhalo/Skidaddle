@@ -1,3 +1,4 @@
+import './game.css';
 import { useEffect, useRef, useState } from 'react';
 import { followAlarm } from '../alarm';
 import { keepAwake } from '../awake';

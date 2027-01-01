@@ -8,6 +8,7 @@ import { clock, metres, wide } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Sheet } from '../ui/kit';
 import { zoneWidth } from '../zones';
+import './game.css';
 import './history.css';
 
 const mine = (g: PastGame) => g.players.find((p) => p.id === g.me)!;
@@ -99,7 +100,7 @@ export function PastSheet({ game, onClose, onForget }: { game: PastGame; onClose
         </ul>
       </section>
       <p className="aside" role="status">{sure ? 'Remove this game for good? You cannot get it back.' : 'Kept only on this phone, with your route and nobody else\'s.'}</p>
-      <div className="menu-tools record-end">
+      <div className="record-end">
         {sure && <button type="button" className="button" onClick={() => setSure(false)}>Keep it</button>}
         <button type="button" className={`button ${sure ? 'danger' : ''}`} onClick={() => (sure ? onForget() : setSure(true))}>
           {sure ? 'Yes, remove it' : 'Remove this game'}
@@ -113,7 +114,7 @@ export function PastSheet({ game, onClose, onForget }: { game: PastGame; onClose
 export function LogList({ lines, onPick }: { lines: LogLine[]; onPick?: (at: number) => void }) {
   return (
     // As wide as the longest time needs, and no wider.
-    <ol className="log" style={{ '--time': lines.at(-1)!.at >= 3600_000 ? '3.9em' : '2.7em' } as React.CSSProperties}>
+    <ol className="log" style={{ '--time': lines.at(-1)!.at >= 3600_000 ? '3.7rem' : '2.6rem' } as React.CSSProperties}>
       {lines.map((l, i) => {
         const inside = <>
           <time>{clock(l.at)}</time>

@@ -85,7 +85,11 @@ function ConsentField({ checked, onChange }: { checked: boolean; onChange: (chec
   );
 }
 
-export function AccountSheet({ onClose }: { onClose: () => void }) {
+export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = false }: {
+  onClose: () => void;
+  onReady?: () => void;
+  hosting?: boolean;
+}) {
   const { account, checked } = useAccount();
   const [checking, setChecking] = useState(!checked);
   const [leaders, setLeaders] = useState<BoardRow[] | null>(() => leadersCache);

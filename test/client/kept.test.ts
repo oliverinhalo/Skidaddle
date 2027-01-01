@@ -109,7 +109,6 @@ describe('keeping them', () => {
   it('only keeps what the map has drawn, as nobody has asked for more', async () => {
     const kept = await load();
     await want(kept, `${FROM}planet`);
-    await want(kept, `${FROM}fonts/Noto Sans Bold/0-255.pbf`);
     // Two of the zone, and one of somewhere they looked at before.
     const [one, two] = tilesFor(park);
     [one, two, '14/1/1'].forEach(kept.drew);
@@ -122,7 +121,7 @@ describe('keeping them', () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(asked).toEqual([]);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(asked.sort()).toEqual([tile(one), tile(two), `${FROM}fonts/Noto%20Sans%20Bold/0-255.pbf`].sort());
+    expect(asked.sort()).toEqual([tile(one), tile(two)].sort());
     // The browser has all of these already, so the service is not asked again.
     expect(new Set(how)).toEqual(new Set(['force-cache']));
     expect(kept.askedFor(park)).toBe(false);
@@ -136,8 +135,8 @@ describe('keeping them', () => {
     expect(kept.askedFor(park)).toBe(true);
     expect(kept.askedFor({ ...park, radius: 501 } as Zone)).toBe(false);
     const tiles = tilesFor(park);
-    // The three kinds of letters, and each tile once.
-    expect(asked.length).toBe(tiles.length + 3);
+    // Each tile once, and nothing else: the names on the map are in the phone's own letters.
+    expect(asked.length).toBe(tiles.length);
     expect(together.most).toBe(2);
 
     vi.resetModules();
@@ -145,7 +144,6 @@ describe('keeping them', () => {
     signal = false;
     expect(await want(kept, `${FROM}planet`)).toEqual({ tiles: [tile('{z}/{x}/{y}')] });
     for (const t of tiles) expect(await want(kept, tile(t))).toContain(t);
-    expect(await want(kept, `${FROM}fonts/Noto Sans Bold/0-255.pbf`)).toContain('Bold');
     await expect(kept.fromKept(kept.viaKept(tile('14/1/1')), new AbortController())).rejects.toThrow('Failed to fetch');
   });
 
@@ -195,7 +193,7 @@ describe('keeping them', () => {
     kept.keepMap(park, again);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(new Set(asked).size).toBe(asked.length);
-    expect(asked.length).toBe(tilesFor(park).length + 4);
+    expect(asked.length).toBe(tilesFor(park).length + 1);
   });
 
   it('keeps one zone at a time, and forgets it after a week', async () => {
@@ -204,8 +202,8 @@ describe('keeping them', () => {
     await save(kept, park);
     const away: Zone = { type: 'circle', center: { lat: 48.85, lng: 2.35 }, radius: 300 };
     await save(kept, away);
-    // The tiles, the letters and where the tiles come from.
-    expect(boxes.map.size).toBe(tilesFor(away).length + 4);
+    // The tiles, and where they come from.
+    expect(boxes.map.size).toBe(tilesFor(away).length + 1);
 
     vi.resetModules();
     kept = await load();

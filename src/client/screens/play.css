@@ -1,0 +1,220 @@
+/* ---- the live game: a map, the scoreboard, two groups of buttons over it, and one card ---- */
+.role-runner { --act: var(--runner); --on-act: var(--on-runner); }
+
+/* ---- scoreboard ---- */
+.hud { position: absolute; z-index: 6; top: 0; left: 0; right: 0; padding: calc(var(--top) + 6px) calc(var(--edge) + var(--right)) 0 calc(var(--edge) + var(--left)); pointer-events: none; container-type: inline-size; isolation: isolate; }
+.hud > * { pointer-events: auto; }
+.score { position: relative; z-index: 1; border-radius: 22px; background: var(--paper); color: var(--ink); box-shadow: var(--lift); }
+.score.side-hunter { background: var(--hunter); color: var(--on-hunter); }
+/* Dark by night as well as by day, because a bright bar gives a runner away. */
+.score.side-runner { background: var(--board); color: #fff; }
+.score small { color: inherit; }
+/* Very big text stops growing once it fills the line. A second one would cover the map. */
+.board { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s3); min-height: 62px; padding: 5px 4px 5px var(--s4); line-height: 1.25; white-space: nowrap; }
+.board .side { flex: 1; min-width: min-content; }
+.board small { display: block; font-size: min(var(--t-small), 4.4cqw); line-height: 1.25; }
+.board .icon-button { width: 46px; margin-left: auto; }
+.side-chip { font-size: min(var(--t-body), 5cqw); font-weight: 600; line-height: 1.2; letter-spacing: -0.012em; }
+.clock b { display: block; font-family: var(--wide); font-size: min(var(--t-display), 10cqw); font-weight: 820; font-stretch: 76%; line-height: 1; letter-spacing: -0.015em; transition: font-stretch 0.6s var(--out); }
+.clock.soon b { font-stretch: 100%; }
+.clock.long b { font-size: 1.5rem; }
+.clock.held b { opacity: 0.62; }
+.next { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: var(--s2); }
+.next > * { grid-column: 2; }
+.next small { grid-row: 1; }
+.next b { grid-row: 2; font-weight: 600; font-size: min(var(--t-body), 5cqw); line-height: 1.2; }
+.next.soon b { animation: blink 1s steps(2, jump-none) infinite; }
+@keyframes blink { to { opacity: 0.35; } }
+/* The ring that closes: on the dot, the ping goes out. */
+.closing { position: relative; grid-area: 1 / 1 / 3 / 2; width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(currentColor 0 2.5px, transparent 3px); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 34%, transparent); }
+.closing::before { content: ''; position: absolute; inset: calc((1 - var(--left)) * 11px); border: 3px solid currentColor; border-radius: 50%; }
+@container (max-width: 21.5rem) { .closing { display: none; } .board { column-gap: 10px; padding-left: var(--s3); } }
+
+/* An alarm comes out from under the scoreboard, so that it is one thing to look at. */
+.alarm { position: relative; display: flex; align-items: center; gap: var(--s3); width: 100%; margin-top: -22px; padding: calc(22px + var(--s3)) var(--s4) var(--s3); border-radius: 0 0 22px 22px; background: var(--course); color: var(--on-course); text-align: left; box-shadow: var(--lift); animation: unroll var(--t-spring) var(--spring); }
+.alarm > .icon { width: 34px; height: 34px; }
+/* Very large text stops growing once it fills a line. More lines would cover the map that shows the way back. */
+.alarm b { display: block; font-size: min(var(--t-head), 7.5cqw); line-height: 1.15; }
+.alarm small { display: block; margin-top: 2px; color: inherit; font-size: min(var(--t-note), 5.6cqw); font-weight: 600; line-height: 1.25; }
+.alarm.gps { background: var(--sun); color: var(--on-sun); }
+.alarm ~ .alarm, .free-band ~ .alarm { margin-top: var(--s2); padding-top: var(--s3); border-radius: 22px; }
+.alarm.grab { overflow: hidden; padding-bottom: calc(var(--s3) + 6px); }
+.alarm.grab > i { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--on-course); transform-origin: left; transition: transform 0.5s linear; }
+@keyframes unroll { from { transform: translateY(-40%); } }
+
+.vignette { position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity 0.4s; box-shadow: inset 0 0 0 6px var(--hunter); }
+/* It throbs when they come near and again when they are right here, then stays. An endless one would cost as much as the map. */
+.vignette.near { opacity: 0.85; animation: throb 0.95s 4.55; }
+.vignette.out { opacity: 1; box-shadow: inset 0 0 0 10px var(--course); background: color-mix(in srgb, var(--course) 14%, transparent); animation: siren 1.2s infinite; }
+/* Slow enough to be safe to look at. */
+@keyframes siren { 0%, 100% { background-color: transparent; } 45% { background-color: color-mix(in srgb, var(--course) 24%, transparent); } }
+@keyframes throb { 0%, 100% { opacity: 0.25; } 18% { opacity: 1; } 40% { opacity: 0.4; } 55% { opacity: 0.85; } }
+
+/* ---- over the map, down where a thumb reaches ---- */
+.map-tools, .talk-row { position: absolute; z-index: 4; bottom: calc(var(--deck) + var(--s2)); display: grid; }
+.map-tools { right: calc(var(--edge) + var(--right)); }
+.map-tools.tight { grid-auto-flow: column; }
+.map-tools:empty { display: none; }
+.map-tools .on { background: var(--ink); color: var(--paper); }
+.talk-row { left: calc(var(--edge) + var(--left)); grid-auto-flow: column; }
+
+/* ---- the card ---- */
+/* Its bottom stays put when its height changes, so nothing moves from under a thumb. */
+.play { display: flex; flex-direction: column; justify-content: flex-end; gap: var(--s2); padding: 10px; overflow: hidden; }
+.play > * { flex: none; }
+.grabber { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: 26px; background: linear-gradient(var(--paper) 70%, transparent); touch-action: none; }
+/* A thumb needs more than what shows. */
+.grabber::after { content: ''; position: absolute; inset: 0 0 -10px; }
+.play:has(.grabber) { padding-top: 20px; }
+
+.readout { display: grid; grid-template-columns: minmax(min-content, 1.35fr) minmax(0, 1fr); }
+.readout > div { min-width: 0; padding: var(--s1) var(--s3) var(--s2); border-radius: var(--r-card); transition: background-color 0.3s, color 0.3s; }
+.readout small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: min(var(--t-small), 4.6vw); white-space: nowrap; }
+.readout b, .targets span { display: flex; align-items: center; gap: var(--s1); height: 1.05em; font-family: var(--wide); font-size: var(--t-title); font-weight: 800; font-stretch: 76%; line-height: 1; letter-spacing: -0.01em; white-space: nowrap; transition: font-stretch 0.8s var(--out); }
+/* How far the nearest one is matters most, so it is the biggest. The rest stand on the same line. */
+.readout > div:first-child b { font-size: var(--t-figure); }
+.readout > div:last-child b { height: calc(var(--t-figure) * 1.05); }
+.readout b.unknown { color: var(--soft); font-family: var(--sans); font-size: var(--t-body); font-weight: 600; }
+.readout > div:first-child b.unknown { font-size: var(--t-body); height: calc(var(--t-figure) * 1.05); }
+.readout.danger-2 > div:first-child { background: var(--hunter); color: var(--on-hunter); }
+.readout.danger-2 > div:first-child small { color: inherit; }
+
+.targets { display: flex; gap: var(--s1); overflow-x: auto; scrollbar-width: none; margin: 0 -10px; padding: 0 10px; scroll-padding: 10px; }
+.targets::-webkit-scrollbar { display: none; }
+.targets li { flex: 1 0 auto; }
+.targets button { display: block; width: 100%; height: 100%; min-width: 104px; padding: var(--s2) var(--s3); border-radius: var(--r-card); text-align: left; }
+.targets button:active { background: var(--well); }
+.targets b { display: block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-note); line-height: 1.25; }
+.targets li:first-child span { font-size: var(--t-figure); }
+.targets li:not(:first-child) span { height: calc(var(--t-figure) * 1.05); }
+.targets small { display: block; margin-top: 1px; }
+.targets .exposed { background: var(--course); color: var(--on-course); }
+.targets .exposed small { color: inherit; font-weight: 600; }
+.caption { margin-bottom: calc(var(--s2) * -1); padding: var(--s1) var(--s3) 0; color: var(--soft); font-size: var(--t-small); }
+
+/* Somewhere to go: what, for how long, which way and how far. */
+.lines { display: grid; }
+.lines.extra { margin-bottom: calc(var(--s2) * -1); }
+.line { position: relative; display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 52px; padding: 6px var(--s3) 6px 6px; border-radius: var(--r-card); text-align: left; overflow: hidden; }
+.line:active { background: var(--well); }
+.line > * { position: relative; }
+.line > span:not(.goal-marks) { flex: 1; min-width: 0; }
+.line b { display: block; font-size: var(--t-body); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; }
+.line small { display: block; line-height: 1.25; }
+.line em { display: flex; align-items: center; gap: var(--s1); font-family: var(--wide); font-style: normal; font-size: 1.5rem; font-weight: 800; font-stretch: 76%; line-height: 1; white-space: nowrap; }
+.line-mark { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; background: var(--runner); color: var(--on-runner); }
+.role-hunter .line-mark { background: var(--hunter); color: var(--on-hunter); }
+.drop-line .line-mark.line-mark { background: var(--sun); color: var(--on-sun); }
+
+.empty, .watching, .armed { padding: var(--s2) var(--s3); font-size: var(--t-note); line-height: 1.35; text-wrap: pretty; }
+.empty b, .watching b { font-size: var(--t-body); }
+.armed { padding-bottom: 0; color: var(--soft); }
+.placing { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s1) 0 var(--s1) var(--s3); }
+.placing span { flex: 1; }
+.placing b { display: block; line-height: 1.2; margin-bottom: 2px; }
+
+/* What a thumb does without looking: always here, in the same places, whatever else is going on. */
+.actions { position: relative; display: flex; gap: var(--s2); }
+.actions .button { flex: 1; min-width: 0; min-height: 58px; padding: 0 var(--s2); border-radius: var(--r-card); }
+.power, .talk-key.small .talk:not(.on) { position: relative; flex: none; width: 60px; min-height: 58px; display: grid; place-items: center; align-content: center; gap: 1px; border-radius: var(--r-card); background: var(--well); font-size: min(var(--t-small), max(12px, 3.7vw)); font-weight: 600; line-height: 1.2; transition: background-color 0.15s, transform var(--t-spring) var(--spring); }
+.power i { position: absolute; top: 5px; right: 8px; font-style: normal; font-size: min(0.75rem, 13px); }
+.power:disabled { color: var(--soft); }
+.power:disabled .icon { opacity: 0.55; }
+.power.ready:disabled { background: var(--ink); color: var(--paper); animation: armed 0.45s var(--spring-pop); }
+.power.ready .icon { opacity: 1; }
+@keyframes armed { from { transform: scale(0.82); } }
+/* Each does on its button what it does on the map: a ghost fades, a decoy splits in two, and a scan sweeps round. */
+.power.ghost.ready .icon { animation: ghost 0.45s 0.05s var(--out) backwards; }
+.power.decoy.ready .icon { animation: decoy 0.45s 0.05s var(--out) backwards; }
+.power.scan.sent .icon { animation: scan 0.45s linear; }
+@keyframes ghost { 0% { opacity: 1; } 45% { opacity: 0; } }
+@keyframes decoy { 0% { filter: none; } 45% { filter: drop-shadow(-7px 0 0 color-mix(in srgb, currentColor 60%, transparent)); transform: translateX(4px); } }
+@keyframes scan { to { transform: rotate(360deg); } }
+
+/* ---- stopped ---- */
+/* However many call for help, the scoreboard, a row of map buttons and the way to talk stay clear. The names scroll. */
+.play:has(.paused) { max-height: calc(100dvh - var(--hud) - 72px - var(--under)); }
+.play > .paused { flex: 0 1 auto; min-height: 0; }
+.paused { display: flex; flex-direction: column; border-radius: var(--r-card); background: var(--sun); color: var(--on-sun); overflow: hidden; }
+.paused.help { background: var(--stop); color: var(--on-stop); }
+.paused .calling { min-height: 0; overflow-y: auto; }
+.paused > :not(.calling) { flex: none; }
+.paused p { padding: var(--s4); font-size: var(--t-note); text-wrap: pretty; }
+.paused p b, .paused .calling button b { display: block; margin-bottom: var(--s1); font-size: var(--t-head); line-height: 1.15; }
+.paused .calling button { display: block; width: 100%; padding: var(--s4); text-align: left; }
+.paused .calling > * + * { border-top: 1px solid color-mix(in srgb, currentColor 40%, transparent); }
+.paused .calling span { display: flex; align-items: center; gap: var(--s2); font-weight: 600; }
+.paused .slab, .paused > .button { width: auto; margin: 0 10px 10px; border-radius: 10px; background: #111; color: #fff; }
+.paused > .button { background: rgb(0 0 0 / 0.14); color: inherit; }
+.paused .paused-foot { padding-top: 0; font-weight: 600; }
+
+/* ---- the pocket screen ---- */
+.pocket { border: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none; overflow: hidden; align-content: center; justify-items: start; gap: min(var(--s5), 5dvh); padding: calc(var(--top) + var(--s5)) calc(var(--s5) + var(--right)) calc(var(--bottom) + 104px) calc(var(--s5) + var(--left)); background: #000; color: #fff; font-size: var(--t-head); font-weight: 600; line-height: 1.2; touch-action: none; }
+.pocket[open] { display: grid; }
+.pocket.side-hunter > p:first-child { color: var(--hunter); }
+.pocket b { display: block; font-family: var(--wide); font-weight: 860; font-stretch: 70%; line-height: 0.85; letter-spacing: -0.02em; }
+/* Already as big as the screen allows, so large text must not push it off. */
+.pocket .pocket-clock, .pocket-near b { text-size-adjust: none; }
+.pocket .pocket-clock { font-size: min(27vw, 24dvh); margin-left: -0.03em; }
+.pocket-near { display: grid; gap: var(--s2); }
+.pocket-near b { font-size: min(17vw, 16dvh); }
+.pocket.out { background: #8a005c; animation: pocket-siren 1.2s infinite; }
+@keyframes pocket-siren { 0%, 100% { background-color: #000; } 45% { background-color: #a8006f; } }
+.pocket-out { color: #fff; font-size: var(--t-display); line-height: 1.05; }
+.pocket > .hold { position: absolute; left: var(--s4); right: var(--s4); bottom: max(var(--s4), var(--bottom)); min-height: 72px; border-radius: 22px; background: #1f1f1f; color: #fff; font-size: var(--t-head); }
+.pocket > .hold::before { background: rgb(255 255 255 / 0.28); }
+
+/* ---- drawn on the map ---- */
+.ground { position: absolute; inset: 0; pointer-events: none; }
+.last-seconds { position: absolute; inset: var(--hud) 0 var(--deck); display: grid; place-items: center; }
+.last-seconds b { font-family: var(--wide); font-size: min(40vw, 30dvh); font-weight: 900; font-stretch: 100%; line-height: 0.8; color: var(--course); animation: tick 1s var(--out) both; }
+@keyframes tick { from { font-stretch: 62%; opacity: 0; } 25% { opacity: 1; } 70% { opacity: 0.9; } to { opacity: 0; } }
+
+/* ---- your side ---- */
+/* The ring closes on you, and your side comes out of it. Afterwards it goes back into the scoreboard, where it stays. */
+.reveal { position: absolute; inset: 0; z-index: 20; width: 100%; text-align: left; overflow: hidden; }
+.reveal::before { content: ''; position: absolute; left: 50%; top: 50%; width: 240vmax; height: 240vmax; margin: -120vmax 0 0 -120vmax; border: 6vmax solid var(--course); border-radius: 50%; transform: scale(0); animation: close-in 0.5s cubic-bezier(0.5, 0, 0.9, 0.6); }
+@keyframes close-in { from { transform: scale(0.7); } to { transform: scale(0.02); } }
+.wipe { position: relative; height: 100%; padding: 0 calc(var(--s5) + var(--right)) 0 calc(var(--s5) + var(--left)); display: grid; align-content: center; justify-items: start; gap: var(--s4); background: var(--board); color: #fff; animation: wipe 4.2s both; }
+.side-hunter > .wipe { background: var(--hunter); color: var(--on-hunter); }
+.reveal small { font-size: var(--t-head); font-weight: 600; color: inherit; }
+.reveal b { width: 100%; font-family: var(--wide); font-size: min(17vw, 150px); font-weight: 900; line-height: 0.85; letter-spacing: -0.02em; animation: stretch 0.8s 0.44s var(--out) both; }
+.wipe span { font-size: var(--t-head); font-weight: 600; line-height: 1.3; max-width: 17em; text-wrap: balance; }
+@keyframes wipe { 0%, 10% { clip-path: circle(0 at 50% 50%); animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); } 21%, 90% { clip-path: circle(150vmax at 50% 50%); animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1); } 100% { clip-path: circle(0 at 90px calc(var(--top) + 36px)); } }
+@keyframes stretch { from { font-stretch: 62%; } to { font-stretch: 100%; } }
+
+@media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {
+  /* The card and the scoreboard stand beside the map, one above the other. */
+  .hud { right: auto; width: var(--side); padding-right: 0; }
+  .map-tools { top: calc(var(--top) + var(--edge)); bottom: auto; }
+  .talk-row { left: calc(var(--side) + var(--s2)); bottom: var(--under); }
+  .play:has(.paused) { max-height: calc(100dvh - var(--hud) - var(--edge) - var(--under)); }
+  .last-seconds { inset: 0 0 0 var(--side); }
+}
+@media (orientation: landscape) and (max-height: 640px) {
+  .alarm { padding-bottom: var(--s2); }
+  .paused p, .paused .calling button { padding-block: var(--s2); }
+}
+@media (max-width: 359px) {
+  .actions { gap: 6px; }
+  .power, .talk-key.small .talk:not(.on) { width: 52px; }
+  .actions .button .icon { display: none; }
+  .clock.soon b { font-stretch: 88%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wipe, .last-seconds b { animation: none; }
+  .reveal::before { display: none; }
+}
+
+/* ---- the menu ---- */
+/* What the phone does: a picture and a word each, and quiet when it is off. */
+.menu-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: var(--s2); }
+.menu-tools + .menu-tools { margin-top: calc(var(--s4) * -1); }
+.menu-tools .button { flex-direction: column; gap: 6px; min-height: 76px; padding: var(--s2) var(--s1); border-radius: var(--r-card); font-size: var(--t-small); }
+.menu-end { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.menu-end .button { flex: 1 1 auto; padding-inline: var(--s3); }
+.help-button { min-height: 60px; border-radius: var(--r-card); font-size: var(--t-head); }
+.help-button + .aside { margin-top: calc(var(--s4) * -1); }
+.player-row { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 56px; text-align: left; }
+.in-game li:has(.host-tools) { flex-wrap: wrap; }
+.host-tools { display: grid; gap: var(--s2); width: 100%; padding-bottom: var(--s3); }

@@ -95,7 +95,7 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
   // Remembers every buzz, since there is no phone here to feel one.
   await context.addInitScript(() => {
     // Tests run as a visitor who has already answered the cookie banner.
-    try { localStorage.setItem('cookie-consent', 'reject'); } catch {}
+    try { localStorage.setItem('skiddadle.cookie-consent', 'reject'); } catch {}
     window.buzzes = [];
     navigator.vibrate = (pattern) => !!window.buzzes.push([pattern].flat().join());
     // And everything said out loud.
@@ -143,6 +143,32 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
 }
 
 /** Ways in: the code on the host's screen, a browser on a phone that has the app or does not, and being heard once there. */
+/** Moves a finger up or down the screen, as the browser itself would get it. */
+async function drag(page, x, from, to) {
+  const finger = await page.context().newCDPSession(page);
+  const touch = (type, y) => finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await touch('touchStart', from);
+  for (let i = 1; i <= 10; i++) {
+    await touch('touchMove', from + ((to - from) * i) / 10);
+    await page.waitForTimeout(16);
+  }
+  await touch('touchEnd');
+  await finger.detach();
+}
+/** Waits until the tall card is up or down and still, and says how far it is scrolled. */
+async function cardIs(page, up) {
+  await page.waitForFunction((up) => {
+    const card = document.querySelector('.tall');
+    return card.hasAttribute('data-up') === up && !card.hasAttribute('data-moves');
+  }, up);
+  return page.evaluate(() => {
+    const card = document.querySelector('.tall');
+    // An iPhone does not scroll anything that lets touches through.
+    if (getComputedStyle(card).pointerEvents === 'none') throw new Error('an iPhone could not scroll the card');
+    return { top: card.getBoundingClientRect().top, scrolled: card.scrollTop, bar: innerHeight - (document.querySelector('.start-bar')?.getBoundingClientRect().bottom ?? innerHeight) };
+  });
+}
+
 async function door() {
   const ada = await phone('ada-door');
   await ada.goto(SITE);
@@ -166,6 +192,8 @@ async function door() {
 
   await ada.locator('.big-code').click();
   await ada.locator('.qr path[d^="M"]').waitFor();
+  // On a busy computer the sheet is still on its way up, and the picture would have only part of the code.
+  await ada.locator('.qr').evaluate((qr) => Promise.allSettled(qr.closest('dialog').getAnimations({ subtree: true }).map((a) => a.effect.getTiming().iterations !== Infinity && a.finished)));
   const shown = `data:image/png;base64,${(await ada.locator('.qr').screenshot()).toString('base64')}`;
 
   // Bob points a camera at it, first at something else, and not quite straight.
@@ -273,10 +301,53 @@ async function friends() {
   const cat = await phone('cat', { at: metres(-60, 40) });
   await cat.goto(SITE);
   await cat.press('Join a game');
-  await cat.getByLabel('Game code').fill(code.toLowerCase());
+  const box = cat.getByLabel('Game code');
+  // An iPhone lays its keyboard over the page, and says so only here.
+  const keyboard = (high) => cat.evaluate((high) => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - high });
+    visualViewport.dispatchEvent(new Event('resize'));
+  }, high);
+  await keyboard(336);
+  await cat.waitForFunction(() => document.querySelector('.sheet .slab').getBoundingClientRect().bottom <= innerHeight - 336, null, { timeout: 5000 });
+  assert.ok(await cat.evaluate(() => document.querySelector('.cells').getBoundingClientRect().top > 0), 'the code is off the screen');
+  await keyboard(0);
+  const letters = async () => (await cat.locator('.cells i').allTextContents()).join('');
+  await box.pressSequentially('bc');
+  await box.evaluate((it) => it.setSelectionRange(0, 0));
+  await cat.keyboard.type('d');
+  assert.equal(await letters(), 'BCD', 'letters do not go where they show');
+  await box.tap({ position: { x: 10, y: 20 } });
+  await cat.keyboard.type('fa');
+  assert.equal(await letters(), 'BCDFA', 'a tap on the first letter moved the next one');
+  await cat.locator('.sheet [role=alert]', { hasText: 'no vowels' }).waitFor();
+  await box.fill(code.toLowerCase());
+  await cat.getByText(/^Ada’s game/).waitFor();
+  // Next on the keyboard.
+  await box.press('Enter');
+  assert.ok(await cat.getByLabel('Your name').evaluate((it) => it === document.activeElement), 'the keyboard did not go on to the name');
   await cat.getByLabel('Your name').fill('Cat');
   await cat.press('Join', { exact: true });
   await cat.locator('.waiting-line').waitFor();
+
+  const rest = await cardIs(ada, false);
+  await drag(ada, 200, 700, 480);
+  const up = await cardIs(ada, true);
+  assert.ok(up.top < rest.top - 200 && up.scrolled === 0 && Math.abs(up.bar) < 1 && Math.abs(rest.bar) < 1, `the card did not come up: ${JSON.stringify({ rest, up })}`);
+  await drag(ada, 200, 650, 350);
+  await ada.waitForFunction(() => document.querySelector('.tall').scrollTop > 100);
+  // The list glides on for a while after a flick.
+  await ada.waitForFunction(() => {
+    const card = document.querySelector('.tall');
+    window.calm = card.scrollTop === 0 ? (window.calm ?? 0) + 1 : 0;
+    card.scrollTo(0, 0);
+    return window.calm > 10;
+  });
+  await drag(ada, 200, 200, 480);
+  assert.equal((await cardIs(ada, false)).top, rest.top, 'the card did not go back to where it was');
+  await ada.press('Show all of this');
+  await cardIs(ada, true);
+  await ada.press('Show the map');
+  await cardIs(ada, false);
 
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
   await ada.getByRole('button', { name: /^Blitz/ }).click();
@@ -612,18 +683,21 @@ async function rounds() {
   assert.deepEqual(await bob.locator('.table li').allTextContents(), ['1Bob6', '2Ada0']);
   await bob.waitForTimeout(600);
   await bob.screenshot({ path: `${SHOTS}/rounds.png` });
+  await cardIs(bob, false);
   await bob.press(/^What happened/);
+  // It opens where it can be read, and anything picked from it shows on the map.
+  assert.ok((await cardIs(bob, true)).scrolled > 0, 'the log opened out of sight');
   assert.deepEqual(await bob.locator('.log li').allTextContents().then((all) => all.map((t) => t.replace(/^[\d:]+/, ''))),
     ['The game began', 'The hunters set off', 'The runners won'], 'the log of the second round is not its own');
-  // The line down the page goes through the marks, and the one under the title goes all the way across.
-  const [row, off] = await bob.evaluate(() => {
+  // The line down the page goes through the marks, and what opens the list is as wide as the list.
+  const [row, list, off] = await bob.evaluate(() => {
     const [li, mark] = ['.log li', '.log li i'].map((it) => document.querySelector(it));
     const { left, width } = mark.getBoundingClientRect();
     const line = getComputedStyle(li, '::before');
-    return [document.querySelector('.results .menu-row').getBoundingClientRect().toJSON(), li.getBoundingClientRect().left + parseFloat(line.left) + parseFloat(line.width) / 2 - left - width / 2];
+    return [...['.results .menu-row', '.log'].map((it) => document.querySelector(it).getBoundingClientRect().toJSON()), li.getBoundingClientRect().left + parseFloat(line.left) + parseFloat(line.width) / 2 - left - width / 2];
   });
   assert.ok(Math.abs(off) < 1, `the marks are ${off} px beside their line`);
-  assert.deepEqual([row.left, row.right], [0, 390]);
+  assert.deepEqual([row.left, row.right], [list.left, list.right]);
   // The second round ran for less time than the best Bob's phone knew of, and the first for more.
   assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
 
@@ -807,9 +881,10 @@ async function compass() {
   await ada.screenshot({ path: `${SHOTS}/compass-only.png` });
   // The smallest phone, with the most buttons there can be: a host with objectives.
   const clear = async (where) => {
-    const box = (what) => ada.locator(what).evaluate((e) => e.getBoundingClientRect().toJSON());
-    const [tools, score, panel] = [await box('.map-tools'), await box('.score'), await box('.panel')];
-    assert.ok(tools.top >= score.bottom && tools.bottom <= panel.top + 1 && tools.left >= 0, `the buttons do not fit on ${where}`);
+    // All in one picture, because the card may grow between two questions.
+    const [tools, score, panel] = await ada.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(() =>
+      done(['.map-tools', '.score', '.panel'].map((what) => document.querySelector(what).getBoundingClientRect().toJSON()))))));
+    assert.ok(tools.top >= score.bottom && tools.bottom <= panel.top + 1 && tools.left >= 0, `the buttons do not fit on ${where}: ${JSON.stringify({ score: score.bottom, tools: [tools.left, tools.top, tools.bottom], panel: panel.top })}`);
   };
   await ada.setViewportSize({ width: 320, height: 568 });
   await ada.waitForTimeout(500);
@@ -1789,7 +1864,7 @@ async function talk() {
   await bob.talk('Hold to talk to everyone', 'Everyone can hear you');
   await Promise.all([ada.hears(), cat.hears()]);
   await ada.locator('.on-air.all').getByText('to everyone').waitFor();
-  await ada.press('Talk to everyone');
+  await ada.press(/^Messages/);
   await ada.press('Take it back');
   await bob.press('Ask to talk to everyone', { trial: true });
   assert.equal(await bob.micOn(), false, 'the microphone stayed on after the host took it back');
@@ -1866,7 +1941,17 @@ async function layouts() {
     await page.getByRole('button', { name: 'Past games 104 played, 212 caught, 418 km' }).waitFor();
     await fits('home');
     assert.ok(await page.evaluate(() => document.querySelector('.home').scrollHeight <= innerHeight), `home has to scroll at ${viewport.width}px`);
+    // Everyone in the chase is to be seen, whatever the styles of other screens call their own parts.
+    await page.locator('.cast-pin').waitFor();
+    const seen = await page.evaluate(() => [...document.querySelectorAll('.cast')].map((one) => Math.round(one.querySelector('img').offsetWidth)));
+    assert.ok(seen.length === 3 && seen.every((width) => width > 60), `the chase is missing someone at ${viewport.width}px: ${seen}`);
     await page.screenshot({ path: `${SHOTS}/home-${viewport.width}.png` });
+    // Back closes what is open here too, and does not leave the site.
+    await page.press('More');
+    await page.press('How to play');
+    await page.goBack();
+    await page.locator('dialog').waitFor({ state: 'detached' });
+    assert.equal(page.url(), `${SITE}/`, 'Back left the first screen');
     await page.press('Play against bots');
     await page.getByText(/^Zone set/).waitFor();
     await page.getByRole('button', { name: /More rules/ }).click();
@@ -1950,7 +2035,7 @@ async function layouts() {
   await bob.screenshot({ path: `${SHOTS}/dark-outside.png` });
   assert.equal(await colours(ada), 'day', 'night colours in daylight');
   await bob.press('Menu');
-  await bob.press('Night');
+  await bob.press('Day');
   assert.equal(await colours(bob), 'day', 'nobody can have it bright in the dark');
 }
 
@@ -2038,7 +2123,7 @@ async function signal() {
   });
   const missing = async () => {
     const kept = await bob.evaluate(async () => (await (await caches.open('map')).keys()).map((r) => r.url));
-    return [...tilesFor(zone).map((t) => `/${t}.pbf`), '/planet', '/0-255.pbf'].filter((end) => !kept.some((url) => url.endsWith(end)));
+    return [...tilesFor(zone).map((t) => `/${t}.pbf`), '/planet'].filter((end) => !kept.some((url) => url.endsWith(end)));
   };
   assert.deepEqual(await missing(), [], 'not all of the map was saved');
   await bob.evaluate(() => navigator.serviceWorker.ready.then(() => {}));

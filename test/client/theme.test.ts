@@ -31,9 +31,18 @@ it('leaves it alone for someone who chose, before or in the dark', async () => {
 
   const after = await open({});
   after.darkOutside(true);
-  after.toggleTheme();
+  after.setTheme('day');
   expect([phone.on.theme, phone.stored]).toEqual(['day', 'day']);
   expect(after.darkOutside(true)).toBe(false);
+  expect(phone.on.theme).toBe('day');
+});
+
+it('goes back to choosing by itself', async () => {
+  const { darkOutside, setTheme } = await open({ stored: 'day' });
+  darkOutside(true);
+  setTheme('auto');
+  expect([phone.on.theme, phone.stored]).toEqual(['night', null]);
+  expect(darkOutside(false)).toBe(true);
   expect(phone.on.theme).toBe('day');
 });
 

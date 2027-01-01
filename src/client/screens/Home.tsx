@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type SyntheticEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
 import { ACCOUNT_TITLE, LEGAL_MENU, SITE_NAME } from '../../shared/vars';
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
@@ -9,29 +9,33 @@ import { APK_URL, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan,
 import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { IconButton, Sheet, toast } from '../ui/kit';
-import { toggleTheme, useTheme } from '../ui/theme';
-import { startChase } from './chase';
+import { Colours, IconButton, QrCode, Sheet, toast } from '../ui/kit';
+import { Chase } from './Chase';
 import { NoMap } from './NoMap';
 import { PastGames } from './Record';
 import { Scanner } from './Scan';
 import { AccountSheet } from './Account';
+import './home.css';
+
+/** At a computer, where nobody can play. */
+const desk = matchMedia('(min-width: 900px) and (min-height: 700px) and (hover: hover) and (pointer: fine)');
+const useDesk = () => useSyncExternalStore((fn) => {
+  desk.addEventListener('change', fn);
+  return () => desk.removeEventListener('change', fn);
+}, () => desk.matches);
 
 export function Home() {
   const { code, link, bye } = useNet();
   const { account } = useAccount();
-  const theme = useTheme();
-  const canvas = useRef<HTMLCanvasElement>(null);
   const update = useAppUpdate();
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
   const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'more' | null>(
-    () => new URLSearchParams(location.search).get('payment') === 'complete' ? 'account' : null,
+    () => (new URLSearchParams(location.search).has('payment') ? 'account' : null),
   );
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => startChase(canvas.current!, () => themeRef.current), []);
+  /** Whoever wanted to start a game and first needs an account or a pass. It is made as soon as they have one. */
+  const [wanted, setWanted] = useState<string | null>(null);
+  const atDesk = useDesk();
 
   useEffect(() => {
     void refreshAccount().catch(() => {});
@@ -55,10 +59,10 @@ export function Home() {
     try {
       await net.create(name, practice);
     } catch (e) {
-      setProblem(explain(e));
       if (e instanceof Error && (e.message.startsWith('Sign in to host') || e.message.startsWith('Buy a single-game'))) {
+        setWanted(name);
         setOpen('account');
-      }
+      } else setProblem(explain(e));
     }
     setBusy(false);
   };
@@ -70,60 +74,74 @@ export function Home() {
     return () => clearTimeout(id);
   }, []);
 
+  const closeAccount = () => {
+    setOpen(null);
+    setWanted(null);
+  };
+
+  /** Something to sort out first, in a card of its own. */
+  const card = blind || !!code;
+  const notice = (bye || problem) && (
+    <div className="notice"><p role="alert">{problem || bye}</p>
+      {bye && !problem && <IconButton icon="close" label="Dismiss" className="small" onClick={() => net.dismissBye()} />}
+    </div>
+  );
+
   return (
     <main className="home">
       <header className="home-head">
         <Wordmark />
-        <p className="lede">Hide and seek, all over town.</p>
-        <IconButton icon={theme === 'night' ? 'sun' : 'moon'} label={theme === 'night' ? 'Day colours' : 'Night colours'} onClick={toggleTheme} />
+        {!card && <nav className="home-links">
+          <IconButton icon="person" label={account ? `Signed in as ${account.name}` : ACCOUNT_TITLE} onClick={() => setOpen('account')} />
+          <IconButton icon="more" label="More" onClick={() => setOpen('more')} />
+        </nav>}
       </header>
-      <div className="chase-box"><canvas ref={canvas} className="chase" aria-hidden="true" /></div>
-      <section className="home-foot">
-        {(bye || problem) && <p className="notice" role="alert">{problem || bye}
-          {bye && !problem && <button type="button" className="text-button" onClick={() => net.dismissBye()}>Dismiss</button>}
-        </p>}
-        {blind ? <NoMap /> : returning ? (
-          <div className="rejoin">
-            <p role="status">Getting you back into <b className="code">{code}</b></p>
-            <button type="button" className="text-button" onClick={() => net.visit(null)}>Cancel</button>
-          </div>
-        ) : code ? <JoinForm key={code} code={code} /> : <>
-          <PastGames />
+      <Chase gone={busy} />
+      {card ? (
+        <section className="home-card">
+          {notice}
+          {blind ? <NoMap /> : returning ? (
+            <div className="rejoin">
+              <p role="status">Getting you back into <b className="code">{code}</b></p>
+              <button type="button" className="button" onClick={() => net.visit(null)}>Cancel</button>
+            </div>
+          ) : code && <JoinForm key={code} code={code} />}
+        </section>
+      ) : (
+        <section className="home-foot">
+          <p className="headline"><span>Hide and seek, </span><span>all over town</span></p>
+          {notice}
           {update ? <UpdateLine update={update} /> : <LinksLine />}
-          <div className="slabs">
-            {unfinished && (
-              <button type="button" className="slab back" onClick={() => net.visit(unfinished)}>
-                Back to game {unfinished} <Icon name="arrow" size={22} turn={90} />
-              </button>
-            )}
-            <button type="button" className="slab go" disabled={busy}
+          <div className="home-main">
+            {unfinished && <button type="button" className="slab go wide" onClick={() => net.visit(unfinished)}>Back to game {unfinished}</button>}
+            <button type="button" className={`slab ${unfinished ? '' : 'go'}`} disabled={busy}
               onClick={() => (savedName() ? void make(savedName(), false) : setOpen('start'))}>
-              {busy ? 'Making your game' : 'Start a game'} <Icon name="arrow" size={22} turn={90} />
+              {busy ? 'Making your game' : 'Start a game'}
             </button>
-            <button type="button" className="slab ink" disabled={busy} onClick={() => setOpen('join')}>
-              Join a game <Icon name="arrow" size={22} turn={90} />
-            </button>
+            <button type="button" className="slab" disabled={busy} onClick={() => setOpen('join')}>Join a game</button>
+            <button type="button" className="slab ink wide" disabled={busy} onClick={() => void make(savedName() || 'Player 1', true)}>Play against bots</button>
           </div>
-          <nav className="home-links">
-            <button type="button" className="text-button" disabled={busy} onClick={() => void make(savedName() || 'Player 1', true)}>Play against bots</button>
-            <button type="button" className="text-button" onClick={() => setOpen('account')}>
-              {account ? `Signed in as ${account.name}` : ACCOUNT_TITLE}
-            </button>
-            <button type="button" className="text-button" onClick={() => setOpen('more')}>More</button>
-          </nav>
-        </>}
-      </section>
+          <PastGames />
+        </section>
+      )}
+      {atDesk && !native && !code && (
+        <aside className="home-phone">
+          <QrCode text={location.origin} label={`QR code to open ${SITE_NAME} on your phone`} />
+          <p><b>Scan to play</b> It’s a phone game. Point your camera here, then go outside.</p>
+        </aside>
+      )}
       {open === 'help' && <Help onClose={() => setOpen(null)} />}
       {open === 'more' && <Sheet title="More" onClose={() => setOpen(null)}>
         <button type="button" className="menu-row" onClick={() => setOpen('help')}>How to play <Icon name="chevron" turn={-90} /></button>
         {iPhoneBrowser && <button type="button" className="menu-row" onClick={() => setOpen('iphone')}>iPhone app <Icon name="chevron" turn={-90} /></button>}
         {APK_URL && <>
-          <a className="menu-row" href={androidAppLink()}>Open Android app <Icon name="arrow" turn={180} /></a>
-          <a className="menu-row" href={APK_URL} download>Download Android app <Icon name="arrow" turn={180} /></a>
+          <a className="menu-row" href={androidAppLink()}>Open the Android app <Icon name="chevron" turn={-90} /></a>
+          <a className="menu-row" href={APK_URL} download>Download the Android app <Icon name="save" /></a>
         </>}
         {LEGAL_MENU.map(({ href, label }) => (
           <a key={href} className="menu-row" href={href} target="_blank" rel="noopener noreferrer">{label}</a>
         ))}
+        <Colours />
       </Sheet>}
       {open === 'iphone' && (
         <Sheet title="Put it on your iPhone" onClose={() => setOpen(null)}>
@@ -136,7 +154,13 @@ export function Home() {
         </Sheet>
       )}
       {open === 'join' && <JoinSheet onClose={() => setOpen(null)} />}
-      {open === 'account' && <AccountSheet onClose={() => setOpen(null)} />}
+      {open === 'account' && <AccountSheet hosting={wanted !== null} onClose={closeAccount} onReady={() => {
+        const name = wanted;
+        closeAccount();
+        if (name !== null) void make(name, false);
+        else if (savedName()) void make(savedName(), false);
+        else setOpen('start');
+      }} />}
       {open === 'start' && (
         <Sheet title="Start a game" onClose={() => setOpen(null)}>
           <NameForm action="Make the game" onDone={(name) => { setOpen(null); void make(name, false); }} />
@@ -152,7 +176,7 @@ function UpdateLine({ update }: { update: AppUpdate }) {
     return (
       <a className="update-line" href={update.url} target="_blank" rel="noreferrer">
         <span><b>Get the new app</b><small>Do this once. After that it updates itself.</small></span>
-        <Icon name="arrow" size={22} turn={180} />
+        <Icon name="save" size={22} />
       </a>
     );
   }
@@ -169,7 +193,7 @@ function UpdateLine({ update }: { update: AppUpdate }) {
   return <>
     <button type="button" className="update-line" onClick={() => updateApp()}>
       <span><b>Update the app</b><small>{update.step === 'ready' && update.quiet ? 'Or leave it, and it updates when you put the app away.' : 'It takes a few seconds.'}</small></span>
-      <Icon name="arrow" size={22} turn={180} />
+      <Icon name="save" size={22} />
     </button>
     {update.step === 'permission' && (
       <Sheet title="Let it update itself" onClose={dismissPermission}>
@@ -178,7 +202,7 @@ function UpdateLine({ update }: { update: AppUpdate }) {
           <li><span><b>Come back here.</b> The update starts by itself.</span></li>
         </ol>
         <p className="aside">You only do this once.</p>
-        <button type="button" className="slab go" onClick={() => updateApp(true)}>Open that page <Icon name="arrow" size={22} turn={90} /></button>
+        <button type="button" className="slab go" onClick={() => updateApp(true)}>Open that page</button>
       </Sheet>
     )}
   </>;
@@ -208,7 +232,7 @@ function LinksLine() {
       }, () => toast(`Your phone could not open that. Look for ${SITE_NAME} in its settings, under Open by default.`, 'warn'));
     }}>
       <span><b>Open links to a game here</b><small>They open your browser now. Switch on Open supported links.</small></span>
-      <Icon name="arrow" size={22} turn={90} />
+      <Icon name="chevron" turn={-90} />
     </button>
   );
 }
@@ -222,14 +246,14 @@ function AppLine({ code }: { code: string }) {
     return APK_URL && (
       <a className="update-line" href={APK_URL}>
         <span><b>Get the Android app</b><small>It is not on this phone yet. Or play right here.</small></span>
-        <Icon name="arrow" size={22} turn={180} />
+        <Icon name="save" size={22} />
       </a>
     );
   }
   return (
     <a className="update-line" href={link}>
       <span><b>Open in the app</b><small>{isIOS ? 'If you have it on this iPhone.' : 'If you have it. It keeps going with the screen off.'}</small></span>
-      <Icon name="arrow" size={22} turn={90} />
+      <Icon name="chevron" turn={-90} />
     </a>
   );
 }
@@ -249,7 +273,7 @@ export function NameForm({ action, onDone }: { action: string; onDone: (name: st
     }}>
       <NameField value={name} onChange={setName} autoFocus />
       {problem && <p className="problem" role="alert">{problem}</p>}
-      <button className="slab go">{action} <Icon name="arrow" size={22} turn={90} /></button>
+      <button className="slab go">{action}</button>
     </form>
   );
 }
@@ -288,42 +312,74 @@ function JoinForm({ code }: { code: string }) {
     net.join(name);
   };
   return (
-    <form onSubmit={join}>
+    <form className="home-join" onSubmit={join}>
       <AppLine code={code} />
-      <div className="home-join">
-        <div className="joining">
-          <p>{game?.host ? `${game.host}’s game` : 'You are joining'}</p>
-          <b className="code">{code}</b>
-          {/* It has its place before the answer comes, so that the code and the map do not jump. */}
-          <small>{game ? aboutGame(game) : '\u00A0'}</small>
-        </div>
-        <NameField value={name} onChange={setName} autoFocus={!name} />
-        {problem && <p className="problem" role="alert">{problem}</p>}
+      <div className="joining">
+        <p>{game?.host ? `${game.host}’s game` : 'You are joining'}</p>
+        <b className="code">{code}</b>
+        {/* It has its place before the answer comes, so that the code and the map do not jump. */}
+        <small>{game ? aboutGame(game) : '\u00A0'}</small>
       </div>
-      <button className="slab go" disabled={link !== 'idle'}>{link === 'idle' ? 'Join game' : 'Joining'} <Icon name="arrow" size={22} turn={90} /></button>
-      <nav className="home-links">
-        <button type="button" className="text-button" onClick={() => net.visit(null)}>Use a different code</button>
-      </nav>
+      <NameField value={name} onChange={setName} autoFocus={!name} />
+      {problem && <p className="problem" role="alert">{problem}</p>}
+      <button className="slab go" disabled={link !== 'idle'}>{link === 'idle' ? 'Join game' : 'Joining'}</button>
+      <button type="button" className="text-button other-code" onClick={() => net.visit(null)}>Use a different code</button>
     </form>
   );
 }
 
+const canPaste = !!navigator.clipboard?.readText;
+
 function JoinSheet({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState(savedName);
-  const [code, setCode] = useState('');
+  /** As the keyboard has it. Some build up a word before they hand it over, and lose their place if it is changed meanwhile. */
+  const [typed, setTyped] = useState('');
+  const code = cleanCode(typed);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const [scanning, setScanning] = useState(false);
+  const [game, setGame] = useState<GameInfo | null>(null);
+  const nobody = `There is no game with the code ${code}. Check it with the host.`;
+
+  // Better to hear that a code is wrong now than after a name as well. Without signal it waits until they join.
+  useEffect(() => {
+    setGame(null);
+    if (!isCode(code)) return;
+    let here = true;
+    net.find(code).then((found) => {
+      if (!here) return;
+      setGame(found);
+      if (!found) setProblem(nobody);
+    }, () => {});
+    return () => void (here = false);
+  }, [code]);
+  const wrong = `Codes have ${CODE_LENGTH} letters and no vowels.`;
+  const take = (text: string, building = false) => {
+    const next = cleanCode(text);
+    setTyped(building ? text : next);
+    // Said again by whoever finds it out, if it still holds.
+    if (next !== code) setProblem(next.length === CODE_LENGTH && !isCode(next) ? wrong : '');
+  };
+  /** Its own cursor cannot be seen, so it is always where the next letter shows. */
+  const toEnd = ({ currentTarget: it }: SyntheticEvent<HTMLInputElement>) => {
+    const end = it.value.length;
+    if (it.selectionStart !== end) it.setSelectionRange(end, end);
+  };
+  const toName = () => form.current!.querySelector<HTMLInputElement>('.field input')!.focus();
 
   const join = async (e: FormEvent) => {
     e.preventDefault();
-    if (!isCode(code)) return setProblem(`Codes have ${CODE_LENGTH} letters and no vowels.`);
-    if (!name.trim()) return setProblem('Add your name so people know who you are.');
+    if (!isCode(code)) return setProblem(wrong);
+    if (!name.trim()) {
+      toName();
+      return setProblem('Add your name so people know who you are.');
+    }
     store.set('name', name.trim());
     setProblem('');
     setBusy(true);
     try {
-      if (!(await net.find(code))) throw new Error(`There is no game with the code ${code}.`);
+      if (!(await net.find(code))) throw new Error(nobody);
       net.visit(code);
       if (!net.token(code)) net.join(name);
     } catch (err) {
@@ -342,21 +398,37 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
   }
   return (
     <Sheet title="What is the code?" onClose={onClose}>
-      <form onSubmit={join}>
+      <form ref={form} onSubmit={join}>
         <label className="cells">
-          <input value={code} onChange={(e) => { setCode(cleanCode(e.target.value)); setProblem(''); }}
+          <input value={typed} onChange={(e) => take(e.target.value, (e.nativeEvent as InputEvent).isComposing)}
+            onCompositionEnd={(e) => take(e.currentTarget.value)}
+            onSelect={toEnd} onKeyDown={(e) => {
+              toEnd(e);
+              if (e.key !== 'Enter' || !isCode(code) || name.trim()) return;
+              e.preventDefault();
+              toName();
+            }}
             aria-label="Game code" autoFocus autoComplete="off" autoCorrect="off" autoCapitalize="characters" spellCheck={false}
             inputMode="text" enterKeyHint="next"
             // Room for a whole pasted link; cleanCode finds the code in it.
             maxLength={200} />
           {Array.from({ length: CODE_LENGTH }, (_, i) => (
-            <i key={i} className={i === Math.min(code.length, CODE_LENGTH - 1) ? 'next' : code[i] ? 'full' : ''}>{code[i]}</i>
+            <i key={i} className={i === Math.min(code.length, CODE_LENGTH - 1) ? 'here' : code[i] ? 'full' : ''}>{code[i]}</i>
           ))}
         </label>
-        {mayScan && <button type="button" className="button" onClick={() => setScanning(true)}><Icon name="qr" /> Scan it instead</button>}
+        {/* Always there, so that nothing jumps when the answer comes. */}
+        <p className={problem ? 'problem' : 'aside'} role={problem ? 'alert' : 'status'}>
+          {problem || (game ? [game.host && `${game.host}’s game`, aboutGame(game)].filter(Boolean).join(', ') : `The host sees it at the top of their screen.`)}
+        </p>
+        <div className="code-ways">
+          {canPaste && <button type="button" className="button" onClick={() => navigator.clipboard.readText().then((text) => {
+            if (cleanCode(text)) take(text);
+            else setProblem('There is no code to paste. Copy the link you were sent first.');
+          }, () => {})}><Icon name="copy" /> Paste</button>}
+          {mayScan && <button type="button" className="button" onClick={() => setScanning(true)}><Icon name="qr" /> Scan it instead</button>}
+        </div>
         <NameField value={name} onChange={setName} />
-        {problem && <p className="problem" role="alert">{problem}</p>}
-        <button className="slab go" disabled={busy}>Join <Icon name="arrow" size={22} turn={90} /></button>
+        <button className="slab go" disabled={busy}>Join</button>
       </form>
     </Sheet>
   );

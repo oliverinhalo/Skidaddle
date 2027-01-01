@@ -1,0 +1,37 @@
+// A second home for the game: skidaddle.app, on its own Cloudflare account, with its own games and accounts.
+// Nothing about the main site reads this file. Put it online with `node scripts/skidaddle.mjs --deploy`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "skidaddle",
+  "main": "scripts/skidaddle.worker.js",
+  "compatibility_date": "2026-11-01",
+  "routes": [{ "pattern": "skidaddle.app", "custom_domain": true }],
+  // Only on its own domain: the spare address would have the name of whoever has the account in it.
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "EMAIL_FROM": "Skiddadle <play@skidaddle.app>",
+    // Nothing is sold here, so anyone may host without an account. To sell passes, take this out, and set
+    // RESEND_API_KEY, SUMUP_API_KEY and SUMUP_MERCHANT_CODE to this site's own.
+    "DEV_UNPAID_HOSTING": "true"
+  },
+  // From here on it is the same as in wrangler.jsonc, which test/skidaddle.test.ts makes sure of.
+  "durable_objects": {
+    "bindings": [
+      { "name": "GAMES", "class_name": "GameRoom" },
+      { "name": "ACCOUNTS", "class_name": "AccountStore" }
+    ]
+  },
+  "ai": { "binding": "AI" },
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "7001", "simple": { "limit": 40, "period": 60 } },
+    { "name": "DOOR", "namespace_id": "7002", "simple": { "limit": 300, "period": 60 } },
+    { "name": "AUTH", "namespace_id": "7003", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["GameRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["AccountStore"] }
+  ],
+  "triggers": { "crons": ["0 9 * * 1"] },
+  "observability": { "enabled": true }
+}

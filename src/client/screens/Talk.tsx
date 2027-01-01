@@ -251,8 +251,11 @@ export function useTalking(): Set<string> {
  * A press too short for a hand comes from a screen reader, and a quick tap of a key from someone who may not be able
  * to hold one. Both switch it on, until the next press.
  */
-function TalkButton({ to, label, heard, className = '', children }: {
-  to: Channel; label: string; heard: string; className?: string; children?: ReactNode;
+function TalkButton({ to, label, heard, className = '', small, children }: {
+  to: Channel; label: string; heard: string; className?: string;
+  /** Only a picture and one word, until it is pressed. */
+  small?: boolean;
+  children?: ReactNode;
 }) {
   const { to: now, mine, until, tap } = useRadio();
   const on = now === to;
@@ -283,7 +286,8 @@ function TalkButton({ to, label, heard, className = '', children }: {
   // Two lines at most. If who to does not fit, the colour of the button still says it.
   const words = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    const el = words.current!;
+    const el = words.current;
+    if (!el) return;
     const fit = () => {
       delete el.dataset.brief;
       const text = document.createRange();
@@ -293,7 +297,7 @@ function TalkButton({ to, label, heard, className = '', children }: {
     const watch = new ResizeObserver(fit);
     watch.observe(el.parentElement!);
     return () => watch.disconnect();
-  }, [on, tap, label]);
+  }, [on, tap, label, small]);
   return (
     <button type="button" className={`talk hold ${className} ${on ? 'on' : ''} ${on && mine === 'lost' ? 'lost' : ''}`} aria-pressed={on}
       aria-label={on ? heard : tap ? idle : label}
@@ -335,12 +339,12 @@ function TalkButton({ to, label, heard, className = '', children }: {
       }}
       onContextMenu={(e) => e.preventDefault()}>
       <i className="talk-mic"><Icon name={to === 'all' ? 'everyone' : 'mic'} /></i>
-      <span>
+      {small && !on ? <small>Talk</small> : <span>
         <b ref={words}>{!on ? <>{!tap && <span className="how">Hold to </span>}talk<span className="to">{label.slice('Hold to talk'.length)}</span></> : mine === 'opening' ? 'Opening the microphone' : mine === 'lost' ? 'No signal. Nobody can hear you.' : heard}</b>
         {on ? mine === 'on' && (
           <small>{seconds <= 10 ? `${Math.max(0, seconds)} seconds left` : stays || tap ? 'Press to stop' : <Meter of={null} bars={24} />}</small>
         ) : children}
-      </span>
+      </span>}
     </button>
   );
 }
@@ -353,7 +357,7 @@ function RadioToggle() {
       radio.setOn(!on);
       toast(on ? 'Radio off. You can still read what people say.' : 'Radio on. Voices come out loud.');
     }}>
-      <Icon name={on ? 'radio' : 'radioOff'} /><small>{on ? 'On' : 'Off'}</small>
+      <Icon name={on ? 'radio' : 'radioOff'} />
     </button>
   );
 }
@@ -363,40 +367,36 @@ const SaidMark = () => <><Icon name="mic" size={14} /><span className="unseen"> 
 
 const Count = ({ n }: { n: number }) => (n ? <i className="talk-count" aria-hidden="true">{n > 9 ? '9+' : n}</i> : null);
 
-/** The way to your own side, just above the big buttons. */
-export function TalkRow({ state, onOpen }: { state: StateMsg; onOpen: (to: Channel) => void }) {
-  const { game } = state;
+/** Hold it to talk to your own side. Nothing for whoever has nobody there: they have only everyone. */
+export function TalkKey({ state, small }: { state: StateMsg; small?: boolean }) {
   const role = mySide(state);
+  // What was meant for one side must not go on to the other.
+  useEffect(() => () => radio.stop(), [role]);
+  if (state.game.practice || !mates(state).length) return null;
+  const side = sideFor(state);
+  return (
+    // It keeps its place in the row when it is pressed and covers the rest of it.
+    <div className={`talk-key side-${role} ${small ? 'small' : ''}`}>
+      <TalkButton to="team" label={`Hold to talk to ${side.who}`} heard={side.heard} small={small} />
+    </div>
+  );
+}
+
+/** Over the map, across from the map's own buttons: messages, whether voices come out loud, and who is talking. */
+export function TalkTools({ state, onOpen }: { state: StateMsg; onOpen: (to: Channel) => void }) {
   const { talkers } = useRadio();
   const unread = useUnread(state);
   const team = mates(state).length > 0;
   const n = unread.all + (team ? unread.team : 0);
-  // What was meant for one side must not go on to the other.
-  useEffect(() => () => radio.stop(), [role]);
-  if (game.practice) return null;
-  const side = sideFor(state);
-  const messages = `Messages${n ? `, ${n} new` : ''}`;
+  if (state.game.practice) return null;
   return (
-    <>
-      <Asks state={state} />
-      <div className={`talk-row side-${role}`}>
-        {team ? (
-          <TalkButton to="team" label={`Hold to talk to ${side.who}`} heard={side.heard}><OnAir state={state} talkers={talkers} /></TalkButton>
-        ) : (
-          <button type="button" className="talk" aria-label={messages} onClick={() => onOpen('all')}>
-            <i className="talk-mic"><Icon name="say" /></i>
-            <span><b>Messages</b><OnAir state={state} talkers={talkers} /></span>
-            <Count n={n} />
-          </button>
-        )}
-        <RadioToggle />
-        {team && (
-          <button type="button" className="talk-tool" aria-label={messages} onClick={() => onOpen('team')}>
-            <Icon name="say" /><small>Messages</small><Count n={n} />
-          </button>
-        )}
-      </div>
-    </>
+    <div className="talk-row float">
+      <button type="button" className="talk-tool" aria-label={`Messages${n ? `, ${n} new` : ''}`} onClick={() => onOpen(team ? 'team' : 'all')}>
+        <Icon name="say" /><Count n={n} />
+      </button>
+      <RadioToggle />
+      <OnAir state={state} talkers={talkers} />
+    </div>
   );
 }
 
@@ -412,7 +412,7 @@ export function TalkLine({ state }: { state: StateMsg }) {
   return (
     <div className="talk-line">
       <Asks state={state} />
-      <div className="talk-row side-all">
+      <div className="talk-line-row">
         <button type="button" className="talk" onClick={() => setOpen(true)}>
           <i className="talk-mic"><Icon name="everyone" /></i>
           <span>
@@ -429,7 +429,7 @@ export function TalkLine({ state }: { state: StateMsg }) {
 }
 
 /** The host answers without leaving the map. One at a time. */
-function Asks({ state }: { state: StateMsg }) {
+export function Asks({ state }: { state: StateMsg }) {
   const { you, game } = state;
   const [id] = you.host ? game.floor.asking : [];
   if (!id) return null;
@@ -444,23 +444,6 @@ function Asks({ state }: { state: StateMsg }) {
 
 // ---- messages ----------------------------------------------------------------------------
 
-/** Lifts the sheet clear of the keyboard on iPhones, which lay it over the page. */
-function useKeyboardRoom() {
-  useLayoutEffect(() => {
-    const view = window.visualViewport;
-    if (!view) return;
-    const root = document.documentElement.style;
-    // Zooming in on the page makes the view smaller too, and is not a keyboard.
-    const fit = () => root.setProperty('--keys', `${Math.max(0, Math.round(document.documentElement.clientHeight - view.height * view.scale - (view.scale > 1.01 ? 0 : view.offsetTop)))}px`);
-    for (const type of ['resize', 'scroll']) view.addEventListener(type, fit);
-    fit();
-    return () => {
-      for (const type of ['resize', 'scroll']) view.removeEventListener(type, fit);
-      root.removeProperty('--keys');
-    };
-  }, []);
-}
-
 /** Everything people write, and the button for talking to everyone, which must never be mistaken for the team's. */
 export function TalkSheet({ state, start, onMark, onClose }: {
   state: StateMsg; start: Channel; onMark?: () => void; onClose: () => void;
@@ -473,7 +456,6 @@ export function TalkSheet({ state, start, onMark, onClose }: {
   const sides = playing(state) && (to === 'team' || mates(state).length > 0);
   // Somebody may write an answer before there are words for what was said.
   const shown = lines.filter((l) => l.to === to).sort((a, b) => a.at - b.at);
-  useKeyboardRoom();
 
   // Whatever was being typed was meant for the old side.
   const role = mySide(state);
@@ -634,7 +616,7 @@ function Floor({ state }: { state: StateMsg }) {
 export function RadioTools() {
   const { on, tap } = useRadio();
   return (
-    <div className="menu-tools stacked radio-tools">
+    <div className="menu-tools">
       <button type="button" className="button" onClick={() => {
         radio.setOn(!on);
         if (!on) toast('Voices come out loud. Use earphones if you are hiding.');

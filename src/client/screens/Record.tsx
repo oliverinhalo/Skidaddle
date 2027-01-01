@@ -43,9 +43,9 @@ export function PastGames() {
     toast('The game is removed');
   };
   return <>
-    <button type="button" className="record-line" onClick={() => setGames(pastGames())}>
+    <button type="button" className="menu-row" onClick={() => setGames(pastGames())}>
       <span><b>Past games</b> <span className="count">{inShort(tally) || count}</span></span>
-      <Icon name="chevron" size={20} turn={-90} />
+      <Icon name="chevron" turn={-90} />
     </button>
     {picked ? <PastSheet game={picked} onClose={() => setPicked(null)} onForget={() => forget(picked.id)} /> : games && (
       <Sheet title="Past games" onClose={close}>
@@ -56,7 +56,7 @@ export function PastGames() {
         {!all && games.length > FIRST && <button type="button" className="button past-more" onClick={() => setAll(true)}>Show all {games.length}</button>}
         <Rivals games={games} />
         <p className="aside" role="status">{sure ? 'Clear every game and your totals for good? You cannot get them back.' : 'Kept only on this phone.'}</p>
-        <div className="menu-tools record-end">
+        <div className="record-end">
           {sure && <button type="button" className="button" onClick={() => setSure(false)}>Keep them</button>}
           <button type="button" className={`button ${sure ? 'danger' : ''}`} onClick={() => (sure ? clear() : setSure(true))}>
             {sure ? 'Yes, clear them' : 'Clear past games'}

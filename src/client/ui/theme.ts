@@ -41,14 +41,16 @@ export function darkOutside(now: boolean): boolean {
   return true;
 }
 
-export function toggleTheme() {
-  choice = current() === 'night' ? 'day' : 'night';
+export type Choice = Theme | 'auto';
+export function setTheme(to: Choice) {
+  choice = to === 'auto' ? null : to;
   store.set('theme', choice);
   apply();
 }
 
-export const useTheme = () =>
-  useSyncExternalStore((fn) => {
-    subs.add(fn);
-    return () => void subs.delete(fn);
-  }, current);
+const follow = (fn: () => void) => {
+  subs.add(fn);
+  return () => void subs.delete(fn);
+};
+export const useTheme = () => useSyncExternalStore(follow, current);
+export const useThemeChoice = () => useSyncExternalStore(follow, (): Choice => choice ?? 'auto');

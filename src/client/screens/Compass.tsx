@@ -14,8 +14,8 @@ import './compass.css';
 
 /** A ring to judge the rest by, this many metres out. */
 const RING = 100;
-/** How far from the middle things sit, on a dial 100 across from the middle to the rim. */
-const [INNER, OUTER] = [50, 77];
+/** How far from the middle things sit, on a dial 100 across from the middle to the rim. The arrow has the middle. */
+const [INNER, OUTER] = [47, 69];
 const out = (m: number) => INNER + (OUTER - INNER) * reach(m);
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -75,7 +75,9 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
   const sights = me ? sightsFrom(state, seen, me, now) : [];
   const main = sights.find((s) => s.id === pick) ?? sights[0];
   const nextPing = nextPingOf(state.game);
-  const lined = !!main && facing !== null && Math.abs(turnBetween(facing, main.way)) < 12;
+  /** So near that which way it is says nothing any more. */
+  const here = !!main && main.metres < 12 && !main.old;
+  const lined = !!main && !here && facing !== null && Math.abs(turnBetween(facing, main.way)) < 12;
 
   return (
     <section className={`compass side-${state.you.role}`} aria-label="Compass">
@@ -90,7 +92,7 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
           : null}
       </p>
       {state.you.lead && <p className="unseen" role="status">Nearest runner, {metres(state.you.lead.metres)} {wayWords(state.you.lead.bearing, null)}</p>}
-      <div ref={dial} className={`dial ${lined ? 'lined' : ''}`}>
+      <div className="stage"><div ref={dial} className={`dial ${main ? `aim-${main.kind}` : ''} ${lined ? 'lined' : ''}`}>
         <small className="scale" style={{ '--out': out(RING) } as React.CSSProperties} aria-hidden="true">{metres(RING)}</small>
         <div className="rose">
           <Rose />
@@ -103,48 +105,45 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
               <b>{s.kind === 'control' ? s.number : s.kind === 'hunter' || s.kind === 'runner' || s.kind === 'waiting' ? initialOf(s.name) : ''}</b>
             </button>
           ))}
-          {main && <Needle sight={main} />}
+          {main && <Needle sight={main} here={here} />}
         </div>
+        {!main && <i className="middle" />}
         <i className="ahead" />
-        <div className="reading">
-          {main ? <>
-            <span>{main.name}</span>
-            <b>{main.metres < 12 && !main.old ? 'Here' : metres(main.metres)}</b>
-            <small className="which">{main.metres < 12 && !main.old ? 'Look around' : wayWords(main.way, facing)}</small>
-            {main.note && <small>{main.note}</small>}
-          </> : <>
-            <span>{me ? 'Nobody in sight' : 'Finding you'}</span>
-            {nextPing && <><b>{clock(nextPing - now)}</b><small>to the next ping</small></>}
-          </>}
-        </div>
+      </div></div>
+      <div className="reading">
+        {main ? <>
+          <span className="who"><span>{main.name}</span>{main.note && <small>{main.note}</small>}</span>
+          <b>{here ? 'Here' : metres(main.metres)}</b>
+          <span className="which">{here ? 'Look around' : wayWords(main.way, facing)}</span>
+        </> : <>
+          <span className="who"><span>{me ? 'Nobody in sight' : 'Finding you'}</span></span>
+          {nextPing && <><b>{clock(nextPing - now)}</b><span className="which">to the next ping</span></>}
+        </>}
       </div>
     </section>
   );
 }
 
-function Needle({ sight }: { sight: Sight }) {
+/** The big arrow in the middle, or a dot once they are here. */
+function Needle({ sight, here }: { sight: Sight; here: boolean }) {
   const way = useShortWay(sight.way);
   return (
     <svg className={`needle needle-${sight.kind}`} viewBox="-100 -100 200 200" aria-hidden="true" style={{ transform: `rotate(${way}deg)` }}>
-      <path d="M-16 -34L0 -86L16 -34z" />
+      {here ? <circle r="20" /> : <path d="M0 -31L23 -4L8.5 -8V29H-8.5V-8L-23 -4z" />}
     </svg>
   );
 }
 
-const TICKS = Array.from({ length: 72 }, (_, i) => i * 5);
-
-/** The part that is the same for everyone: a ring of ink, the points, and the north lines of an orienteering compass. */
+/** The part that is the same for everyone: fine marks all round, the four points, and the ring to judge distance by. */
 function Rose() {
   return (
     <svg className="card" viewBox="-100 -100 200 200" aria-hidden="true">
-      <circle r="92" className="bezel" />
-      {TICKS.filter((d) => d % 90).map((d) => <path key={d} className={d % 30 ? '' : 'long'} transform={`rotate(${d})`} d={d % 30 ? 'M0 -86V-90' : 'M0 -86V-96'} />)}
-      <g className="lines">
-        {[-54, -36, -18, 18, 36, 54].map((x) => <path key={x} d={`M${x} ${Math.sqrt(84 ** 2 - x ** 2)}V${-Math.sqrt(84 ** 2 - x ** 2)}`} />)}
-        <circle r={out(RING)} />
-      </g>
+      {/* A mark every 2 degrees, and a longer one every 30. */}
+      <circle r="92" className="marks" pathLength="360" />
+      <circle r="90.5" className="marks long" pathLength="360" />
+      <circle r={out(RING)} className="ring" />
       {['N', 'E', 'S', 'W'].map((l, i) => (
-        <g key={l} transform={`rotate(${i * 90}) translate(0 -92)`}><text className={l === 'N' ? 'north' : ''} style={{ '--at': `${i * 90}deg` } as React.CSSProperties}>{l}</text></g>
+        <g key={l} transform={`rotate(${i * 90}) translate(0 -80)`}><text className={l === 'N' ? 'north' : ''} style={{ '--at': `${i * 90}deg` } as React.CSSProperties}>{l}</text></g>
       ))}
     </svg>
   );
@@ -170,7 +169,7 @@ export function LeadReadout({ lead, me, now, up, nextPing }: {
         <b><Icon name="arrow" size={20} turn={lead.bearing - up} /> {metres(lead.metres)}</b>
       </div>
       <div>
-        <small>{from ? 'You have moved' : 'Next ping'}</small>
+        <small>{from ? 'You moved' : 'Next ping'}</small>
         <b>{from && me ? metres(distance(from, me)) : nextPing ? clock(nextPing - now) : 'None'}</b>
       </div>
     </div>

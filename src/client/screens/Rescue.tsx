@@ -26,18 +26,18 @@ export function RescueLine({ friends, me, now, up, safeUntil, rescues, onPick }:
   if (!friend) return null;
   const { at, name } = friend;
   const mark = <i className="goal-mark friend">{initialOf(name)}</i>;
-  if (!at) return <div className="goal-line">{mark}<span><b>{name} is caught</b><small>Ask where they are. Their phone has not said.</small></span></div>;
+  if (!at) return <div className="line goal-line">{mark}<span><b>{name} is caught</b><small>Ask where they are. Their phone has not said.</small></span></div>;
   const done = rescues.held(friend);
   const here = !!me && beside(me, at);
   const wait = safeUntil !== null && safeUntil > now ? Math.ceil((safeUntil - now) / 1000) : 0;
   return (
-    <button type="button" className={`goal-line ${here ? 'here' : ''}`} onClick={() => onPick(friend)}>
+    <button type="button" className={`line goal-line ${here ? 'here' : ''}`} onClick={() => onPick(friend)}>
       {done > 0 && <i className="goal-fill" style={{ transform: `scaleX(${done})` }} />}
       {mark}
       {here ? (wait ? <span><b>Not just yet</b><small>You can set {name} free in {seconds(wait)}</small></span>
         : <span><b>Stay close</b><small>{name} is free in {toGo(done).replace(' to go', '')}</small></span>)
         : <span><b>Set {name} free</b><small>{done > 0 && rescues.rising(friend.id) ? 'Someone is with them' : friends.length > 1 ? `${friends.length} friends are waiting` : 'Go and stand next to them'}</small></span>}
-      {!here && me && <em><Icon name="arrow" size={20} turn={bearing(me, at) - up} /> {metres(distance(me, at))}</em>}
+      {!here && me && <em><Icon name="arrow" size={18} turn={bearing(me, at) - up} /> {metres(distance(me, at))}</em>}
     </button>
   );
 }
@@ -68,7 +68,7 @@ export function FreeScreen({ until, now, tag, onClose }: { until: number; now: n
       <h2>You are free. Go!</h2>
       <p>Nobody can catch you for <b>{clock(until - now)}</b></p>
       {tag && <p>Your new tag code<b className="free-code">{tag}</b></p>}
-      <button type="button" className="slab" onClick={onClose}>Show the map <Icon name="arrow" size={22} turn={90} /></button>
+      <button type="button" className="slab" onClick={onClose}>Show the map</button>
     </section>
   );
 }

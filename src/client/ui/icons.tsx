@@ -39,6 +39,9 @@ const PATHS = {
   phone: 'M8 3h8a1.500 1.500 0 011.500 1.500v15A1.500 1.500 0 0116 21H8a1.500 1.500 0 01-1.500-1.500v-15A1.500 1.500 0 018 3zM11 18h2',
   mic: 'M12 3a2.800 2.800 0 00-2.800 2.800v5.400a2.800 2.800 0 005.600 0V5.800A2.800 2.800 0 0012 3zM5.500 11a6.500 6.500 0 0013 0M12 17.500V21',
   everyone: 'M4 10v4.500h3.500l9 4.500V5.500l-9 4.500zM7.500 14.500V20h3M19.500 9.500a4 4 0 010 5.500',
+  person: 'M12 4a4 4 0 100 8 4 4 0 000-8zM4.5 20.500a7.500 7.500 0 0115 0',
+  more: 'M5.500 11.500a.5.5 0 100 1 .5.5 0 000-1zM12 11.500a.5.5 0 100 1 .5.5 0 000-1zM18.500 11.500a.5.5 0 100 1 .5.5 0 000-1z',
+  copy: 'M9 8.500A1.500 1.500 0 0110.500 7h7A1.500 1.500 0 0119 8.500v9a1.500 1.500 0 01-1.500 1.500h-7A1.500 1.500 0 019 17.500zM15 7V5.500A1.500 1.500 0 0013.500 4h-7A1.500 1.500 0 005 5.500v9A1.500 1.500 0 006.500 16H9',
   radio: 'M7 8.500h10v12H7zM9 8.500V2.500M10.500 12h3M10.500 15.500h.1M13.500 15.500h.1',
   radioOff: 'M7 8.500h10v12H7zM9 8.500V2.500M10.500 12h3M3.500 5l17 15.500',
 } as const;
@@ -49,7 +52,7 @@ export function Icon({ name, size = 22, turn }: { name: IconName; size?: number;
   return (
     <svg
       className="icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="none"
-      stroke="currentColor" strokeWidth="2.2" strokeLinecap="square" strokeLinejoin="miter"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
       style={turn === undefined ? undefined : { transform: `rotate(${turn}deg)` }}
     >
       <path d={PATHS[name]} />

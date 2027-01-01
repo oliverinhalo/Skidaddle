@@ -1,0 +1,126 @@
+/*
+ * The look: a busy, colourful map fills the screen, and one quiet, rounded card lies on it. The magenta ring is the
+ * one bold thing, and it only ever means the zone, or time closing in. See docs/design/redesign-brief.md.
+ */
+:root {
+  /* What people read, and what it is written on. */
+  --ink: #111111;
+  --paper: #ffffff;
+  /* Behind everything: where there is no map. */
+  --ground: #ffffff;
+  --soft: #5f5f5f;
+  --line: rgb(17 17 17 / 0.12);
+  /* Things to tap that are not the main thing to tap. See-through, so that it works on any paper. */
+  --well: rgb(17 17 17 / 0.06);
+  --well-down: rgb(17 17 17 / 0.13);
+  --glass: rgb(255 255 255 / 0.94);
+  /* Each colour means one thing. */
+  --hunter: #ff5a1f;
+  --on-hunter: #111111;
+  --runner: #111111;
+  --on-runner: #ffffff;
+  /* A runner's scoreboard, which is never bright. */
+  --board: #161616;
+  /* The zone, and being outside it. */
+  --course: #c4007a;
+  --on-course: #ffffff;
+  /* Look here: a supply drop, or something that needs doing. */
+  --sun: #ffd23f;
+  --on-sun: #111111;
+  /* Cannot be undone, or somebody needs help. */
+  --stop: #c3222b;
+  --on-stop: #ffffff;
+  --act: var(--hunter);
+  --on-act: var(--on-hunter);
+
+  /*
+   * One scale for all space. Each step is clearly bigger than the one before, so that what belongs together
+   * sits together: 1 between a word and the word under it, 2 between a picture and its name, 3 between things
+   * to tap, 4 around words, 5 between parts of a group, 6 between groups. --gap is the edge of a card.
+   */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 36px;
+  --gap: 20px;
+  /* Between a card and the edge of the screen. */
+  --edge: 8px;
+
+  /* In rem, so that it all grows with the text size people choose in their browser. */
+  --t-small: 0.8125rem;
+  --t-note: 0.9375rem;
+  --t-body: 1.0625rem;
+  --t-head: 1.25rem;
+  --t-title: min(1.75rem, 9vw);
+  --t-display: min(2.125rem, 11vw);
+  --t-figure: min(2.5rem, 12vw);
+  --t-huge: min(3.5rem, 17vw);
+  /* The phone's own letters for reading. The wide and narrow ones only for the name, the big live numbers, your side and who won. */
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --wide: 'Archivo Variable', system-ui, sans-serif;
+
+  /* A corner inside a corner is as much smaller as it lies further in: a 28 card with 10 round it holds an 18. */
+  --r-sheet: 28px;
+  --r-card: 18px;
+  --r-control: 14px;
+  --r-small: 10px;
+  --lift: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 2px 6px rgb(0 0 0 / 0.08), 0 10px 30px rgb(0 0 0 / 0.16);
+
+  /* How much of the map the scoreboard and the card cover during a game. Play.tsx keeps these up to date. */
+  --hud: 0px;
+  --deck: 0px;
+  --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  /* The room under a floating card. The bar at the bottom of an iPhone may lie over some of what it asks for. */
+  --under: max(var(--edge), calc(var(--bottom) - 12px));
+
+  /* A spring that does not bounce, for things that move by themselves, and one that just does, for things let go of.
+     The first is already moving when it starts, so that somebody in a hurry can press what it brings at once. */
+  --spring: cubic-bezier(0.16, 0.8, 0.2, 1);
+  --spring-pop: cubic-bezier(0.3, 1.3, 0.5, 1);
+  --t-spring: 0.42s;
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+  color-scheme: light;
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(0, 0.1613, 0.3092, 0.439, 0.5496, 0.6416, 0.717, 0.778, 0.8268, 0.8655, 0.896, 0.9199, 0.9385, 0.9529, 0.9641, 0.9726, 0.9792, 0.9842, 0.9881, 0.991, 0.9932, 0.9949, 0.9961, 0.9971, 1);
+    --spring-pop: linear(0, 0.0314, 0.1081, 0.2095, 0.3209, 0.4321, 0.5368, 0.6311, 0.7132, 0.7828, 0.8401, 0.8864, 0.9227, 0.9505, 0.9713, 0.9864, 0.9968, 1.0037, 1.008, 1.0102, 1.011, 1.0109, 1.0102, 1.0092, 1.008, 1.0055, 1.0035, 1.0014, 1);
+    --t-spring: 0.44s;
+  }
+}
+/* In the dark whatever lies on top is lighter, because a shadow does not show. */
+:root[data-theme='night'] {
+  --ink: #ffffff;
+  --paper: #1b1b1b;
+  --ground: #0e0e0e;
+  --soft: #a8a8a8;
+  --line: rgb(255 255 255 / 0.15);
+  --well: rgb(255 255 255 / 0.1);
+  --well-down: rgb(255 255 255 / 0.2);
+  --glass: rgb(32 32 32 / 0.94);
+  --runner: #ffffff;
+  --on-runner: #111111;
+  --board: #2b2b2b;
+  --course: #ff5cbc;
+  --on-course: #111111;
+  --stop: #ff7a70;
+  --on-stop: #111111;
+  --lift: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 10px 30px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+@media (prefers-contrast: more) {
+  :root { --soft: #3d3d3d; --line: rgb(17 17 17 / 0.55); --well: rgb(17 17 17 / 0.12); --glass: #ffffff; --lift: 0 0 0 1.5px #111; }
+  :root[data-theme='night'] { --soft: #d6d6d6; --line: rgb(255 255 255 / 0.6); --well: rgb(255 255 255 / 0.18); --glass: #1b1b1b; --lift: 0 0 0 1.5px #fff; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass: #ffffff; }
+  :root[data-theme='night'] { --glass: #1b1b1b; }
+}
+@media (max-width: 359px) {
+  :root { --gap: 16px; --s5: 20px; --s6: 28px; }
+}

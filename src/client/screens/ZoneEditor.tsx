@@ -193,7 +193,7 @@ export function ZoneEditor({ map, zone, near, finalPct, wander, onSave, onCancel
               <button type="button" className="button" disabled={!points.length} onClick={() => setPoints([])}><Icon name="trash" /> Clear</button>
             </div>
           )}
-        <IconButton icon="target" className="locate" label="Go to my location" onClick={() => {
+        <IconButton icon="target" className="locate float" label="Go to my location" onClick={() => {
             setSeeking(true);
             if (gps !== 'ok') void locator.start();
           }} />

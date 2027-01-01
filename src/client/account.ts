@@ -79,3 +79,15 @@ export function refreshAccount(force = false): Promise<AccountInfo | null> {
   inFlight = request;
   return request;
 }
+
+/** Asks the server for something, and puts what it says went wrong into an error. */
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${SERVER}${path}`, {
+    ...init,
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', ...init?.headers },
+  });
+  const body = await response.json().catch(() => null) as { error?: string } | null;
+  if (!response.ok) throw new Error(body?.error || 'That did not work. Try again.');
+  return body as T;
+}

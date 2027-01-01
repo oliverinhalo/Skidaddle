@@ -2,7 +2,6 @@ import { type CSSProperties, type ReactNode, useState } from 'react';
 import { NAME_LENGTH, type PublicPlayer, type StateMsg } from '../../shared/protocol';
 import { net } from '../net';
 import { type Standing, evenRounds, standings } from '../teams';
-import { Icon } from '../ui/icons';
 import { Sheet } from '../ui/kit';
 import './teams.css';
 
@@ -51,7 +50,7 @@ function TeamName({ was, onDone }: { was: string; onDone: (name: string) => void
         <span>Leave it empty to go back to the colour</span>
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_LENGTH} autoFocus autoComplete="off" autoCapitalize="words" enterKeyHint="done" onFocus={(e) => e.target.select()} />
       </label>
-      <button className="slab go">Save <Icon name="arrow" size={22} turn={90} /></button>
+      <button className="slab go">Save</button>
     </form>
   );
 }
