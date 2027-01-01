@@ -16,14 +16,15 @@ export interface Rival {
 export function rivals(games: PastGame[]): Rival[] {
   const all = new Map<string, Rival>();
   for (const game of games) {
-    if (game.practice) continue;
+    // Whoever was the referee met nobody.
+    if (game.practice || game.players.some((p) => p.id === game.me && p.startRole === 'out')) continue;
     // Somebody who was set free can be caught twice, which only the log knows. It may not have come through.
     const logged = game.log.flatMap((e) => (e.kind === 'caught' ? [{ id: e.id, by: e.by }] : []));
     const catches = logged.length ? logged : game.players.map((p) => ({ id: p.id, by: p.caughtBy }));
     const seen = new Set<string>();
     for (const p of game.players) {
       const key = p.name.toLowerCase();
-      if (p.id === game.me) continue;
+      if (p.id === game.me || p.startRole === 'out') continue;
       // The newest game comes first, so its spelling is the one that stays.
       const rival = all.get(key) ?? { name: p.name, games: 0, yours: 0, theirs: 0 };
       all.set(key, rival);

@@ -2,6 +2,7 @@
 .talk-key { position: static; flex: none; }
 .talk-key.small { width: 60px; }
 .talk-key.side-hunter { --act: var(--hunter); --on-act: var(--on-hunter); }
+.talk-key.side-all { --act: var(--sun); --on-act: var(--on-sun); }
 .talk-key.side-runner { --act: var(--runner); --on-act: var(--on-runner); }
 .talk { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 58px; padding: 6px var(--s3) 6px 8px; border-radius: var(--r-card); background: var(--well); text-align: left; touch-action: none; -webkit-touch-callout: none; transition: background-color 0.12s, color 0.12s; }
 .talk > span { flex: 1; min-width: 0; container-type: inline-size; }

@@ -5,7 +5,7 @@ import type { Zone, ZonePlan, ZoneState } from './zone';
 
 export type Phase = 'lobby' | 'hiding' | 'active' | 'ended';
 export type Role = 'hunter' | 'runner' | 'out';
-export type Pin = 'auto' | 'hunter' | 'runner';
+export type Pin = 'auto' | 'hunter' | 'runner' | 'referee';
 export type Gps = 'none' | 'ok' | 'denied';
 export type Side = 'hunters' | 'runners';
 
@@ -67,6 +67,9 @@ export interface PublicPlayer {
 
 /** Percent. A phone with more than this gets through a game. */
 export const LOW_BATTERY = 20;
+
+/** Someone who looks after the game without playing it, and so may see all of it. Until the host gives them a side. */
+export const isReferee = (p: Pick<PublicPlayer, 'pin' | 'startRole'>, phase: Phase) => p.pin === 'referee' && (phase === 'lobby' || p.startRole === 'out');
 
 /** What a round is worth. An objective or a rescue counts for every runner who was there for it. */
 export const POINTS = { away: 3, catch: 1, objective: 1, rescue: 1, vip: 2 };

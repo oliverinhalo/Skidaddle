@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { LAST_TEAM, POINTS, type PublicPlayer, type StateMsg } from '../../shared/protocol';
+import { LAST_TEAM, POINTS, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
 import { rescueOn, vipOn } from '../../shared/settings';
 import { baseRing, zoneRing, zoneStateAt } from '../../shared/zone';
 import { useBack } from '../back';
@@ -11,6 +11,7 @@ import { type Moment, chaseAt, closeUp, momentsOf } from '../moments';
 import { net, useNet } from '../net';
 import { lastOne, verdictOf } from '../objectives';
 import { useBest } from '../record';
+import { amReferee } from '../referee';
 import { standingLine, standings } from '../teams';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
@@ -18,6 +19,7 @@ import { IconButton, Sheet, TallCard, toast, useClearance } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { Confetti } from './Confetti';
 import { LogList } from './PastGames';
+import { refereeLine } from './Referee';
 import { ShareSheet } from './Share';
 import { TalkLine } from './Talk';
 import { TeamTable, teamColour } from './Teams';
@@ -142,9 +144,11 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   // The server sends the routes only to people who played.
   const mine = players.find((p) => p.id === state.you.id);
-  const tookPart = mine?.startRole !== 'out';
+  const playedIt = mine?.startRole !== 'out';
+  const tookPart = playedIt || amReferee(state);
+  const referees = players.filter((p) => isReferee(p, game.phase));
   /** Only as it happens, and not each time somebody opens the app again to look at it. */
-  const [cheer] = useState(() => tookPart && net.now() - game.endedAt < 12_000
+  const [cheer] = useState(() => playedIt && net.now() - game.endedAt < 12_000
     && (game.teams ? standings(state).some((t) => t.id === mine?.team && t.place === 1 && t.points > 0) : game.winner === (mine?.startRole === 'hunter' ? 'hunters' : 'runners')));
   const [sharing, setSharing] = useState(false);
 
@@ -276,7 +280,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         <section>
           <h2>{game.teams ? 'Each player' : `After ${game.rounds} rounds`}</h2>
           <ol className="table">
-            {[...players].filter((p) => p.online || p.points).sort((a, b) => b.points - a.points).map((p, _, all) => (
+            {[...players].filter((p) => p.points || (p.online && !referees.includes(p))).sort((a, b) => b.points - a.points).map((p, _, all) => (
               <li key={p.id} className={p.id === you.id ? 'mine' : ''}>
                 {/* Level players share a place. */}
                 <i>{all.findIndex((q) => q.points === p.points) + 1}</i><b>{p.name}</b><span>{p.points}</span>
@@ -299,6 +303,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           <h2>Hunters</h2>
           <ul className="players scores">{hunters.map(row)}</ul>
         </>}
+        {referees.length > 0 && <p className="aside">{refereeLine(state, true)}</p>}
       </section>
       <p className="hint">Everyone’s locations are deleted within 6 hours. What happened stays on this phone, with your own route.</p>
       <footer className="start-bar">

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { LogEntry, Replay, Side, StateMsg, Track } from '../shared/protocol';
+import { type LogEntry, type Replay, type Side, type StateMsg, type Track, isReferee } from '../shared/protocol';
 import type { Team } from '../shared/teams';
 import type { Zone } from '../shared/zone';
 import type { LoggedPlayer } from './log';
@@ -48,7 +48,7 @@ function thin(track: Track): PastGame['route'] {
 /** Keeps a finished game. What happened comes a moment after the result, or not until the next visit. */
 export function keepGame({ game, you, players }: StateMsg, replay: Replay | null) {
   const me = players.find((p) => p.id === you.id);
-  if (game.phase !== 'ended' || !me || me.startRole === 'out') return;
+  if (game.phase !== 'ended' || !me || (me.startRole === 'out' && !isReferee(me, game.phase))) return;
   // Rounds share a code, and codes are used again.
   const id = `${game.code} ${game.endedAt}`;
   let ids = known();
@@ -56,7 +56,7 @@ export function keepGame({ game, you, players }: StateMsg, replay: Replay | null
   const past: PastGame = {
     id, practice: game.practice, startedAt: game.startedAt, endedAt: game.endedAt, winner: game.winner, me: me.id,
     zone: game.zone, place: (game.zone && nameFor(game.zone)?.name) ?? null,
-    players: players.filter((p) => p.startRole !== 'out').map(({ id, name, startRole, catches, distance, caughtAt, caughtBy, caughtHow, caughtProof, team }) =>
+    players: players.filter((p) => p.startRole !== 'out' || isReferee(p, game.phase)).map(({ id, name, startRole, catches, distance, caughtAt, caughtBy, caughtHow, caughtProof, team }) =>
       ({ id, name, startRole, catches, distance: Math.round(distance), caughtAt, caughtBy, caughtHow, caughtProof, team })),
     teams: game.teams?.list.map(({ name }) => ({ name })) ?? null,
     log: replay?.log ?? [],
@@ -98,7 +98,8 @@ export function forgetGames() {
   store.set('history', []);
 }
 
-/** Whether the side that this phone's player began on won. */
-export function won(past: PastGame): boolean {
-  return past.winner === (past.players.find((p) => p.id === past.me)!.startRole === 'hunter' ? 'hunters' : 'runners');
+/** Whether the side that this phone's player began on won. A referee has none. */
+export function won(past: PastGame): boolean | null {
+  const side = past.players.find((p) => p.id === past.me)!.startRole;
+  return side === 'out' ? null : past.winner === (side === 'hunter' ? 'hunters' : 'runners');
 }

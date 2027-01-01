@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { StateMsg } from '../../shared/protocol';
+import { type StateMsg, isReferee } from '../../shared/protocol';
 import { net } from '../net';
 import { IconButton } from '../ui/kit';
 
@@ -7,7 +7,7 @@ import { IconButton } from '../ui/kit';
 export function Latecomer({ state: { game, you, players } }: { state: StateMsg }) {
   const [watching, setWatching] = useState<string[]>([]);
   const late = you.host && !game.practice && players.find((p) =>
-    p.startRole === 'out' && p.role === 'out' && p.online && p.id !== you.id && !watching.includes(p.id));
+    p.startRole === 'out' && p.role === 'out' && p.online && p.id !== you.id && !isReferee(p, game.phase) && !watching.includes(p.id));
   if (!late) return null;
   const { id, name } = late;
   return (

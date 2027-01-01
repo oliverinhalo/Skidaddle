@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { distance } from '../../shared/geo';
-import { CLAIM_ASK, CLAIM_JUDGE, type Claim, GRAB_HOLD, type PublicPlayer, type StateMsg } from '../../shared/protocol';
+import { CLAIM_ASK, CLAIM_JUDGE, type Claim, GRAB_HOLD, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
 import { play } from '../fx';
 import { useMe } from '../location';
 import { net } from '../net';
@@ -35,9 +35,9 @@ export function byNearness(state: StateMsg, me: { lat: number; lng: number } | n
     .map(({ p }) => p);
 }
 
-/** Whether there is anyone to decide if the two do not agree: the host, or somebody who is out. The server picks. */
+/** Whether there is anyone to decide if the two do not agree: the referee, the host, or somebody who is out. The server picks. */
 export const hasJudge = ({ game, players }: StateMsg, { by, id }: Pick<Claim, 'by' | 'id'>) => players.some((p) =>
-  p.online && !p.bot && p.id !== by && p.id !== id && (p.id === game.hostId || (p.role === 'out' && p.startRole !== 'out' && !p.waiting)));
+  p.online && !p.bot && p.id !== by && p.id !== id && (p.id === game.hostId || isReferee(p, game.phase) || (p.role === 'out' && p.startRole !== 'out' && !p.waiting)));
 
 /** For hunters: name who you caught, or type their code. */
 export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: number; onClose: () => void }) {

@@ -44,6 +44,12 @@ The host can change the game length, number of hunters (or leave it on automatic
 - Runners see, hear and set free only their own team. Nobody changes sides when they are caught.
 - Points count for the whole team, with 2 for the last team standing if nobody gets away. Once every team has hunted equally often, there is a winner.
 
+**Referee.** Tap **Add a referee** in the lobby for a teacher, a leader or anyone who does not want to run. They can be the host or somebody else, and their own location stays off.
+
+- A referee sees everyone live, whoever has strayed, lost signal or is low on battery first. Everyone is told so in the lobby, before the game starts.
+- They talk to everyone, can pause the game, and decide when a hunter and a runner do not agree about a catch.
+- Nobody sees them on the map, and they score no points.
+
 Five options change the game:
 
 - **Objectives.** Spots appear in the zone. A runner takes one by standing on it for 15 seconds. The runners win as soon as they have them all, and lose if the clock runs out first.
@@ -173,6 +179,7 @@ npm run build && npm run e2e   # whole games in real browsers
 
 - Locations are sent only while a game is running.
 - The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed, or has asked for help. It is not hidden in the app: it is not there.
+- A referee, if the host has named one, is the only one who sees everyone live. All who join can read who that is before the game starts.
 - Bluetooth is only for the apps, only during a game, and only if you allow it. Hunters' phones send out a number that is new in every round and says nothing about who they are. Runners' phones only listen, so nobody can find a runner this way, and only the runner's own phone can say that a hunter was right beside it.
 - If a runner says they were not caught, whoever decides is told about how far apart the two phones were, and nobody else is.
 - The sound of what you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button.
