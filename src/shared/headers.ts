@@ -4,7 +4,9 @@ export function pageHeaders(url: URL): Record<string, string> {
   const policy = {
     'default-src': "'self'",
     // The two counters load only after somebody has accepted them.
-    'script-src': "'self' https://www.googletagmanager.com https://static.cloudflareinsights.com",
+    // Cloudflare puts a check for robots of its own into pages on a domain it looks after, and signs it with the word it reads here.
+    // The word is another one each time, so that nobody else can know it.
+    'script-src': `'self' 'nonce-${crypto.randomUUID()}' https://www.googletagmanager.com https://static.cloudflareinsights.com`,
     'worker-src': "'self' blob:",
     'style-src': "'self' 'unsafe-inline'",
     'img-src': "'self' data: blob: https://tiles.openfreemap.org https://*.google-analytics.com https://www.googletagmanager.com",
