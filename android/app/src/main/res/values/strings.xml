@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Skiddadle</string>
-    <string name="title_activity_main">Skiddadle</string>
+    <string name="app_name">Skidaddle</string>
+    <string name="title_activity_main">Skidaddle</string>
     <string name="package_name">app.skiddadle</string>
     <string name="custom_url_scheme">app.skiddadle</string>
     <string name="capacitor_background_geolocation_notification_channel_name">Game in progress</string>

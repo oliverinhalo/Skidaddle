@@ -4,7 +4,7 @@
   "main": "src/server/index.ts",
   "compatibility_date": "2026-11-01",
   "vars": {
-    "EMAIL_FROM": "Skiddadle <skiddadle@jacoblevy.co.uk>",
+    "EMAIL_FROM": "Skidaddle <skiddadle@jacoblevy.co.uk>",
     "SUMUP_MERCHANT_CODE": "MEKS35DC"
   },
   "assets": {

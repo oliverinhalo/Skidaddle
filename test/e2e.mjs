@@ -2219,7 +2219,7 @@ try {
   assert.equal(page.headers.get('x-frame-options'), 'DENY');
   // Chat apps show these beside a shared link.
   const html = await page.text();
-  assert.match(html, /og:title" content="Join game BCDFG on Skiddadle"/);
+  assert.match(html, /og:title" content="Join game BCDFG on Skidaddle"/);
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   // The longest first, so that every part of "2/4" gets one of those.

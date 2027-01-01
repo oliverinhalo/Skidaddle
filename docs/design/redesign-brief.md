@@ -1,10 +1,10 @@
-# Skiddadle redesign: working brief
+# Skidaddle redesign: working brief
 
 Status: approved by the owner. This is the working brief for the redesign on this branch.
 
 ## The idea
 
-**The ring is the game.** Skiddadle already has one image nobody else has: a magenta ring closing on a colourful map, with squares hunting discs. Everything bold goes there. Everything else gets quiet, rounded, native-feeling and fast.
+**The ring is the game.** Skidaddle already has one image nobody else has: a magenta ring closing on a colourful map, with squares hunting discs. Everything bold goes there. Everything else gets quiet, rounded, native-feeling and fast.
 
 The ring appears only where it means "the zone" or "time closing in":
 1. Home: the ring round the self-playing city.

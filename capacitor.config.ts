@@ -15,7 +15,7 @@ if (!/^https:\/\/[^/]+$/.test(url ?? '')) {
  */
 const config: CapacitorConfig = {
   appId: 'app.skiddadle',
-  appName: 'Skiddadle',
+  appName: 'Skidaddle',
   webDir: 'app-shell',
   backgroundColor: '#ff5a1f',
   server: { url, errorPath: 'index.html' },

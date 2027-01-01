@@ -10,7 +10,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "vars": {
-    "EMAIL_FROM": "Skiddadle <play@skidaddle.app>",
+    "EMAIL_FROM": "Skidaddle <play@skidaddle.app>",
     // Nothing is sold here, so anyone may host without an account. To sell passes, take this out, and set
     // RESEND_API_KEY, SUMUP_API_KEY and SUMUP_MERCHANT_CODE to this site's own.
     "DEV_UNPAID_HOSTING": "true"
