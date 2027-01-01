@@ -13,7 +13,8 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
-const { AccountStore, prepareArchivedRun } = await import('../src/server/accounts');
+const { AccountStore, COPIED, prepareArchivedRun } = await import('../src/server/accounts');
+const { codeAt } = await import('../src/server/totp');
 
 describe('archived replay privacy and size', () => {
   it('anonymizes opted-out players, omits their routes, and compacts stored replay data', () => {
@@ -58,8 +59,7 @@ describe('archived replay privacy and size', () => {
   });
 });
 
-function storeFor(adminEmail = 'admin@example.com', adminAccounts?: string) {
-  const db = new DatabaseSync(':memory:');
+function storeFor(adminEmail = 'admin@example.com', adminAccounts?: string, reset?: string, db = new DatabaseSync(':memory:')) {
   let ready: Promise<unknown> = Promise.resolve();
   const ctx = {
     blockConcurrencyWhile: (work: () => Promise<unknown>) => { ready = work(); },
@@ -69,16 +69,17 @@ function storeFor(adminEmail = 'admin@example.com', adminAccounts?: string) {
           const statement = db.prepare(query);
           if (/^\s*SELECT/i.test(query) || /^\s*UPDATE[\s\S]*RETURNING/i.test(query)) {
             const rows = statement.all(...values);
-            return { toArray: () => rows };
+            return { toArray: () => rows, [Symbol.iterator]: () => rows[Symbol.iterator](), rowsWritten: 0 };
           }
-          statement.run(...values);
-          return { toArray: () => [] };
+          const { changes } = statement.run(...values);
+          return { toArray: () => [], rowsWritten: Number(changes) };
         },
       },
+      transactionSync: (work: () => void) => work(),
     },
   };
-  const store = new AccountStore(ctx as never, { ADMIN_EMAIL: adminEmail, ADMIN_ACCOUNTS: adminAccounts });
-  return { store, ready };
+  const store = new AccountStore(ctx as never, { ADMIN_EMAIL: adminEmail, ADMIN_ACCOUNTS: adminAccounts, ADMIN_RESET: reset });
+  return { store, ready, db };
 }
 
 describe('account storage', () => {
@@ -108,8 +109,9 @@ describe('account storage', () => {
     expect(store.createSessionForVerifiedAccount('admin@example.com', 'password-session', Date.now() + 60_000))
       .toMatchObject({ id: 'user-1', email: 'admin@example.com' });
     expect(await store.accountForSession('password-session')).toMatchObject({ id: 'user-1' });
-    expect(await store.adminForSession('session-hash')).toBe(true);
-    expect(await store.adminForSession('bad-session')).toBe(false);
+    // The password alone is not enough to open the panel.
+    expect(await store.adminSession('session-hash')).toEqual({ id: 'user-1', email: 'admin@example.com', step: 'setup' });
+    expect(await store.adminSession('bad-session')).toBeNull();
     expect(store.availableHostPasses('user-1')).toBe(1);
     expect(store.claimHostPass('user-1', 'GAME1')).toBe(true);
     expect(store.availableHostPasses('user-1')).toBe(0);
@@ -377,5 +379,142 @@ describe('what people do without meaning any harm', () => {
     ]));
     store.recordAccess('2027-01-01', 'direct', 'phone');
     expect(store.adminStats().access.find((it) => it.source === 'direct')?.count).toBe(5001);
+  });
+});
+
+describe('the admin\'s second step', () => {
+  it('opens the panel for one sign-in at a time, with each code once', async () => {
+    const { store, ready, db } = storeFor('boss@example.com');
+    await ready;
+    await verified(store, 'boss');
+    await verified(store, 'ann');
+    expect(await store.adminSession('ann-session')).toBeNull();
+    store.createSessionForVerifiedAccount('boss@example.com', 'other', Date.now() + 60_000);
+
+    store.createChallenge('c1', 'boss', 'right', Date.now() + 60_000, 'second');
+    expect(store.startSecondFactor('boss', 'c1', 'wrong')).toBeNull();
+    expect(store.startSecondFactor('ann', 'c1', 'right')).toBeNull();
+    const secret = store.startSecondFactor('boss', 'c1', 'right')!;
+    expect(store.startSecondFactor('boss', 'c1', 'right')).toBeNull();
+    expect((await store.adminSession('boss-session'))!.step).toBe('setup');
+
+    const step = Math.floor(Date.now() / 30_000);
+    const code = await codeAt(secret, step);
+    expect(await store.passSecondFactor('boss-session', 'boss', code)).toBe(true);
+    expect((await store.adminSession('boss-session'))!.step).toBe('open');
+    expect((await store.adminSession('other'))!.step).toBe('code');
+    // Seen over a shoulder, it is no good any more. Nor does the mailbox alone get anybody a new app.
+    expect(await store.passSecondFactor('other', 'boss', code)).toBe(false);
+    store.createChallenge('c2', 'boss', 'right', Date.now() + 60_000, 'second');
+    expect(store.startSecondFactor('boss', 'c2', 'right')).toBeNull();
+    expect(await store.passSecondFactor('other', 'boss', await codeAt(secret, step + 1))).toBe(true);
+    db.exec("UPDATE sessions SET second_until = 1 WHERE token_hash = 'boss-session'");
+    expect((await store.adminSession('boss-session'))!.step).toBe('code');
+  });
+
+  it('forgets a lost phone once for each new word in Cloudflare', async () => {
+    const { store, ready, db } = storeFor('boss@example.com');
+    await ready;
+    await verified(store, 'boss');
+    const setUp = async (on: typeof store) => {
+      on.createChallenge('c', 'boss', 'right', Date.now() + 60_000, 'second');
+      const secret = on.startSecondFactor('boss', 'c', 'right')!;
+      expect(await on.passSecondFactor('boss-session', 'boss', await codeAt(secret, Math.floor(Date.now() / 30_000)))).toBe(true);
+    };
+    const stepWith = async (word?: string) => {
+      const again = storeFor('boss@example.com', undefined, word, db);
+      await again.ready;
+      return { store: again.store, step: (await again.store.adminSession('boss-session'))!.step };
+    };
+    await setUp(store);
+    expect((await stepWith()).step).toBe('open');
+    const lost = await stepWith('apple');
+    expect(lost.step).toBe('setup');
+    await setUp(lost.store);
+    expect((await stepWith('apple')).step).toBe('open');
+    expect((await stepWith('pear')).step).toBe('setup');
+  });
+});
+
+describe('a copy of everything', () => {
+  type Store = ReturnType<typeof storeFor>['store'];
+  const tables = Object.keys(COPIED) as (keyof typeof COPIED)[];
+  const take = (store: Store) => tables.map((table) => {
+    const rows = [];
+    for (let after: number | null = 0; after !== null;) {
+      const piece = store.copyOut(table, after);
+      rows.push(...piece.rows);
+      after = piece.next;
+    }
+    return [table, rows] as const;
+  });
+  // By way of a file, as in the admin panel.
+  const putBack = (store: Store, copy: ReturnType<typeof take>) =>
+    (JSON.parse(JSON.stringify(copy)) as typeof copy).reduce((sum, [table, rows]) => sum + store.copyIn(table, [...rows])!, 0);
+
+  async function full() {
+    const made = storeFor();
+    await made.ready;
+    for (const id of ['ann', 'bob', 'cat']) await verified(made.store, id);
+    made.store.createAccount('never@example.com', 'Never', 'salt', 'hash', 'never');
+    const state = (me: string) => ({ you: { id: me }, game: { winner: 'hunters' }, players: [{ id: me, name: me, startRole: 'hunter', points: 7, catches: 2, distance: 125 }] }) as unknown as StateMsg;
+    const replay = { tracks: { a: [[1, 51.5, -0.1]] }, freed: [], plan: { circles: [], windows: [] } } as unknown as Replay;
+    for (const id of ['ann', 'bob']) for (let i = 0; i < 3; i++) await made.store.recordRun(`BCDFG:${i}`, id, state(id), replay);
+    made.store.grantLifetime('bob@example.com', 'gift');
+    made.store.createPayment('p1', 'ann', 'ann@example.com', 'game', 100);
+    made.store.setPaymentReference('p1', 'sumup-1');
+    made.store.completePayment('sumup-1', 100, 'GBP');
+    made.store.claimHostPass('ann', 'GAME:1');
+    made.store.recordModes('BCDFG:1', '2027-01-01', ['all games', 'teams']);
+    made.store.recordAccess('2027-01-01', 'direct', 'phone');
+    return made;
+  }
+
+  it('brings everything back on an empty site, and nobody can sign in with what is in it', async () => {
+    const { store } = await full();
+    const copy = take(store);
+    expect(JSON.stringify(copy)).not.toMatch(/salt|password|hash"|ann-session/);
+    const fresh = storeFor();
+    await fresh.ready;
+    expect(putBack(fresh.store, copy)).toBeGreaterThan(10);
+    // The one who never typed the code from the email is not a person to bring back.
+    expect(fresh.store.accountByEmail('never@example.com')).toBeNull();
+    expect(take(fresh.store)).toEqual(copy.map(([table, rows]) => [table, table === 'accounts' ? rows.filter((it) => it.verified === 1) : rows]));
+    expect(fresh.store.leaderboard()).toEqual(store.leaderboard());
+    expect(fresh.store.hasLifetimePass('bob', 'bob@example.com')).toBe(true);
+    expect(fresh.store.availableHostPasses('ann')).toBe(store.availableHostPasses('ann'));
+    expect((await fresh.store.getRun('BCDFG:1', 'ann'))!.replay.tracks.a).toHaveLength(1);
+    expect(fresh.store.accountByEmail('ann@example.com')).toMatchObject({ password: '', verified: 1 });
+    // A second time there is nothing left to do.
+    expect(putBack(fresh.store, copy)).toBe(0);
+  });
+
+  it('changes nothing that is there, finds people who signed up again, and leaves out who asked to be deleted', async () => {
+    const { store } = await full();
+    const copy = take(store);
+    await store.deleteAccount('cat');
+    store.deleteRun('BCDFG:2', 'ann');
+    store.setPrice('game', 250);
+    expect(putBack(store, copy)).toBe(1);
+    expect(store.listRuns('ann')).toHaveLength(3);
+    expect(store.accountByEmail('cat@example.com')).toBeNull();
+
+    const fresh = storeFor();
+    await fresh.ready;
+    await verified(fresh.store, 'new-ann', 'ann@example.com');
+    putBack(fresh.store, copy);
+    expect(fresh.store.accountByEmail('ann@example.com')).toMatchObject({ id: 'new-ann' });
+    expect(fresh.store.listRuns('new-ann')).toHaveLength(3);
+    // The one that came with the new account. The old one and the one she bought are not both given again.
+    expect(fresh.store.availableHostPasses('new-ann')).toBe(1 + take(store).find(([table]) => table === 'host_passes')![1].filter((it) => it.account_id === 'ann' && it.source === 'sumup' && !it.used_game_id).length);
+  });
+
+  it('comes in pieces when it is a lot, and refuses what is not a copy', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    for (let i = 0; i < 2500; i++) store.recordModes(`RUN:${i}`, '2027-01-01', ['all games']);
+    expect(store.copyOut('mode_events', 0).rows).toHaveLength(1000);
+    expect(new Set(take(store).find(([table]) => table === 'mode_events')![1].map((it) => it.run_id)).size).toBe(2500);
+    for (const rows of [[null], ['x'], [{}], [{ run_id: {}, day: 'x', mode: 'y' }]]) expect(store.copyIn('mode_events', rows)).toBeNull();
   });
 });

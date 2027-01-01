@@ -73,7 +73,8 @@ jobs:
           # Fewer dots to draw, because a computer without a graphics card has to do it.
           sed -i '/^hw\.lcd\.\|^skin\./d' "$ANDROID_AVD_HOME/phone.avd/config.ini"
           printf 'hw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=280\nskin.name=720x1600\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
-          nohup emulator -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio -camera-back none -memory 4096 > emulator.log 2>&1 &
+          # Drawn by swangle: with swiftshader the emulator itself crashes, in three runs out of four, soon after the keyboard comes up.
+          nohup sh -c 'emulator -avd phone -no-window -gpu swangle -no-snapshot -no-boot-anim -noaudio -camera-back none -memory 4096; echo "The phone stopped with $?, $(date +%T)."' > emulator.log 2>&1 &
           echo "PHONE=$!" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run build
@@ -106,21 +107,25 @@ jobs:
           up
           # Android stops whatever does not answer within seconds, its own screens too. A computer this slow needs ten times as long.
           as root 0
-          adb shell 'setprop ro.hw_timeout_multiplier 10; stop; setprop sys.boot_completed 0; start'
+          # The line may drop once more in the middle of this, so it asks again until Android has been told all of it.
+          for i in $(seq 5); do
+            timeout 30 adb shell 'setprop ro.hw_timeout_multiplier 10; stop; setprop sys.boot_completed 0; start' && break
+            sleep 3
+          done
           up
           as unroot 2000
-          adb shell getprop ro.hw_timeout_multiplier
+          [ "$(adb shell getprop ro.hw_timeout_multiplier)" = 10 ]
           # Written down as it happens. A phone that has stopped can no longer be asked.
           nohup adb logcat -v threadtime -b main,system,crash,kernel > logcat.txt 2>&1 &
       - run: node test/android.mjs android/app/build/outputs/apk/debug/app-debug.apk
       - name: See what became of the phone
         if: failure()
         run: |
-          ps -o pid,stat,etime,time,rss,nlwp,wchan:24,args -p "$PHONE" --ppid "$PHONE" | cut -c1-200 || true
+          ps -eo pid,stat,etime,time,rss,nlwp,args | grep '[q]emu' | cut -c1-200 || true
           timeout 10 adb devices || true
           free -m
           sudo dmesg | grep -iE 'oom|killed|segfault|kvm|traps' | tail -20 || true
-          find /tmp/android-* -name '*.dmp' -exec ls -la {} + 2> /dev/null || true
+          find /tmp/android-* -type f | head -30 || true
           tail -5 emulator.log
           tail -c 3000 logcat.txt
       - uses: actions/upload-artifact@v4

@@ -4,6 +4,7 @@ import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { codeAt } from '../src/server/totp';
 import { outside } from './outside';
 
 /** Accounts and payments on the real Worker, with stand-ins for the services that send email and take money. */
@@ -165,4 +166,84 @@ it('deletes an account for whoever knows its password, and signs them out', asyn
   expect((await api('/api/auth/me', undefined, cookie)).body).toBeNull();
   expect((await api('/api/auth/start', { email: 'gone@example.com', password: PASSWORD })).status).toBe(401);
   await signUp('gone@example.com');
+});
+
+describe('the admin panel', () => {
+  const ROUTES: [string, unknown?][] = [
+    ['stats'], ['prices'], ['prices', { game: 100, lifetime: 1000 }], ['accounts?q='], ['weekly-report'], ['grant', { email: 'x@example.com' }],
+    ['revoke', { email: 'x@example.com' }], ['game-passes', { email: 'x@example.com', change: 1 }], ['copy?table=accounts'], ['copy', { table: 'accounts', rows: [] }], ['anything-new'],
+  ];
+  it('stays shut for everybody else, and for the right password without the second step', async () => {
+    // Nothing that the server answers to is left off the list.
+    const known = new Set([...readFileSync('src/server/index.ts', 'utf8').matchAll(/path === '\/api\/admin\/([a-z-]+)'/g)].map((it) => it[1]));
+    known.delete('step');
+    for (const [route] of ROUTES) known.delete(route.split('?')[0]);
+    expect([...known]).toEqual([]);
+
+    const ann = await signUp('nosy@example.com');
+    const boss = await signUp('boss@example.com');
+    expect(boss.me).toMatchObject({ admin: true });
+    for (const cookie of ['', ann.cookie, `skiddadle_session=${'0'.repeat(64)}`]) {
+      for (const [route, body] of [...ROUTES, ['step'], ['step', { code: '000000' }], ['step/email', {}]] as typeof ROUTES) {
+        expect([route, (await api(`/api/admin/${route}`, body, cookie)).status]).toEqual([route, 403]);
+      }
+    }
+    for (const [route, body] of ROUTES) expect(await api(`/api/admin/${route}`, body, boss.cookie)).toMatchObject({ status: 403, body: { step: 'setup' } });
+
+    const { body } = await api('/api/admin/step/email', {}, boss.cookie);
+    const { body: made } = await api('/api/admin/step/setup', { challenge: body!.challenge, code: out.code('boss@example.com') }, boss.cookie);
+    expect(made!.link).toContain(made!.secret);
+    const code = await codeAt(made!.secret, Math.floor(Date.now() / 30_000));
+    expect((await api('/api/admin/step', { code }, boss.cookie)).status).toBe(200);
+    expect((await api('/api/admin/stats', undefined, boss.cookie)).status).toBe(200);
+    expect((await api('/api/admin/anything-new', undefined, boss.cookie)).status).toBe(404);
+
+    // Whoever gets hold of the password later stands before the same door, and cannot set up an app of their own.
+    const thief = await api('/api/auth/start', { email: 'boss@example.com', password: PASSWORD });
+    for (const [route, body] of ROUTES) expect(await api(`/api/admin/${route}`, body, thief.cookie)).toMatchObject({ status: 403, body: { step: 'code' } });
+    expect((await api('/api/admin/step/email', {}, thief.cookie)).status).toBe(409);
+    expect((await api('/api/admin/step', { code }, thief.cookie)).status).toBe(401);
+    const guesses = [];
+    for (let i = 0; i < 5; i++) guesses.push((await api('/api/admin/step', { code: `00000${i}` }, thief.cookie)).status);
+    expect(guesses.at(-1)).toBe(429);
+
+    // A copy there and back, on the real database.
+    const copy = await api('/api/admin/copy?table=accounts', undefined, boss.cookie);
+    expect(copy.body!.rows.map((it: { email: string }) => it.email)).toEqual(expect.arrayContaining(['nosy@example.com', 'boss@example.com']));
+    expect(JSON.stringify(copy.body)).not.toMatch(/password|salt/);
+    expect((await api('/api/admin/copy', { table: 'accounts', rows: copy.body!.rows }, boss.cookie)).body).toEqual({ added: 0 });
+    const lost = { id: 'f'.repeat(32), email: 'missing@example.com', name: 'Missing', verified: 1, created_at: 1 };
+    expect((await api('/api/admin/copy', { table: 'accounts', rows: [lost] }, boss.cookie)).body).toEqual({ added: 1 });
+    expect((await api('/api/admin/copy', { table: 'sessions', rows: [] }, boss.cookie)).status).toBe(400);
+    expect((await api('/api/admin/copy?table=sessions', undefined, boss.cookie)).status).toBe(404);
+    // Who is back in the list has no password yet, and gets one by email.
+    for (const password of ['', PASSWORD]) expect((await api('/api/auth/start', { email: lost.email, password })).status).not.toBe(200);
+    const asked = await api('/api/auth/forgot', { email: lost.email });
+    expect((await api('/api/auth/reset', { challenge: asked.body!.challenge, code: out.code(lost.email), password: PASSWORD })).status).toBe(200);
+  }, 30_000);
+});
+
+it('takes no more than it needs, and never says what went wrong inside', async () => {
+  const send = (path: string, body: BodyInit, headers = {}) => fetch(SITE + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body });
+  const big = JSON.stringify({ email: 'big@example.com', password: PASSWORD, name: 'x'.repeat(2_000_000), create: true });
+  for (const body of [big, '{', 'null', '[]', '""', '\0']) {
+    const answers = await Promise.all(['/api/auth/start', '/api/auth/verify', '/api/auth/forgot', '/api/auth/reset', '/api/auth/resend', '/api/payments/sumup-notify'].map((path) => send(path, body)));
+    for (const r of answers) {
+      expect([400, 410]).toContain(r.status);
+      expect(Object.keys(await r.json() as object)).toEqual(['error']);
+    }
+  }
+  expect((await send('/api/auth/start', '{}', { origin: 'https://evil.example' })).status).toBe(403);
+});
+
+it('tells browsers what a page may load, and nobody else may show it or read from it', async () => {
+  for (const path of ['/', '/BCDFG', '/privacy']) {
+    const { headers } = await fetch(SITE + path, { headers: { origin: 'https://evil.example' } });
+    const policy = headers.get('content-security-policy')!;
+    expect(policy).toContain("default-src 'self'");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy.match(/script-src [^;]*/)![0]).not.toMatch(/unsafe|\*|data:/);
+    expect(headers.get('x-content-type-options')).toBe('nosniff');
+    expect(headers.get('access-control-allow-origin')).toBeNull();
+  }
 });

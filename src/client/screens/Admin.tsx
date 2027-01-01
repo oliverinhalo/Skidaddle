@@ -2,6 +2,8 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { SITE_NAME, formatPrice } from '../../shared/vars';
 import { request } from '../account';
 import { toast } from '../ui/kit';
+import { Copies } from './Copies';
+import { SecondStep, type Step } from './SecondStep';
 
 interface Stats {
   access: { day: string; source: string; device: string; count: number }[];
@@ -31,8 +33,22 @@ const inPounds = ({ game, lifetime }: Prices) => ({ game: (game / 100).toFixed(2
 const WEEK = 7 * 24 * 60 * 60_000;
 const passes = (n: number, kind: string) => `${n} ${kind} game pass${n === 1 ? '' : 'es'}`;
 
-/** For whoever runs the site: who may host, and how much it is used. */
+/** For whoever runs the site, and only after the code from their authenticator app. */
 export default function Admin() {
+  const [step, setStep] = useState<Step | null>(null);
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    let here = true;
+    request<{ step: Step }>('/api/admin/step').then(({ step }) => here && setStep(step), (error: Error) => here && setProblem(error.message));
+    return () => void (here = false);
+  }, []);
+  if (step === 'open') return <Panel />;
+  if (step) return <SecondStep step={step} onOpen={() => setStep('open')} />;
+  return problem ? <p className="problem" role="alert">{problem}</p> : <p className="aside" role="status">Loading</p>;
+}
+
+/** Who may host, and how much the site is used. */
+function Panel() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [prices, setPrices] = useState<Prices | null>(null);
   const [typed, setTyped] = useState({ game: '', lifetime: '' });
@@ -232,6 +248,7 @@ export default function Admin() {
           ))}
           {!stats.modes.length && <li className="aside">No finished games yet.</li>}</ol>
         </section>
+        <Copies />
       </>}
     </div>
   );
