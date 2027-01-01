@@ -15,6 +15,7 @@ import { NoMap } from './NoMap';
 import { PastGames } from './Record';
 import { Scanner } from './Scan';
 import { AccountSheet } from './Account';
+import Admin from './Admin';
 import './home.css';
 
 /** At a computer, where nobody can play. */
@@ -28,7 +29,7 @@ export function Home() {
   const { code, link, bye } = useNet();
   const { account } = useAccount();
   const update = useAppUpdate();
-  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'more' | null>(
+  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'admin' | 'more' | null>(
     () => (new URLSearchParams(location.search).has('payment') ? 'account' : null),
   );
   const [problem, setProblem] = useState('');
@@ -138,6 +139,7 @@ export function Home() {
           <a className="menu-row" href={androidAppLink()}>Open the Android app <Icon name="chevron" turn={-90} /></a>
           <a className="menu-row" href={APK_URL} download>Download the Android app <Icon name="save" /></a>
         </>}
+        {account?.admin && <button type="button" className="menu-row" onClick={() => setOpen('admin')}>Admin panel <Icon name="chevron" turn={-90} /></button>}
         {LEGAL_MENU.map(({ href, label }) => (
           <a key={href} className="menu-row" href={href} target="_blank" rel="noopener noreferrer">{label}</a>
         ))}
@@ -154,6 +156,7 @@ export function Home() {
         </Sheet>
       )}
       {open === 'join' && <JoinSheet onClose={() => setOpen(null)} />}
+      {open === 'admin' && <Sheet title="Admin panel" onClose={() => setOpen('more')}><Admin /></Sheet>}
       {open === 'account' && <AccountSheet hosting={wanted !== null} onClose={closeAccount} onReady={() => {
         const name = wanted;
         closeAccount();
