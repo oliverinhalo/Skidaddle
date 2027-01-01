@@ -509,6 +509,18 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     if (!(await accounts.revokeHostingAccess(email))) return json({ error: 'Verified account not found.' }, 404);
     return json({ ok: true });
   }
+  if (path === '/api/admin/game-passes' && request.method === 'POST') {
+    const token = sessionToken(request);
+    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
+    const body = await request.json().catch(() => null) as { email?: unknown; change?: unknown } | null;
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const change = Number(body?.change);
+    if (!emailPattern.test(email) || email.length > 254 || !Number.isInteger(change) || ![-1, 1].includes(change)) {
+      return json({ error: 'Choose a valid account and add or remove one pass.' }, 400);
+    }
+    if (!(await accounts.adjustFreePasses(email, change))) return json({ error: 'Verified account not found.' }, 404);
+    return json({ ok: true });
+  }
   if (path === '/api/admin/grant' && request.method === 'POST') {
     const token = sessionToken(request);
     if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
