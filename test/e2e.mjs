@@ -2,13 +2,14 @@
 import { darkBetween } from '../src/client/sun.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { runnerImport } from 'vite';
 import { experimental_readRawConfig as readConfig } from 'wrangler';
+import { codeAt } from '../src/server/totp.ts';
 import { outside } from './outside.ts';
 
 const PORT = Number(process.env.PORT ?? 8792);
@@ -39,7 +40,7 @@ writeFileSync(join(scratch, 'wrangler.json'), JSON.stringify({
   main: resolve('test/model.ts'),
   assets: { ...config.assets, directory: resolve(config.assets.directory) },
   services: [{ binding: ai.binding, service: config.name, entrypoint: 'Model' }],
-  vars: { WORDS: `http://127.0.0.1:${listener.address().port}`, DEV_UNPAID_HOSTING: 'true', OUTSIDE: out.url, RESEND_API_KEY: 'test', SUMUP_API_KEY: 'test', SUMUP_MERCHANT_CODE: 'TEST' },
+  vars: { WORDS: `http://127.0.0.1:${listener.address().port}`, DEV_UNPAID_HOSTING: 'true', ADMIN_EMAIL: 'boss@example.com', OUTSIDE: out.url, RESEND_API_KEY: 'test', SUMUP_API_KEY: 'test', SUMUP_MERCHANT_CODE: 'TEST' },
 }));
 const server = spawn(
   process.execPath,
@@ -114,6 +115,8 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   page.on('pageerror', (e) => broken.push(`${name}: ${e.message}`));
+  // Something the page needs and the policy does not allow.
+  page.on('console', (it) => { if (/content security policy/i.test(it.text())) broken.push(`${name}: ${it.text()}`); });
   pages.push([name, page]);
   return Object.assign(page, {
     stand: (east, north) => context.setGeolocation(metres(east, north)),
@@ -2297,6 +2300,83 @@ async function account() {
   await ann.getByText(/^Zone set/).waitFor();
 }
 
+/** The admin's password opens nothing until the code from the authenticator app does. Then a copy of everything, there and back. */
+async function admin() {
+  const password = 'correct horse battery';
+  const boss = await phone('boss');
+  const sheet = boss.locator('.sheet').last();
+  const panel = boss.locator('.second-step');
+  const menu = async (page) => {
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.press('Admin panel');
+  };
+  await boss.goto(SITE);
+  await boss.getByRole('button', { name: /^(Accounts & scores|Signed in as)/ }).click();
+  await sheet.getByRole('button', { name: 'Create account' }).first().click();
+  await sheet.getByLabel('Your name').fill('Boss');
+  await sheet.getByLabel('Email').fill('boss@example.com');
+  await sheet.getByLabel('Password').fill(password);
+  await sheet.getByRole('checkbox').check();
+  await sheet.locator('.slab.go').click();
+  await sheet.getByLabel('Email code').waitFor();
+  await sheet.getByLabel('Email code').fill(out.code('boss@example.com'));
+  await sheet.locator('.slab.go').click();
+  await boss.getByText('Your free game pass is ready.').first().waitFor();
+  await boss.goto(SITE);
+  await menu(boss);
+  await boss.press('Email me a code to begin');
+  await panel.getByLabel('Email code').waitFor();
+  await panel.getByLabel('Email code').fill(out.code('boss@example.com'));
+  await boss.press('Continue');
+  await panel.getByRole('img', { name: /authenticator/ }).waitFor();
+  await boss.screenshot({ path: 'test-results/admin-app.png' });
+  const secret = (await panel.locator('code').innerText()).replaceAll(' ', '');
+  assert.ok((await panel.getByRole('link').getAttribute('href')).includes(secret));
+  await panel.getByLabel('Code from your').fill('000000');
+  await boss.press('Open the admin panel');
+  await panel.getByText('That code is not correct.').waitFor();
+  const step = Math.floor(Date.now() / 30_000);
+  await panel.getByLabel('Code from your').fill(await codeAt(secret, step));
+  await boss.press('Open the admin panel');
+  await boss.getByText('1 verified accounts').waitFor();
+
+  const [download] = await Promise.all([boss.waitForEvent('download'), boss.press('Download a copy')]);
+  const file = `test-results/${download.suggestedFilename()}`;
+  await download.saveAs(file);
+  const copy = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(copy.tables.accounts[0].email, 'boss@example.com');
+  copy.tables.accounts.push({ ...copy.tables.accounts[0], id: 'e'.repeat(32), email: 'back@example.com', name: 'Back Again' });
+  writeFileSync(file, JSON.stringify(copy));
+  await boss.getByLabel('Copy to put back').setInputFiles(file);
+  await boss.getByText('Put back 1 missing entry.').first().waitFor();
+  await boss.getByLabel('Copy to put back').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"tables":{}}') });
+  await boss.getByText('That file is not a copy from here.').waitFor();
+  await boss.press('View all accounts');
+  await boss.getByText('back@example.com').waitFor();
+
+  // It stays open for a while on that phone. On another one the password is not enough, and a code works once.
+  await boss.goto(SITE);
+  await menu(boss);
+  await boss.getByText('2 verified accounts').waitFor();
+  const other = await phone('other');
+  await other.goto(SITE);
+  await other.getByRole('button', { name: /^(Accounts & scores|Signed in as)/ }).click();
+  await other.getByLabel('Email').fill('boss@example.com');
+  await other.getByLabel('Password').fill(password);
+  await other.locator('.account-sheet .slab.go').click();
+  await other.getByText('Nothing here yet.').waitFor();
+  await other.goto(SITE);
+  await menu(other);
+  const code = other.getByLabel('Code from your');
+  await code.fill(await codeAt(secret, step));
+  await other.press('Open the admin panel');
+  await other.getByText('That code is not correct.').waitFor();
+  await other.screenshot({ path: 'test-results/admin-code.png' });
+  await code.fill(await codeAt(secret, step + 1));
+  await other.press('Open the admin panel');
+  await other.getByText('2 verified accounts').waitFor();
+}
+
 let failed = false;
 try {
   for (let i = 0; ; i++) {
@@ -2315,7 +2395,7 @@ try {
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   // The longest first, so that every part of "2/4" gets one of those.
-  const runs = { rounds, compass, catching, signal, friends, rescue, teams, practice, talk, bluetooth, layouts, updates, recovery, vip, door, account };
+  const runs = { rounds, compass, catching, signal, friends, rescue, teams, practice, talk, bluetooth, layouts, updates, recovery, vip, door, account, admin };
   const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];
   const only = part ? Object.keys(runs).filter((_, i) => i % parts === part - 1) : process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {

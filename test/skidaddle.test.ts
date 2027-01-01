@@ -41,6 +41,9 @@ describe('the files of the second site', () => {
     expect((await ask('/version.json')).headers.get('cache-control')).toBe('no-store');
     expect((await ask('/assets/gone.js')).status).toBe(404);
     for (const path of ['/', '/assets/a-1.js', '/terms.html']) expect((await ask(path)).headers.get('x-frame-options')).toBe('DENY');
+    const { headers } = await ask('/');
+    expect(headers.get('content-security-policy')).toContain('wss://skidaddle.app ');
+    expect(headers.get('strict-transport-security')).toBe('max-age=31536000');
   });
 
   it('does not send again what the browser has', async () => {

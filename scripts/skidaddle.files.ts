@@ -1,3 +1,5 @@
+import { pageHeaders } from '../src/shared/headers.ts';
+
 export interface File {
   body: BodyInit; type: string; tag: string;
   /** It says who runs the site, which is filled in on the way out. */
@@ -39,6 +41,7 @@ export async function serve(files: Record<string, File>, request: Request, conta
     return new Response(null, { status: 304, headers });
   }
   headers.set('content-type', file.type);
+  if (file.type.startsWith('text/html')) for (const [name, value] of Object.entries(pageHeaders(url))) headers.set(name, value);
   if (request.method === 'HEAD') return new Response(null, { headers });
   if (!file.named) return new Response(file.body, { headers });
   const who = contact.trim().replace(/[<>&"]/g, '') || '(address coming soon)';

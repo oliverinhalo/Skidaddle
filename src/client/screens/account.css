@@ -47,5 +47,11 @@
 .price-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
 .admin { display: grid; gap: var(--s5); padding: var(--s2) 0 var(--s5); }
 .admin h3 { margin: var(--s3) 0 var(--s1); }
+.admin-copies { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.second-step { gap: var(--s4); }
+.second-step form { display: grid; gap: var(--s3); }
+.second-step .qr { width: min(200px, 60vw); justify-self: center; border-radius: var(--r2); }
+.second-step .text-button { justify-self: center; }
+.second-step code { user-select: all; overflow-wrap: anywhere; }
 
 .archive-map { width: 100%; height: min(45vh, 420px); min-height: 260px; overflow: hidden; border-radius: var(--r-card); }

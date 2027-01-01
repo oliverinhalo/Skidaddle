@@ -14,12 +14,14 @@ import {
   VOICE,
   isCode,
 } from '../shared/protocol';
+import { pageHeaders } from '../shared/headers';
 import { HOST_PASSES, SITE_NAME } from '../shared/vars';
 import { findPlaces } from './places';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId, tidyName } from './game';
 import { passwordHash, same } from './password';
 import { Scribe, type Speaker } from './scribe';
-import { AccountStore, type OpenPayment, prepareArchivedRun } from './accounts';
+import { AccountStore, COPIED, type OpenPayment, prepareArchivedRun } from './accounts';
+import { setupLink } from './totp';
 export { AccountStore };
 
 interface Env {
@@ -44,8 +46,11 @@ interface Env {
 
 /** Chat apps need whole addresses, and a game link should say which game it is. */
 async function page(request: Request, env: Env, url: URL, ctx: ExecutionContext): Promise<Response> {
-  const res = await env.ASSETS.fetch(request);
-  if (request.method !== 'GET' || !res.headers.get('content-type')?.startsWith('text/html')) return res;
+  const file = await env.ASSETS.fetch(request);
+  if (!file.headers.get('content-type')?.startsWith('text/html')) return file;
+  const res = new Response(file.body, file);
+  for (const [name, value] of Object.entries(pageHeaders(url))) res.headers.set(name, value);
+  if (request.method !== 'GET') return res;
   const referrer = request.headers.get('referer');
   let source = 'direct';
   if (referrer) {
@@ -90,6 +95,27 @@ async function tooMany(request: Request, limiter: RateLimit, what: string): Prom
  */
 const wornOut = async (env: Env, what: string) => !(await env.AUTH.limit({ key: what })).success;
 const WAIT = 'Too many attempts. Wait a minute.';
+
+/** What was sent, or null if it is not JSON or is more than any of this needs. */
+async function bodyOf(request: Request, most = 8192): Promise<unknown> {
+  if (Number(request.headers.get('content-length')) > most) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const decoder = new TextDecoder();
+  let text = '';
+  for (let size = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    // Whoever sends it need not say how much it is.
+    if ((size += value.length) > most) return void reader.cancel().catch(() => {}), null;
+    text += decoder.decode(value, { stream: true });
+  }
+  try {
+    return JSON.parse(text + decoder.decode());
+  } catch {
+    return null;
+  }
+}
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
@@ -159,15 +185,8 @@ async function verifySumupCheckout(
 async function sumupNotify(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   if (!env.SUMUP_API_KEY || !env.SUMUP_MERCHANT_CODE) return json({ error: 'Payments are not configured.' }, 503);
-  const text = await request.text();
-  if (text.length > 4096) return json({ error: 'Invalid notification.' }, 400);
-  let event: { event_type?: unknown; id?: unknown };
-  try {
-    event = JSON.parse(text) as typeof event;
-  } catch {
-    return json({ error: 'Invalid notification.' }, 400);
-  }
-  if (event.event_type !== 'CHECKOUT_STATUS_CHANGED' || typeof event.id !== 'string' || event.id.length > 100) {
+  const event = await bodyOf(request) as { event_type?: unknown; id?: unknown } | null;
+  if (event?.event_type !== 'CHECKOUT_STATUS_CHANGED' || typeof event.id !== 'string' || event.id.length > 100) {
     return json({ error: 'Invalid notification.' }, 400);
   }
 
@@ -226,7 +245,13 @@ async function sendEmail(env: Env, to: string, subject: string, text: string, ht
   }
 }
 
-async function sendCode(env: Env, email: string, code: string, purpose: 'verify' | 'reset' = 'verify'): Promise<boolean> {
+type Purpose = 'verify' | 'reset' | 'second';
+
+async function sendCode(env: Env, email: string, code: string, purpose: Purpose = 'verify'): Promise<boolean> {
+  if (purpose === 'second') {
+    const why = 'It is for setting up the authenticator app that opens the admin panel, and it expires in 10 minutes. If that was not you, somebody knows your password: change it now.';
+    return sendEmail(env, email, `Set up ${SITE_NAME} admin`, `Your ${SITE_NAME} admin code is ${code}. ${why}`, `<p>Your ${SITE_NAME} admin code is <strong>${code}</strong>.</p><p>${why}</p>`);
+  }
   const reset = purpose === 'reset';
   const subject = reset ? `Reset your ${SITE_NAME} password` : `Verify your ${SITE_NAME} email`;
   const text = reset
@@ -266,12 +291,37 @@ async function settle(payment: OpenPayment, env: Env) {
 }
 
 const NO_MAIL = 'The email did not go out. Try again in a few minutes.';
-async function mailCode(env: Env, email: string, save: (challenge: string, codeHash: string) => Promise<unknown>): Promise<Response> {
+async function mailCode(env: Env, email: string, save: (challenge: string, codeHash: string) => Promise<unknown>, purpose: Purpose = 'verify'): Promise<Response> {
   const code = sixDigitCode();
   const challenge = randomHex(16);
   await save(challenge, await sha256(`${challenge}:${code}`));
-  if (!(await sendCode(env, email, code))) return json({ error: NO_MAIL }, 502);
+  if (!(await sendCode(env, email, code, purpose))) return json({ error: NO_MAIL }, 502);
   return json({ challenge, message: 'Check your email for a six-digit verification code.' });
+}
+
+/** An admin's password alone opens nothing. The code from their authenticator app does, and setting that app up takes their mailbox. */
+async function secondStep(request: Request, env: Env, path: string, tokenHash: string, admin: { id: string; email: string; step: 'open' | 'code' | 'setup' }): Promise<Response> {
+  const accounts = env.ACCOUNTS.getByName('global');
+  if (path === '/api/admin/step' && request.method === 'GET') return json({ step: admin.step });
+  if (request.method !== 'POST') return json({ error: 'Not found.' }, 404);
+  if (await wornOut(env, `${path}:${admin.id}`)) return json({ error: WAIT }, 429);
+  const body = await bodyOf(request) as { challenge?: unknown; code?: unknown } | null;
+  if (path === '/api/admin/step/email') {
+    if (admin.step !== 'setup') return json({ error: 'An authenticator app is set up already.' }, 409);
+    return mailCode(env, admin.email, (challenge, hash) => accounts.createChallenge(challenge, admin.id, hash, Date.now() + CODE_FOR, 'second'), 'second');
+  }
+  if (typeof body?.code !== 'string' || !/^\d{6}$/.test(body.code)) return json({ error: 'Type the six digits.' }, 400);
+  if (path === '/api/admin/step/setup') {
+    if (typeof body.challenge !== 'string') return json({ error: 'Ask for a new code.' }, 400);
+    const secret = await accounts.startSecondFactor(admin.id, body.challenge, await sha256(`${body.challenge}:${body.code}`));
+    if (!secret) return json({ error: 'That code has expired or is not correct.' }, 401);
+    return json({ secret, link: setupLink(SITE_NAME, admin.email, secret) });
+  }
+  if (path === '/api/admin/step') {
+    if (!(await accounts.passSecondFactor(tokenHash, admin.id, body.code))) return json({ error: 'That code is not correct. Type the one that shows now.' }, 401);
+    return json({ step: 'open' });
+  }
+  return json({ error: 'Not found.' }, 404);
 }
 
 async function authApi(request: Request, env: Env, path: string): Promise<Response | null> {
@@ -291,7 +341,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return new Response(null, { status: 204, headers: { 'cache-control': 'no-store', 'set-cookie': sessionCookie('', 0) } });
   }
   if (path === '/api/auth/start' && request.method === 'POST') {
-    const body = await request.json().catch(() => null) as { email?: unknown; password?: unknown; name?: unknown; create?: unknown } | null;
+    const body = await bodyOf(request) as { email?: unknown; password?: unknown; name?: unknown; create?: unknown } | null;
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body?.password === 'string' ? body.password : '';
     const create = body?.create === true;
@@ -325,17 +375,19 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return mailCode(env, email, (challenge, hash) => accounts.createChallenge(challenge, userId, hash, Date.now() + CODE_FOR));
   }
   if (path === '/api/auth/resend' && request.method === 'POST') {
-    const body = await request.json().catch(() => null) as { challenge?: unknown } | null;
+    const body = await bodyOf(request) as { challenge?: unknown } | null;
     const old = typeof body?.challenge === 'string' ? body.challenge : '';
+    const late = json({ error: 'That took too long. Go back and sign in with your email and password.' }, 410);
+    if (!/^[a-f0-9]{32}$/.test(old)) return late;
     if (await wornOut(env, `again:${old}`)) return json({ error: WAIT }, 429);
     const code = sixDigitCode();
     const challenge = randomHex(16);
     const email = await accounts.renewChallenge(old, challenge, await sha256(`${challenge}:${code}`), Date.now() + CODE_FOR);
-    if (!email) return json({ error: 'That took too long. Go back and sign in with your email and password.' }, 410);
+    if (!email) return late;
     return json({ challenge, sent: await sendCode(env, email, code) });
   }
   if (path === '/api/auth/verify' && request.method === 'POST') {
-    const body = await request.json().catch(() => null) as { challenge?: unknown; code?: unknown } | null;
+    const body = await bodyOf(request) as { challenge?: unknown; code?: unknown } | null;
     if (typeof body?.challenge !== 'string' || typeof body.code !== 'string' || !/^\d{6}$/.test(body.code)) {
       return json({ error: 'Enter the six-digit code from your email.' }, 400);
     }
@@ -350,7 +402,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return accountJson(await accountPayload(account, accounts), token);
   }
   if (path === '/api/auth/forgot' && request.method === 'POST') {
-    const body = await request.json().catch(() => null) as { email?: unknown } | null;
+    const body = await bodyOf(request) as { email?: unknown } | null;
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     if (!emailPattern.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
     if (!env.RESEND_API_KEY) return json({ error: 'Password reset emails are not configured yet.' }, 503);
@@ -367,7 +419,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return json({ challenge, message: 'If an account uses that email, we sent a six-digit reset code. It expires in 10 minutes.' });
   }
   if (path === '/api/auth/reset' && request.method === 'POST') {
-    const body = await request.json().catch(() => null) as { challenge?: unknown; code?: unknown; password?: unknown } | null;
+    const body = await bodyOf(request) as { challenge?: unknown; code?: unknown; password?: unknown } | null;
     const password = typeof body?.password === 'string' ? body.password : '';
     if (typeof body?.challenge !== 'string' || typeof body.code !== 'string' || !/^\d{6}$/.test(body.code)) {
       return json({ error: 'Enter the six-digit code from your email.' }, 400);
@@ -388,7 +440,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
   if (path === '/api/account/password' && request.method === 'POST') {
     const account = await currentAccount(request, env);
     if (!account) return json({ error: 'Sign in to change your password.' }, 401);
-    const body = await request.json().catch(() => null) as { current?: unknown; password?: unknown } | null;
+    const body = await bodyOf(request) as { current?: unknown; password?: unknown } | null;
     const current = typeof body?.current === 'string' ? body.current : '';
     const password = typeof body?.password === 'string' ? body.password : '';
     if (!current) return json({ error: 'Enter your current password.' }, 400);
@@ -413,7 +465,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
   if (path === '/api/account/delete' && request.method === 'POST') {
     const account = await currentAccount(request, env);
     if (!account) return json({ error: 'Sign in to delete your account.' }, 401);
-    const body = await request.json().catch(() => null) as { password?: unknown } | null;
+    const body = await bodyOf(request) as { password?: unknown } | null;
     const password = typeof body?.password === 'string' ? body.password : '';
     if (await wornOut(env, `password:${account.id}`)) return json({ error: WAIT }, 429);
     const stored = await accounts.loginAccount(account.email);
@@ -471,7 +523,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     const account = await currentAccount(request, env);
     if (!account) return json({ error: 'Sign in to buy a hosting pass.' }, 401);
     if (!env.SUMUP_API_KEY || !env.SUMUP_MERCHANT_CODE) return json({ error: 'Payments are not configured yet.' }, 503);
-    const body = await request.json().catch(() => null) as { pass?: unknown } | null;
+    const body = await bodyOf(request) as { pass?: unknown } | null;
     if (body?.pass !== 'game' && body?.pass !== 'lifetime') return json({ error: 'Choose a valid hosting pass.' }, 400);
     const accounts = env.ACCOUNTS.getByName('global');
     const prices = await accounts.getPrices();
@@ -524,9 +576,15 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     await accounts.setPaymentReference(id, checkout.id, checkout.hosted_checkout_url);
     return json({ url: checkout.hosted_checkout_url });
   }
-  if (path === '/api/admin/weekly-report' && request.method === 'GET') {
+  // One door for all of it, so that nothing under this address can be left open by mistake.
+  if (path.startsWith('/api/admin/')) {
     const token = sessionToken(request);
-    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
+    const admin = token ? await accounts.adminSession(await sha256(token)) : null;
+    if (!token || !admin) return json({ error: 'Not allowed.' }, 403);
+    if (path.startsWith('/api/admin/step')) return secondStep(request, env, path, await sha256(token), admin);
+    if (admin.step !== 'open') return json({ error: 'Type the code from your authenticator app first.', step: admin.step }, 403);
+  }
+  if (path === '/api/admin/weekly-report' && request.method === 'GET') {
     return json(await accounts.weeklyReport(Date.now() - 7 * 24 * 60 * 60_000));
   }
   if (path === '/api/payments/status' && request.method === 'GET') {
@@ -547,14 +605,10 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return json({ status: verified });
   }
   if (path === '/api/admin/prices' && request.method === 'GET') {
-    const token = sessionToken(request);
-    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
     return json(await accounts.getPrices());
   }
   if (path === '/api/admin/prices' && request.method === 'POST') {
-    const token = sessionToken(request);
-    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
-    const body = await request.json().catch(() => null) as { game?: unknown; lifetime?: unknown } | null;
+    const body = await bodyOf(request) as { game?: unknown; lifetime?: unknown } | null;
     const prices = { game: Number(body?.game), lifetime: Number(body?.lifetime) };
     if (![prices.game, prices.lifetime].every((amount) => Number.isSafeInteger(amount) && amount >= 0 && amount <= 100000)) {
       return json({ error: 'Prices must be whole pence from £0 to £1,000.' }, 400);
@@ -564,13 +618,9 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return json(prices);
   }
   if (path === '/api/admin/stats' && request.method === 'GET') {
-    const token = sessionToken(request);
-    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
     return json(await accounts.adminStats());
   }
   if (path === '/api/admin/accounts' && request.method === 'GET') {
-    const token = sessionToken(request);
-    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
     const params = new URL(request.url).searchParams;
     const query = (params.get('q') ?? '').trim();
     const rawOffset = params.get('offset') ?? '0';
@@ -583,9 +633,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return json({ accounts: results.slice(0, 50), nextOffset: hasMore ? offset + 50 : null });
   }
   if (path === '/api/admin/revoke' && request.method === 'POST') {
-    const token = sessionToken(request);
-    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
-    const body = await request.json().catch(() => null) as { email?: unknown } | null;
+    const body = await bodyOf(request) as { email?: unknown } | null;
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     if (!emailPattern.test(email) || email.length > 254) {
       return json({ error: 'Enter a valid email address.' }, 400);
@@ -594,9 +642,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return json({ ok: true });
   }
   if (path === '/api/admin/game-passes' && request.method === 'POST') {
-    const token = sessionToken(request);
-    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
-    const body = await request.json().catch(() => null) as { email?: unknown; change?: unknown } | null;
+    const body = await bodyOf(request) as { email?: unknown; change?: unknown } | null;
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     const change = Number(body?.change);
     if (!emailPattern.test(email) || email.length > 254 || !Number.isInteger(change) || ![-1, 1].includes(change)) {
@@ -606,13 +652,25 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return json({ ok: true });
   }
   if (path === '/api/admin/grant' && request.method === 'POST') {
-    const token = sessionToken(request);
-    if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
-    const body = await request.json().catch(() => null) as { email?: unknown } | null;
+    const body = await bodyOf(request) as { email?: unknown } | null;
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     if (!emailPattern.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
     await accounts.grantLifetime(email, randomHex(16));
     return json({ ok: true }, 201);
+  }
+  // A copy of everything to keep somewhere else, and putting back what is missing. In pieces, as it can be a lot.
+  if (path === '/api/admin/copy' && request.method === 'GET') {
+    const params = new URL(request.url).searchParams;
+    const table = params.get('table') ?? '';
+    const after = params.get('after') ?? '0';
+    if (!Object.hasOwn(COPIED, table) || !/^\d{1,15}$/.test(after)) return json({ error: 'Not found.' }, 404);
+    return json(await accounts.copyOut(table as keyof typeof COPIED, Number(after)));
+  }
+  if (path === '/api/admin/copy' && request.method === 'POST') {
+    const body = await bodyOf(request, 24_000_000) as { table?: unknown; rows?: unknown } | null;
+    if (typeof body?.table !== 'string' || !Object.hasOwn(COPIED, body.table) || !Array.isArray(body.rows)) return json({ error: 'That is not a copy from here.' }, 400);
+    const added = await accounts.copyIn(body.table as keyof typeof COPIED, body.rows);
+    return added === null ? json({ error: 'That is not a copy from here.' }, 400) : json({ added });
   }
   return null;
 }
@@ -640,8 +698,91 @@ async function sendWeeklyReport(env: Env) {
     `Amount earned: £${(report.earned / 100).toFixed(2)}`,
     '', 'Paid lifetime passes:', lifetime,
   ].join('\n');
-  const html = `<h1>${SITE_NAME} weekly report</h1><ul><li>Signups: ${report.signups}</li><li>Games played: ${report.games}</li><li>Amount earned: £${(report.earned / 100).toFixed(2)}</li></ul><h2>Paid lifetime passes</h2><pre>${lifetime}</pre>`;
+  const html = `<h1>${SITE_NAME} weekly report</h1><ul><li>Signups: ${report.signups}</li><li>Games played: ${report.games}</li><li>Amount earned: £${(report.earned / 100).toFixed(2)}</li></ul><h2>Paid lifetime passes</h2><pre>${escapeHtml(lifetime)}</pre>`;
   await sendEmail(env, env.ADMIN_EMAIL, `${SITE_NAME} weekly report`, text, html);
+}
+
+async function api(request: Request, env: Env, url: URL, path: string): Promise<Response> {
+  if (path === '/api/payments/sumup-notify') return sumupNotify(request, env);
+  if (path.startsWith('/api/auth/') || path.startsWith('/api/account/') || path.startsWith('/api/admin/')
+    || path.startsWith('/api/payments/') || path === '/api/leaderboard') {
+    const origin = request.headers.get('origin');
+    if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
+    if (request.method !== 'GET' || path === '/api/payments/status') {
+      if (await tooMany(request, path.startsWith('/api/auth/') ? env.LIMITER : env.DOOR, `account:${path}`)) return json({ error: WAIT }, 429);
+    }
+    const auth = await authApi(request, env, path);
+    if (auth) return auth;
+  }
+
+  // A rough starting view for the map, before anyone is asked for GPS.
+  if (path === '/api/where') {
+    const lat = Number(request.cf?.latitude);
+    const lng = Number(request.cf?.longitude);
+    const known = request.cf?.latitude != null && Number.isFinite(lat) && Number.isFinite(lng);
+    return json(known ? { lat, lng } : {});
+  }
+
+  if (path === '/api/places') {
+    const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
+    if (!q) return json({ places: [] });
+    if (await tooMany(request, env.LIMITER, 'places')) return json({ error: 'Too many searches. Wait a minute.' }, 429);
+    const lat = Number(url.searchParams.get('lat') ?? NaN);
+    const lng = Number(url.searchParams.get('lng') ?? NaN);
+    const near = Math.abs(lat) <= 85 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+    const places = await findPlaces(q, near);
+    return places ? json({ places }) : json({ error: 'Search is not working right now.' }, 502);
+  }
+
+  if (path === '/api/games' && request.method === 'POST') {
+    const origin = request.headers.get('origin');
+    if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
+    if (await tooMany(request, env.LIMITER, 'games')) return json({ error: 'Too many games. Wait a minute.' }, 429);
+    const body = await bodyOf(request) as { practice?: unknown } | null;
+    const practice = body?.practice === true;
+    const account = !practice && env.DEV_UNPAID_HOSTING !== 'true' ? await currentAccount(request, env) : null;
+    if (!practice && env.DEV_UNPAID_HOSTING !== 'true' && !account) {
+      return json({ error: 'Sign in to host a game. Creating an account is free.' }, 401);
+    }
+    const accounts = account && env.ACCOUNTS.getByName('global');
+    if (account && accounts && !(await accounts.canHost(account.id, account.email))) {
+      return json({ error: 'Buy a single-game or lifetime hosting pass to start a game.' }, 402);
+    }
+    for (let i = 0; i < 5; i++) {
+      const code = newCode();
+      const hostKey = await env.GAMES.getByName(code).create(code, practice, account?.id ?? null);
+      if (hostKey) return json({ code, hostKey }, 201);
+    }
+    return json({ error: 'Could not make a game. Try again.' }, 503);
+  }
+
+  const match = path.match(/^\/api\/games\/([A-Z]+)(?:\/(ws|loc|leave))?$/);
+  if (match && isCode(match[1])) {
+    if (match[2] !== 'loc' && (await tooMany(request, env.DOOR, 'door'))) return json({ error: 'Too many tries. Wait a minute.' }, 429);
+    if (match[2] === 'loc' && (await tooMany(request, env.DOOR, 'location'))) return json({ error: 'Too many location updates. Wait a minute.' }, 429);
+    const room = env.GAMES.getByName(match[1]);
+    if (match[2] === 'ws') {
+      if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'Expected a WebSocket.' }, 426);
+      const headers = new Headers(request.headers);
+      headers.delete('x-skiddadle-account');
+      const account = await currentAccount(request, env);
+      if (account) headers.set('x-skiddadle-account', account.id);
+      return room.fetch(new Request(request, { headers }));
+    }
+    const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+    if (match[2] === 'leave' && request.method === 'POST') {
+      return (await room.leave(token)) ? json({ ok: true }) : json({ error: 'Unknown player.' }, 401);
+    }
+    if (match[2] === 'loc' && request.method === 'POST') {
+      const loc = await bodyOf(request);
+      return (await room.locate(token, loc)) ? json({ ok: true }) : json({ error: 'Unknown player.' }, 401);
+    }
+    if (!match[2] && request.method === 'GET') {
+      const info = await room.info();
+      return info ? json(info) : json({ error: 'No game with that code.' }, 404);
+    }
+  }
+  return json({ error: 'Not found.' }, 404);
 }
 
 export default {
@@ -652,86 +793,13 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     if (!path.startsWith('/api/')) return page(request, env, url, ctx);
-    if (path === '/api/payments/sumup-notify') return sumupNotify(request, env);
-    if (path.startsWith('/api/auth/') || path.startsWith('/api/account/') || path.startsWith('/api/admin/')
-      || path.startsWith('/api/payments/') || path === '/api/leaderboard') {
-      const origin = request.headers.get('origin');
-      if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
-      if (request.method !== 'GET' || path === '/api/payments/status') {
-        if (await tooMany(request, path.startsWith('/api/auth/') ? env.LIMITER : env.DOOR, `account:${path}`)) return json({ error: WAIT }, 429);
-      }
-      const auth = await authApi(request, env, path);
-      if (auth) return auth;
+    try {
+      return await api(request, env, url, path);
+    } catch (e) {
+      // What went wrong is for the log. Whoever asked gets a plain answer, and the app can say it.
+      console.error(request.method, path, e);
+      return json({ error: 'Something went wrong here. Try again.' }, 500);
     }
-
-    // A rough starting view for the map, before anyone is asked for GPS.
-    if (path === '/api/where') {
-      const lat = Number(request.cf?.latitude);
-      const lng = Number(request.cf?.longitude);
-      const known = request.cf?.latitude != null && Number.isFinite(lat) && Number.isFinite(lng);
-      return json(known ? { lat, lng } : {});
-    }
-
-    if (path === '/api/places') {
-      const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
-      if (!q) return json({ places: [] });
-      if (await tooMany(request, env.LIMITER, 'places')) return json({ error: 'Too many searches. Wait a minute.' }, 429);
-      const lat = Number(url.searchParams.get('lat') ?? NaN);
-      const lng = Number(url.searchParams.get('lng') ?? NaN);
-      const near = Math.abs(lat) <= 85 && Math.abs(lng) <= 180 ? { lat, lng } : null;
-      const places = await findPlaces(q, near);
-      return places ? json({ places }) : json({ error: 'Search is not working right now.' }, 502);
-    }
-
-    if (path === '/api/games' && request.method === 'POST') {
-      const origin = request.headers.get('origin');
-      if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
-      if (await tooMany(request, env.LIMITER, 'games')) return json({ error: 'Too many games. Wait a minute.' }, 429);
-      const body = (await request.json().catch(() => ({}))) as { practice?: unknown };
-      const practice = body?.practice === true;
-      const account = !practice && env.DEV_UNPAID_HOSTING !== 'true' ? await currentAccount(request, env) : null;
-      if (!practice && env.DEV_UNPAID_HOSTING !== 'true' && !account) {
-        return json({ error: 'Sign in to host a game. Creating an account is free.' }, 401);
-      }
-      const accounts = account && env.ACCOUNTS.getByName('global');
-      if (account && accounts && !(await accounts.canHost(account.id, account.email))) {
-        return json({ error: 'Buy a single-game or lifetime hosting pass to start a game.' }, 402);
-      }
-      for (let i = 0; i < 5; i++) {
-        const code = newCode();
-        const hostKey = await env.GAMES.getByName(code).create(code, practice, account?.id ?? null);
-        if (hostKey) return json({ code, hostKey }, 201);
-      }
-      return json({ error: 'Could not make a game. Try again.' }, 503);
-    }
-
-    const match = path.match(/^\/api\/games\/([A-Z]+)(?:\/(ws|loc|leave))?$/);
-    if (match && isCode(match[1])) {
-      if (match[2] !== 'loc' && (await tooMany(request, env.DOOR, 'door'))) return json({ error: 'Too many tries. Wait a minute.' }, 429);
-      if (match[2] === 'loc' && (await tooMany(request, env.DOOR, 'location'))) return json({ error: 'Too many location updates. Wait a minute.' }, 429);
-      const room = env.GAMES.getByName(match[1]);
-      if (match[2] === 'ws') {
-        if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'Expected a WebSocket.' }, 426);
-        const headers = new Headers(request.headers);
-        headers.delete('x-skiddadle-account');
-        const account = await currentAccount(request, env);
-        if (account) headers.set('x-skiddadle-account', account.id);
-        return room.fetch(new Request(request, { headers }));
-      }
-      const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
-      if (match[2] === 'leave' && request.method === 'POST') {
-        return (await room.leave(token)) ? json({ ok: true }) : json({ error: 'Unknown player.' }, 401);
-      }
-      if (match[2] === 'loc' && request.method === 'POST') {
-        const loc = await request.json().catch(() => null);
-        return (await room.locate(token, loc)) ? json({ ok: true }) : json({ error: 'Unknown player.' }, 401);
-      }
-      if (!match[2] && request.method === 'GET') {
-        const info = await room.info();
-        return info ? json(info) : json({ error: 'No game with that code.' }, 404);
-      }
-    }
-    return json({ error: 'Not found.' }, 404);
   },
 } satisfies ExportedHandler<Env>;
 

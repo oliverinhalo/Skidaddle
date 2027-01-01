@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Replay, StateMsg } from '../shared/protocol';
 import { same } from './password';
+import { newSecret, stepOf } from './totp';
 
 export interface Account extends Record<string, string | number> {
   id: string;
@@ -18,6 +19,26 @@ const CHASE_FOR = 2 * 60 * 60_000;
 /** Somebody whose signal went just as the code was right can send it once more. */
 const SPENT_FOR = 2 * 60_000;
 const DAY = 24 * 60 * 60_000;
+/** How long the admin panel stays open after a code from the authenticator app. */
+const OPEN_FOR = 12 * 60 * 60_000;
+
+/**
+ * What a copy of everything holds. No passwords, sessions or codes: nobody who finds the file may get in with it. After
+ * a restore people choose a new password by email.
+ */
+export const COPIED = {
+  accounts: ['id', 'email', 'name', 'verified', 'created_at'],
+  payments: ['id', 'account_id', 'email', 'kind', 'status', 'amount', 'currency', 'provider', 'provider_ref', 'notification_sent', 'created_at'],
+  entitlements: ['id', 'account_id', 'email', 'kind', 'source', 'payment_id', 'created_at'],
+  host_passes: ['id', 'account_id', 'payment_id', 'source', 'used_game_id', 'created_at'],
+  runs: ['id', 'account_id', 'state', 'replay', 'score', 'won', 'catches', 'distance', 'created_at'],
+  mode_events: ['run_id', 'day', 'mode'],
+  access_daily: ['day', 'source', 'device', 'count'],
+  welcomed: ['email_hash'],
+} as const;
+type Cell = string | number | null;
+/** A piece of a copy is about this many letters. */
+const PIECE = 4_000_000;
 
 export function prepareArchivedRun(state: StateMsg, replay: Replay, anonymousIds: Set<string>) {
   const tracks = Object.fromEntries(Object.entries(replay.tracks)
@@ -78,7 +99,7 @@ interface Challenge extends Record<string, string | number> {
   kind: string;
 }
 
-export type ChallengeKind = 'verify' | 'reset';
+export type ChallengeKind = 'verify' | 'reset' | 'second';
 
 async function compressReplay(replay: Replay): Promise<string> {
   const compressed = new Uint8Array(await new Response(
@@ -118,6 +139,8 @@ interface Env {
   ADMIN_EMAIL?: string;
   /** Comma-separated addresses allowed to use the admin panel. */
   ADMIN_ACCOUNTS?: string;
+  /** Any new word in here forgets the admins' authenticator apps, for whoever lost their phone. */
+  ADMIN_RESET?: string;
 }
 
 /** Persistent account, replay, payment and aggregate-stat storage. */
@@ -215,6 +238,22 @@ export class AccountStore extends DurableObject<Env> {
         key TEXT PRIMARY KEY, value TEXT NOT NULL
       )`);
       sql.exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('price.game', '100'), ('price.lifetime', '1000')");
+      try {
+        sql.exec('ALTER TABLE sessions ADD COLUMN second_until INTEGER NOT NULL DEFAULT 0');
+      } catch (error) {
+        if (!(error instanceof Error) || !/duplicate column name/i.test(error.message)) throw error;
+      }
+      sql.exec(`CREATE TABLE IF NOT EXISTS second_factor (
+        account_id TEXT PRIMARY KEY, secret TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0, last_step INTEGER NOT NULL DEFAULT 0
+      )`);
+      const forget = env.ADMIN_RESET?.trim();
+      if (forget && sql.exec<{ value: string }>("SELECT value FROM settings WHERE key = 'admin.reset'").toArray()[0]?.value !== forget) {
+        sql.exec('DELETE FROM second_factor');
+        sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('admin.reset', ?)", forget);
+      }
+      // A copy put back must not bring back somebody who asked to be deleted, and it may find people under a new number.
+      sql.exec('CREATE TABLE IF NOT EXISTS gone (id TEXT PRIMARY KEY)');
+      sql.exec('CREATE TABLE IF NOT EXISTS moved (old_id TEXT PRIMARY KEY, id TEXT NOT NULL)');
       // Accounts from before there were passes got a free one, once. Doing it at every start gave it back to whoever had it taken away.
       if (!sql.exec("SELECT value FROM settings WHERE key = 'welcomed'").toArray().length) {
         sql.exec(
@@ -463,6 +502,8 @@ export class AccountStore extends DurableObject<Env> {
     sql.exec('DELETE FROM host_passes WHERE account_id = ?', accountId);
     sql.exec('DELETE FROM entitlements WHERE account_id = ? OR email = ?', accountId, account.email);
     sql.exec("UPDATE payments SET account_id = NULL, email = '' WHERE account_id = ?", accountId);
+    sql.exec('DELETE FROM second_factor WHERE account_id = ?', accountId);
+    sql.exec('INSERT OR IGNORE INTO gone (id) VALUES (?)', accountId);
     sql.exec('DELETE FROM accounts WHERE id = ?', accountId);
     this.board = null;
     return true;
@@ -766,9 +807,98 @@ export class AccountStore extends DurableObject<Env> {
     return true;
   }
 
-  async adminForSession(tokenHash: string): Promise<boolean> {
+  /** Who it is, if they look after the site, and what is left to do before the panel opens. */
+  async adminSession(tokenHash: string): Promise<{ id: string; email: string; step: 'open' | 'code' | 'setup' } | null> {
     const account = await this.accountForSession(tokenHash);
-    return !!account && this.isAdmin(account.email);
+    if (!account || !this.isAdmin(account.email)) return null;
+    const { sql } = this.ctx.storage;
+    const app = sql.exec<{ confirmed: number }>('SELECT confirmed FROM second_factor WHERE account_id = ?', account.id).toArray()[0];
+    const until = sql.exec<{ until: number }>('SELECT second_until AS until FROM sessions WHERE token_hash = ?', tokenHash).toArray()[0]?.until ?? 0;
+    return { id: account.id, email: account.email, step: !app?.confirmed ? 'setup' : until > Date.now() ? 'open' : 'code' };
+  }
+
+  /** The secret for a new authenticator app, for whoever can read the admin's email. It counts once it has given a right code. */
+  startSecondFactor(accountId: string, challengeId: string, codeHash: string): string | null {
+    const { sql } = this.ctx.storage;
+    const challenge = sql.exec<Challenge>(
+      `SELECT id, user_id AS userId, code_hash AS codeHash, expires_at AS expiresAt, attempts FROM challenges
+       WHERE id = ? AND user_id = ? AND kind = 'second'`, challengeId, accountId,
+    ).toArray()[0];
+    if (!challenge || challenge.expiresAt < Date.now() || challenge.attempts >= 5) return null;
+    if (!same(challenge.codeHash, codeHash)) {
+      sql.exec('UPDATE challenges SET attempts = attempts + 1 WHERE id = ?', challengeId);
+      return null;
+    }
+    sql.exec('DELETE FROM challenges WHERE id = ?', challengeId);
+    if (sql.exec('SELECT 1 FROM second_factor WHERE account_id = ? AND confirmed = 1', accountId).toArray().length) return null;
+    const secret = newSecret();
+    sql.exec('INSERT OR REPLACE INTO second_factor (account_id, secret) VALUES (?, ?)', accountId, secret);
+    return secret;
+  }
+
+  async passSecondFactor(tokenHash: string, accountId: string, code: string): Promise<boolean> {
+    const { sql } = this.ctx.storage;
+    const app = sql.exec<{ secret: string }>('SELECT secret FROM second_factor WHERE account_id = ?', accountId).toArray()[0];
+    const step = app && await stepOf(app.secret, code, Date.now());
+    if (!step) return false;
+    // Each code works once, so one that somebody saw over a shoulder is worth nothing. And the secret may be a new one by now.
+    const used = sql.exec('UPDATE second_factor SET last_step = ?, confirmed = 1 WHERE account_id = ? AND secret = ? AND last_step < ?', step, accountId, app.secret, step);
+    if (!used.rowsWritten) return false;
+    sql.exec('UPDATE sessions SET second_until = ? WHERE token_hash = ? AND user_id = ?', Date.now() + OPEN_FOR, tokenHash, accountId);
+    return true;
+  }
+
+  /** The next piece of a table, and where the one after it starts. */
+  copyOut(table: keyof typeof COPIED, after: number): { rows: Record<string, Cell>[]; next: number | null } {
+    this.writeVisits();
+    const rows: Record<string, Cell>[] = [];
+    let size = 0;
+    // The names come from the list above and never from whoever asks.
+    for (const { rowid, ...row } of this.ctx.storage.sql.exec<Record<string, Cell>>(
+      `SELECT rowid, ${COPIED[table].join(', ')} FROM ${table} WHERE rowid > ? ORDER BY rowid LIMIT 1000`, after,
+    )) {
+      rows.push(row);
+      for (const cell of Object.values(row)) size += typeof cell === 'string' ? cell.length : 8;
+      if (size > PIECE || rows.length === 1000) return { rows, next: rowid as number };
+    }
+    return { rows, next: null };
+  }
+
+  /** Puts back what is missing, and changes nothing that is there. Gives how many rows that were, or null if it makes no sense. */
+  copyIn(table: keyof typeof COPIED, rows: unknown[]): number | null {
+    const { sql } = this.ctx.storage;
+    const names = COPIED[table];
+    const sound = (row: unknown): row is Record<string, Cell> => !!row && typeof row === 'object'
+      && names.every((name) => ['string', 'number'].includes(typeof (row as Record<string, unknown>)[name]) || (row as Record<string, unknown>)[name] === null);
+    if (!rows.every(sound)) return null;
+    const has = (query: string, value: Cell) => sql.exec(query, value).toArray().length > 0;
+    let added = 0;
+    this.ctx.storage.transactionSync(() => {
+      for (const row of rows as Record<string, Cell>[]) {
+        const values = { ...row };
+        if (table === 'accounts') {
+          if (row.verified !== 1 || has('SELECT 1 FROM gone WHERE id = ?', row.id)) continue;
+          const now = this.accountByEmail(String(row.email));
+          if (now && now.id !== row.id) sql.exec('INSERT OR REPLACE INTO moved (old_id, id) VALUES (?, ?)', row.id, now.id);
+          if (now) continue;
+        } else if ('account_id' in row && row.account_id !== null) {
+          const moved = sql.exec<{ id: string }>('SELECT id FROM moved WHERE old_id = ?', row.account_id).toArray()[0];
+          // Whoever has signed up again has had the free game that comes with it.
+          if (moved && row.source === 'signup') continue;
+          if (moved) values.account_id = moved.id;
+          if (!has('SELECT 1 FROM accounts WHERE id = ?', values.account_id)) continue;
+        }
+        const extra = table === 'accounts' ? ['salt', 'password'] : [];
+        const all = [...names, ...extra];
+        added += sql.exec(
+          `INSERT OR IGNORE INTO ${table} (${all.join(', ')}) VALUES (${all.map(() => '?').join(', ')})`,
+          // No password fits an empty one.
+          ...names.map((name) => values[name]), ...extra.map(() => ''),
+        ).rowsWritten ? 1 : 0;
+      }
+    });
+    this.board = null;
+    return added;
   }
 
   leaderboard() {
