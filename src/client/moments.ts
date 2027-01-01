@@ -1,5 +1,5 @@
 import { type LatLng, distance, lerpLatLng } from '../shared/geo';
-import type { Freed, GameView, PublicPlayer, Replay, Track } from '../shared/protocol';
+import type { Freed, GameView, PublicPlayer, Replay, Role, Track } from '../shared/protocol';
 import { infectionOn } from '../shared/settings';
 
 /** Where someone was at a given time, from the points recorded along their route. */
@@ -21,15 +21,22 @@ export const waitingAt = (freed: Freed[], id: string, t: number) => freed.some((
 
 type Game = Pick<GameView, 'settings' | 'startedAt' | 'endedAt'>;
 
+/** Which side somebody was on at a given time before they were caught. The first change says what they were until then. */
+function roleAt(p: PublicPlayer, turns: NonNullable<Replay['turns']>, t: number): Role {
+  const mine = turns.filter((c) => c.id === p.id);
+  if (!mine.length) return p.startRole;
+  return mine.findLast((c) => c.at <= t)?.role ?? (mine[0].role === 'hunter' ? 'runner' : 'hunter');
+}
+
 /** Everyone who was in the chase at a given time, on the side they were on by then. */
-export function chaseAt(game: Pick<Game, 'settings'>, players: PublicPlayer[], { tracks, freed }: Pick<Replay, 'tracks' | 'freed'>, t: number) {
+export function chaseAt(game: Pick<Game, 'settings'>, players: PublicPlayer[], { tracks, freed, turns = [] }: Pick<Replay, 'tracks' | 'freed' | 'turns'>, t: number) {
   return players.flatMap((p) => {
     if (!tracks[p.id] || p.startRole === 'out') return [];
     const caught = p.caughtAt !== null && t >= p.caughtAt;
     if (caught && (!infectionOn(game.settings) || p.caughtHow === 'left')) return [];
     if (waitingAt(freed, p.id, t)) return [];
     const here = placeAt(tracks[p.id], t);
-    const side: 'hunter' | 'runner' = p.startRole === 'hunter' || caught ? 'hunter' : 'runner';
+    const side: 'hunter' | 'runner' = caught || roleAt(p, turns, t) === 'hunter' ? 'hunter' : 'runner';
     return here ? [{ p, here, side }] : [];
   });
 }
@@ -44,7 +51,8 @@ const ROOM = 1.1;
  * How close the replay can look at a given time: the number of times the zone has shrunk by then, or fewer while
  * somebody in the chase is still further out. It draws back before they get there, and not when they are gone.
  */
-export function closeUp(game: Game, players: PublicPlayer[], replay: Pick<Replay, 'tracks' | 'freed' | 'plan'>): (t: number) => number {
+export function closeUp(game: Game, players: PublicPlayer[], replay: Pick<Replay, 'tracks' | 'freed' | 'turns' | 'plan'>): (t: number) => number {
+  if (!replay.plan) return () => 0;
   const { circles, windows } = replay.plan;
   const step = Math.max(1, game.endedAt - game.startedAt) / LOOKS;
   const looks = Array.from({ length: LOOKS + 1 }, (_, i) => {

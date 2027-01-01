@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { type LogEntry, type Replay, type Side, type StateMsg, type Track, isReferee } from '../shared/protocol';
+import { type LogEntry, type Replay, type Side, type StateMsg, type Track, isReferee, wonBy } from '../shared/protocol';
+import { type Play, playOf } from '../shared/settings';
 import type { Team } from '../shared/teams';
 import type { Zone } from '../shared/zone';
 import type { LoggedPlayer } from './log';
@@ -25,6 +26,9 @@ export interface PastGame {
   teams: Pick<Team, 'name'>[] | null;
   log: LogEntry[];
   route: [lat: number, lng: number][];
+  /** How it was played indoors, where there is no zone and no route. */
+  play?: Play;
+  winners?: string[];
 }
 
 /** A few years of weekends, in about a third of the room a website gets. */
@@ -53,14 +57,17 @@ export function keepGame({ game, you, players }: StateMsg, replay: Replay | null
   const id = `${game.code} ${game.endedAt}`;
   let ids = known();
   if (ids.includes(id) && !replay) return;
+  const play = playOf(game.settings);
   const past: PastGame = {
     id, practice: game.practice, startedAt: game.startedAt, endedAt: game.endedAt, winner: game.winner, me: me.id,
     zone: game.zone, place: (game.zone && nameFor(game.zone)?.name) ?? null,
-    players: players.filter((p) => p.startRole !== 'out' || isReferee(p, game.phase)).map(({ id, name, startRole, catches, distance, caughtAt, caughtBy, caughtHow, caughtProof, team }) =>
-      ({ id, name, startRole, catches, distance: Math.round(distance), caughtAt, caughtBy, caughtHow, caughtProof, team })),
+    players: players.filter((p) => p.startRole !== 'out' || isReferee(p, game.phase)).map(({ id, name, startRole, catches, distance, caughtAt, caughtBy, caughtHow, caughtProof, team, it }) =>
+      ({ id, name, startRole, catches, distance: Math.round(distance), caughtAt, caughtBy, caughtHow, caughtProof, team, ...(it && { it }) })),
     teams: game.teams?.list.map(({ name }) => ({ name })) ?? null,
     log: replay?.log ?? [],
     route: thin(replay?.tracks[me.id] ?? []),
+    ...(play && { play }),
+    ...(game.winners && { winners: game.winners }),
   };
   ids = [id, ...ids.filter((was) => was !== id)];
   for (const old of ids.splice(MOST)) store.drop(keyOf(old));
@@ -100,6 +107,6 @@ export function forgetGames() {
 
 /** Whether the side that this phone's player began on won. A referee has none. */
 export function won(past: PastGame): boolean | null {
-  const side = past.players.find((p) => p.id === past.me)!.startRole;
-  return side === 'out' ? null : past.winner === (side === 'hunter' ? 'hunters' : 'runners');
+  const me = past.players.find((p) => p.id === past.me)!;
+  return me.startRole === 'out' ? null : wonBy({ winner: past.winner, winners: past.winners ?? null }, me);
 }

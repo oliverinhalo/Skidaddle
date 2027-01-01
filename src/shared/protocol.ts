@@ -63,6 +63,8 @@ export interface PublicPlayer {
   stops: boolean;
   /** All non-bot players have agreed to save this game's full replay to their accounts. */
   archiveConsent?: boolean;
+  /** Only in tag: how long they have been it in milliseconds, and since when they are it now. */
+  it?: { time: number; since: number | null };
 }
 
 /** Percent. A phone with more than this gets through a game. */
@@ -70,6 +72,10 @@ export const LOW_BATTERY = 20;
 
 /** Someone who looks after the game without playing it, and so may see all of it. Until the host gives them a side. */
 export const isReferee = (p: Pick<PublicPlayer, 'pin' | 'startRole'>, phase: Phase) => p.pin === 'referee' && (phase === 'lobby' || p.startRole === 'out');
+
+/** Whether they won, with their side or on their own. */
+export const wonBy = (game: Pick<GameView, 'winner' | 'winners'>, p: Pick<PublicPlayer, 'id' | 'startRole'>) =>
+  game.winners ? game.winners.includes(p.id) : game.winner === (p.startRole === 'hunter' ? 'hunters' : 'runners');
 
 /** What a round is worth. An objective or a rescue counts for every runner who was there for it. */
 export const POINTS = { away: 3, catch: 1, objective: 1, rescue: 1, vip: 2 };
@@ -99,11 +105,14 @@ export interface Claim {
   until: number;
 }
 
+/** How strongly the nearest phone of the other side comes in over Bluetooth, which knows no direction. */
+export type Warmth = 'cold' | 'warm' | 'hot';
+
 export interface You {
   id: string;
   role: Role;
   host: boolean;
-  /** Shown to a hunter when caught. Empty unless you are a runner. */
+  /** Shown to a hunter when caught, and to a friend when frozen in freeze tag. Empty for everyone else. */
   tag: string;
   powerups: { ghost: number; decoy: number; scan: number };
   armed: 'ghost' | 'decoy' | null;
@@ -119,10 +128,15 @@ export interface You {
    * Bluetooth, in the apps. A hunter's phone sends this service UUID out, and a runner's phone listens
    * for all the ones in `listen` and reports them with `heard`. Only hunters send, so nobody can find a
    * runner this way, and only the runner's own phone can say that a hunter was there, so no hunter can
-   * make it up. All of them are the same up to the last 8 digits.
+   * make it up. All of them are the same up to the last 8 digits. In freeze tag whoever is frozen sends
+   * too, for the friend who comes to free them: everyone can see where they are anyway.
    */
   beacon: string | null;
   listen: string[];
+  /** Indoors only. Null if the phones on both sides cannot tell. */
+  warmth: Warmth | null;
+  /** In freeze tag: a friend's phone is right beside a frozen one. From 0 to 1, for those two and nobody else. */
+  thaw: { id: string; held: number } | null;
 }
 
 /** Worked out by the server from where the hunter stood, so no phone is ever told the spot. */
@@ -229,6 +243,10 @@ export interface GameView {
   waiting: Waiting[];
   floor: Floor;
   winner: Side | null;
+  /** Once tag or sardines is over, where nobody wins as a side. */
+  winners: string[] | null;
+  /** When sides change if nobody is caught before that. 0 is never. */
+  swapAt: number;
   /** For the runners, and for everyone afterwards. Null for the rest, and in a game without one. */
   vip: string | null;
   pause: Pause | null;
@@ -299,7 +317,21 @@ export type GameEvent =
   | { kind: 'freed'; id: string; by: string | null }
   /** A team has nobody left, and others have. */
   | { kind: 'wiped'; team: number }
+  | Turn
+  /** Indoors: every free runner's phone is heard now, unless it is not `loud`. */
+  | { kind: 'squeak'; loud: boolean }
   | { kind: 'ended'; winner: Side };
+
+/** Sides changed hands. */
+export type Turn =
+  /** Tag: `by` caught `id`, who is it from now on. Without `by`, the one who was it has gone. */
+  | { kind: 'it'; id: string; by: string | null }
+  /** Sardines: `id` found `by`, and hides with them now. So many are still looking. */
+  | { kind: 'found'; id: string; by: string; left: number }
+  /** Nobody was caught for too long, so these two changed places. */
+  | { kind: 'swapped'; hunter: string; runner: string }
+  /** The same with teams: this one hunts from now on. */
+  | { kind: 'sides'; team: number };
 
 /** The most steps in one message. */
 export const TRAIL_PART = 200;
@@ -331,7 +363,8 @@ export type Happening =
   | { kind: 'exposed'; id: string; off?: true }
   | { kind: 'looted'; id: string; what: PowerUp }
   | { kind: 'paused'; id: string; help: boolean }
-  | { kind: 'wiped'; team: number };
+  | { kind: 'wiped'; team: number }
+  | Turn;
 /** `at` is server time. */
 export type LogEntry = Happening & { at: number };
 
@@ -344,7 +377,10 @@ export interface Replay {
   late?: Record<string, number>;
   /** What happened, oldest first. */
   log?: LogEntry[];
-  plan: ZonePlan;
+  /** Everyone who went to the other side without being caught, oldest first. */
+  turns?: { id: string; at: number; role: Role }[];
+  /** Null for a game indoors, which has no tracks either. */
+  plan: ZonePlan | null;
 }
 
 export type ServerMsg =
@@ -398,7 +434,10 @@ export type ClientMsg =
   | { t: 'ok' }
   | { t: 'carryOn' }
   | { t: 'catch'; tag?: string }
-  | { t: 'caught' }
+  /** By whom, if the phones cannot tell. */
+  | { t: 'caught'; by?: string }
+  /** Freeze tag: the code on a frozen friend's phone. */
+  | { t: 'free'; tag: string }
   /** A hunter says who they caught, without a code. */
   | { t: 'claim'; id: string }
   /** The runner's answer to that. */
@@ -469,6 +508,13 @@ export const NEAR_DBM = -75;
 export const GRAB_RANGE = 10;
 export const GRAB_FREE = 15;
 export const GRAB_HOLD = 5_000;
+
+/** Indoors: a hunter's Bluetooth at least this strong is somewhere near, and at `TOUCH_DBM` it is right there. */
+export const WARM_DBM = -82;
+/** Whoever was it in tag is safe for this long, so that nobody tags straight back. */
+export const TAG_SAFE = 10_000;
+/** When sides change because nobody was caught, the new runners get this long to get away. */
+export const SWAP_SAFE = 30_000;
 
 export const LINE_LENGTH = 140;
 /** What somebody can say in one go, talking fast. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
 import { type ClientMsg, type GameEvent, SAYINGS, type StateMsg, isReferee } from '../src/shared/protocol';
-import { DEFAULTS, RANGES, type Settings, infectionOn, rescueOn, vipOn } from '../src/shared/settings';
+import { DEFAULTS, PLAYS, RANGES, type Settings, infectionOn, rescueOn, vipOn } from '../src/shared/settings';
 
 /**
  * Whole games in which everybody does anything at any time, also what no screen of ours would send. Whatever happens,
@@ -32,7 +32,7 @@ const junk = (d: Dice) => d.pick<unknown>([null, undefined, NaN, -1, 1e308, '', 
 const KINDS = [
   'leave', 'name', 'gps', 'battery', 'stops', 'loc', 'trail', 'settings', 'zone', 'pin', 'role', 'team', 'shuffle', 'hunting', 'teamName', 'kick', 'bots',
   'start', 'end', 'again', 'pause', 'ok', 'carryOn', 'catch', 'caught', 'claim', 'answer', 'judge', 'witness', 'heard', 'ghost', 'decoy', 'scan', 'say',
-  'mark', 'text', 'ask', 'grant',
+  'mark', 'text', 'ask', 'grant', 'free',
 ] as const;
 
 /** Rules nobody would think of putting together. */
@@ -45,7 +45,7 @@ function rules(d: Dice): Partial<Settings> {
       all[key] = d.chance(0.3) ? d.pick([min, max]) : min + d.upTo(max - min + 1);
     }
   }
-  return { ...all, penalty: d.pick(['reveal', 'out'] as const), duration: 5 + d.upTo(3), headStart: d.upTo(60), pingEvery: 10 + d.upTo(60), grace: 5 + d.upTo(30), teams: d.chance(0.6) ? 0 : d.upTo(5) };
+  return { ...all, play: d.pick(PLAYS), swap: d.chance(0.4) ? 0 : 1 + d.upTo(3), penalty: d.pick(['reveal', 'out'] as const), duration: 5 + d.upTo(3), headStart: d.upTo(60), pingEvery: 10 + d.upTo(60), grace: 5 + d.upTo(30), teams: d.chance(0.6) ? 0 : d.upTo(5) };
 }
 
 /** Something a player might do just now. */
@@ -59,7 +59,7 @@ function move(d: Dice, game: Game, p: Player, near: () => LatLng): ClientMsg {
   switch (d.upTo(24)) {
     case 0: return { t: 'claim', id: other.id };
     case 1: return { t: 'catch', tag: d.chance(0.6) ? other.tag : String(d.upTo(10000)).padStart(4, '0') };
-    case 2: return d.chance(0.3) ? { t: 'caught' } : { t: 'ghost' };
+    case 2: return d.chance(0.3) ? { t: 'caught', ...(d.chance(0.7) ? { by: other.id } : {}) } : { t: 'ghost' };
     case 3: return { t: 'decoy', at: near() };
     case 4: return { t: 'scan' };
     case 5: return { t: 'say', what: d.pick([...Object.keys(SAYINGS.runner), ...Object.keys(SAYINGS.hunter)]) as 'near' };
@@ -72,7 +72,7 @@ function move(d: Dice, game: Game, p: Player, near: () => LatLng): ClientMsg {
     case 13: return { t: 'battery', low: d.chance(0.5) ? d.upTo(20) : null };
     case 14: return { t: 'gps', gps: d.pick(['ok', 'denied', 'none']) };
     case 15: return d.chance(0.2) ? { t: 'pause', help: d.chance(0.7) } : { t: 'ok' };
-    case 16: return { t: 'carryOn' };
+    case 16: return d.chance(0.5) ? { t: 'free', tag: other.tag } : { t: 'carryOn' };
     case 17: return d.chance(0.3) ? { t: 'role', id: other.id, role: d.pick(['hunter', 'runner', 'out']) } : { t: 'stops', on: d.chance(0.5) };
     case 18: return d.chance(0.05) ? { t: 'end' } : { t: 'ok' };
     case 19: return d.chance(0.1) ? { t: 'kick', id: other.id } : { t: 'ok' };
@@ -133,6 +133,8 @@ function secrets(game: Game, p: Player, view: StateMsg) {
     if (view.game.objectives?.open.some((o) => o.held)) throw new Error('a hunter sees an objective being taken');
     if (view.game.waiting.some((w) => w.held && w.id !== p.id)) throw new Error('a hunter sees a rescue');
   }
+  if (d.settings.indoors && (view.game.zone || view.game.live || view.game.waiting.length || Object.keys(view.live).length)) throw new Error('there is a place in a game indoors');
+  if (view.you.thaw && view.you.thaw.id !== p.id && game.side(p) !== 'runner') throw new Error(`${p.name}, a hunter, sees somebody being set free`);
   for (const c of view.game.claims) if (![c.by, c.id, c.judge].includes(p.id)) throw new Error('a claim went to someone else');
 }
 
@@ -146,6 +148,7 @@ function overhears(game: Game, p: Player, e: GameEvent) {
   if ((e.kind === 'taken' && e.id && !runner) || (e.kind === 'vip' && !runner && !isReferee(p, game.d.phase))) wrong();
   if (e.kind === 'freed' && e.by && !runner) wrong();
   if (e.kind === 'freeing' && (!runner || (e.by && e.id === p.id))) wrong();
+  if (e.kind === 'squeak' && e.loud && !runner) wrong();
   if ((e.kind === 'claimed' && e.id !== p.id) || (e.kind === 'asks' && game.d.hostId !== p.id)) wrong();
   if ((e.kind === 'unsure' && ![e.id, e.by, e.judge].includes(p.id)) || (e.kind === 'cleared' && ![e.id, e.by].includes(p.id))) wrong();
 }
@@ -155,12 +158,14 @@ function afterwards(game: Game) {
   const { d } = game, long = d.endedAt - d.startedAt;
   // By the clock on the wall.
   const log = game.log(), out = (at: number) => at < d.startedAt || at > d.endedAt;
-  numbers([log, game.freed(), game.late()]);
+  numbers([log, game.freed(), game.late(), game.turns()]);
   log.forEach((e, i) => {
     if (out(e.at)) throw new Error(`${JSON.stringify(e)} in a game of ${long}`);
     if (i && log[i - 1].at > e.at) throw new Error(`${JSON.stringify(log[i - 1])} comes before ${JSON.stringify(e)}`);
   });
   for (const f of game.freed()) if (out(f.at) || out(f.until) || f.until < f.at) throw new Error(`set free: ${JSON.stringify(f)} in a game of ${long}`);
+  for (const t of game.turns()) if (out(t.at)) throw new Error(`${JSON.stringify(t)} in a game of ${long}`);
+  for (const p of d.players) if (p.it && (p.it.since !== null || p.it.time < 0 || p.it.time > long)) throw new Error(`${p.name} was it for ${JSON.stringify(p.it)} in a game of ${long}`);
   for (const at of Object.values(game.late())) if (out(at)) throw new Error(`late by ${at} in a game of ${long}`);
 }
 
@@ -176,13 +181,22 @@ function sense(game: Game, now: number) {
   for (const p of d.players) {
     if (p.wait && (p.role !== 'out' || !rescueOn(d.settings) || !game.running)) throw new Error(`${p.name} waits, and should not`);
     if (p.role === 'runner' && game.running && !/^\d{4}$/.test(p.tag)) throw new Error(`the runner ${p.name} has the code "${p.tag}"`);
-    if (p.role !== 'runner' && p.tag) throw new Error(`${p.name} has a code, and is no runner`);
+    if (p.role !== 'runner' && p.tag && !(p.wait && d.settings.indoors)) throw new Error(`${p.name} has a code, and is no runner`);
     if (p.role === 'runner' && p.caughtAt !== null) throw new Error(`${p.name} is caught and free`);
     if (p.left && game.running && p.role !== 'out') throw new Error(`${p.name} left and still plays`);
     if (p.points < 0 || p.catches < 0 || p.distance < 0) throw new Error(`${p.name} has less than nothing`);
     if (Object.values(p.powerups).some((n) => n < 0 || !Number.isInteger(n))) throw new Error(`${p.name} has power-ups ${JSON.stringify(p.powerups)}`);
   }
+  const { indoors, play, swap } = d.settings;
+  if (play !== 'hide' && !indoors) throw new Error(`${play} outside`);
+  if (!!d.winners !== (d.phase === 'ended' && (play === 'tag' || play === 'sardines'))) throw new Error(`${d.phase}, and the winners are ${d.winners}`);
+  if (d.swapAt && (!swap || d.phase !== 'active' || d.swapAt > d.endsAt)) throw new Error(`sides change at ${d.swapAt - d.startedAt}`);
+  if (indoors && (d.plan || game.tracks.length || d.players.some((p) => p.fix || p.pings.length || p.lost || p.exposed))) throw new Error('somebody has a place in a game indoors');
   if (game.running) {
+    const count = (role: string) => d.players.filter((p) => p.role === role).length;
+    if (!count('hunter') || !count('runner')) throw new Error('nobody is left on one side');
+    if (play === 'tag' && d.players.some((p) => game.tookPart(p) && !p.it)) throw new Error('nobody counts how long someone was it');
+    if ((play === 'tag' || play === 'sardines') && d.players.some((p) => p.role === 'out' && p.caughtHow === 'tag')) throw new Error(`out in ${play}`);
     if (!vipOn(d.settings) && d.vip) throw new Error('a VIP in a game without one');
     if (d.vip && game.player(d.vip)?.role !== 'runner') throw new Error('the VIP is not running');
     for (const c of d.claims) {
@@ -221,11 +235,12 @@ function play(seed: number) {
   /** Checked at once, because a moment later somebody may have changed sides. */
   const hear = () => {
     const news = game.outbox.splice(0);
-    const moved = new Set(news.map(({ event }) => event.kind === 'caught' && event.id));
+    const moved = new Set(news.flatMap(({ event: e }) => (e.kind === 'caught' ? [e.id] : e.kind === 'it' || e.kind === 'found' ? [e.id, e.by] : e.kind === 'swapped' ? [e.hunter, e.runner] : [])));
+    const all = news.some(({ event }) => event.kind === 'sides');
     for (const { to, event } of news) {
       const p = game.player(to);
       numbers(event);
-      if (p && game.running && !moved.has(to)) overhears(game, p, event);
+      if (p && game.running && !all && !moved.has(to)) overhears(game, p, event);
     }
   };
   const people = () => game.d.players.filter((p) => !p.bot && !p.left);
@@ -300,7 +315,7 @@ function play(seed: number) {
       check();
       if ((game.d.phase as string) !== 'lobby') break;
       for (const p of game.d.players) {
-        if (p.caughtAt !== null || p.pings.length || p.wait || p.mark || p.tag || p.exposed || p.grab || p.role !== 'runner') throw new Error(`${p.name} brings something along from the last round`);
+        if (p.caughtAt !== null || p.pings.length || p.wait || p.mark || p.tag || p.exposed || p.grab || p.it || p.spare || p.thaw || p.warmth || p.hunted || p.role !== 'runner') throw new Error(`${p.name} brings something along from the last round`);
       }
     }
   } catch (e) {

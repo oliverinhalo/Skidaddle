@@ -58,7 +58,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const following = at >= view.from;
   const closeness = useMemo(() => (replay ? closeUp(game, players, replay) : () => 0), [replay]);
   const close = closeness(game.startedAt + at * span);
-  const frame = () => game.zone && map.fit(close ? zoneRing(game.zone, replay!.plan.circles[close]) : baseRing(game.zone), { pitch: 30 });
+  const frame = () => game.zone && map.fit(close ? zoneRing(game.zone, replay!.plan!.circles[close]) : baseRing(game.zone), { pitch: 30 });
   useClearance(map, card, 16, () => (home ? map.fit([home.me, home.start], { edge: 48 }) : frame()));
   useEffect(() => {
     net.send({ t: 'replay' });
@@ -105,7 +105,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     if (!replay || home) return;
     const t = game.startedAt + at * span;
     head.current = t;
-    map.setZone(game.zone, zoneStateAt(replay.plan, t), () => head.current);
+    map.setZone(game.zone, zoneStateAt(replay.plan!, t), () => head.current);
     const pips: Pip[] = [];
     const trails: Trail[] = [];
     for (const { p, here, side } of chaseAt(game, players, replay, t)) {

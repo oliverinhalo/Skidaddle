@@ -1,13 +1,12 @@
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { type StateMsg, isReferee } from '../../shared/protocol';
+import { listed } from '../listed';
 import { net } from '../net';
 import { watchOver } from '../referee';
 import { metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Sheet, Toggle } from '../ui/kit';
 import { TalkKey } from './Talk';
-
-const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 
 /** Everyone may know that somebody sees where they are, or did. */
 export function refereeLine({ game, you, players }: StateMsg, over = false): string | null {

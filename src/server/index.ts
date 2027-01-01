@@ -1021,7 +1021,8 @@ export class GameRoom extends DurableObject<Env> {
   private replay(): Replay | null {
     const game = this.game!;
     const { phase, plan } = game.d;
-    return phase === 'ended' && plan ? { tracks: this.tracks(), freed: game.freed(), late: game.late(), log: game.log(), plan } : null;
+    const { indoors } = game.d.settings;
+    return phase === 'ended' && (plan || indoors) ? { tracks: this.tracks(), freed: game.freed(), late: game.late(), log: game.log(), turns: game.turns(), plan } : null;
   }
 
   /** Closes whatever is still open to someone who is no longer in the game. */
@@ -1374,10 +1375,12 @@ export class GameRoom extends DurableObject<Env> {
     if (settings.teams) modes.push('teams');
     if (settings.objectives) modes.push('objectives');
     if (settings.compassOnly) modes.push('compass only');
-    if (settings.rescue) modes.push('rescue');
+    if (settings.indoors) modes.push('indoors', `indoors: ${settings.play}`);
+    else if (settings.rescue) modes.push('rescue');
     if (settings.vip) modes.push('VIP');
     if (settings.infection) modes.push('infection');
     if (settings.autoCatch) modes.push('automatic catches');
+    if (settings.swap) modes.push('sides change');
     await this.env.ACCOUNTS.getByName('global').recordModes(runId, day, modes);
 
     const people = game.d.players.filter((p) => !p.bot);

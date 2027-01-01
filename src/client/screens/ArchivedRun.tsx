@@ -46,7 +46,7 @@ export default function ArchivedRun({ run, onClose }: {
     if (!map || !game.zone) return;
     const now = game.startedAt + at * span;
     head.current = now;
-    map.setZone(game.zone, zoneStateAt(replay.plan, now), () => head.current);
+    map.setZone(game.zone, zoneStateAt(replay.plan!, now), () => head.current);
     const pips: Pip[] = [];
     const trails: Trail[] = [];
     for (const { p, here, side } of chaseAt(game, players, replay, now)) {

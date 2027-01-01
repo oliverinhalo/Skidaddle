@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { GameView, PublicPlayer, Replay, StateMsg } from '../shared/protocol';
+import { type GameView, type PublicPlayer, type Replay, type StateMsg, wonBy } from '../shared/protocol';
 import { momentsOf } from './moments';
 import { store } from './platform';
 import { clock, metres } from './ui/format';
@@ -90,8 +90,8 @@ export function countGame({ game, you, players }: StateMsg, replay: Replay | nul
     t.seen = [...t.seen, id].slice(-SEEN);
     t.games++;
     t.last = { id, best: beats(me.distance, t.far) ? 'far' : null, replayed: false };
-    if (game.winner === (ran ? 'runners' : 'hunters')) t.won++;
-    if (ran && me.caughtAt === null && game.winner === 'runners') t.away++;
+    if (wonBy(game, me)) t.won++;
+    if (ran && me.caughtAt === null && game.winner === 'runners' && !game.winners) t.away++;
     t.catches += me.catches;
     t.total += me.distance;
     t.far = Math.max(t.far, me.distance);
