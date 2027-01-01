@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { Replay, StateMsg } from '../../shared/protocol';
-import { ACCOUNT_TITLE, LEGAL_CONSENT_ERROR, LEGAL_LINKS, passButtonLabel, SITE_NAME, type HostPass } from '../../shared/vars';
+import { ACCOUNT_TITLE, HOST_PASSES, LEGAL_CONSENT_ERROR, LEGAL_LINKS, SITE_NAME, type HostPass, formatPrice } from '../../shared/vars';
 import { refreshAccount, updateAccount, useAccount, type AccountInfo } from '../account';
 import { SERVER } from '../platform';
 import { Icon } from '../ui/icons';
@@ -482,8 +482,10 @@ export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = f
             <ConsentField checked={payAgree} onChange={setPayAgree} />
             <div className="host-pass-options">
               {(['game', 'lifetime'] as const).map((pass) => (
-                <button key={pass} type="button" className="button" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass(pass)}>
-                  {buyingPass === pass ? 'Opening checkout…' : passButtonLabel(pass)}
+                <button key={pass} type="button" className="button pass-choice" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass(pass)}>
+                  <b>{pass === 'game' ? 'One game' : 'Lifetime hosting'}</b>
+                  <strong>{buyingPass === pass ? 'Opening checkout…' : formatPrice(HOST_PASSES[pass].amount)}</strong>
+                  <small>{pass === 'game' ? 'Used when that game starts' : 'Host as many games as you like'}</small>
                 </button>
               ))}
             </div>
@@ -607,7 +609,7 @@ export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = f
       ) : (
         <form onSubmit={begin}>
           <p className="aside">Accounts are free. Verify your email once and get one free game pass to host your first game.</p>
-          <div className="account-choice">
+          <div className="account-choice" role="group" aria-label="Account action">
             <button type="button" aria-pressed={!creating} disabled={starting} onClick={() => {
               setCreating(false);
               setProblem('');
