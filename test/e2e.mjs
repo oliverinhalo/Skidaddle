@@ -1928,11 +1928,13 @@ async function layouts() {
       const spill = await page.evaluate(() => {
         const wide = [...document.querySelectorAll('button, input, h1, h2, p, output')].filter((e) => {
           const r = e.getBoundingClientRect();
-          return r.width && !e.closest('.targets, .map, .wordmark') && (r.left < -1 || r.right > innerWidth + 1);
+          return r.width && !e.closest('.targets, .map, .wordmark, .reel') && (r.left < -1 || r.right > innerWidth + 1);
         });
         return wide.map((e) => e.className || e.textContent);
       });
       assert.deepEqual(spill, [], `${where} spills at ${viewport.width}px`);
+      // The next card on the first screen is meant to look in from the side. That may not make the page any wider.
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${where} scrolls sideways at ${viewport.width}px`);
     };
     await page.goto(SITE);
     assert.equal(await page.getByRole('button', { name: /^Past games/ }).count(), 0, 'someone new was shown past games');
@@ -1941,11 +1943,13 @@ async function layouts() {
     await page.getByRole('button', { name: 'Past games 104 played, 212 caught, 418 km' }).waitFor();
     await fits('home');
     assert.ok(await page.evaluate(() => document.querySelector('.home').scrollHeight <= innerHeight), `home has to scroll at ${viewport.width}px`);
-    // Everyone in the chase is to be seen, whatever the styles of other screens call their own parts.
-    await page.locator('.cast-pin').waitFor();
-    const seen = await page.evaluate(() => [...document.querySelectorAll('.cast')].map((one) => Math.round(one.querySelector('img').offsetWidth)));
-    assert.ok(seen.length === 3 && seen.every((width) => width > 60), `the chase is missing someone at ${viewport.width}px: ${seen}`);
+    // The card in the middle is to be seen with everyone on it, whatever the styles of other screens call their own parts.
+    await page.locator('.reel-now .reel-me').waitFor();
+    const seen = await page.evaluate(() => ['', ' .reel-me', ' .reel-first', ' .reel-second'].map((part) => Math.round(document.querySelector(`.reel-now${part}`).getBoundingClientRect().width)));
+    assert.ok(seen[0] > 110 && seen.slice(1).every((width) => width > 6), `the first card is missing something at ${viewport.width}px: ${seen}`);
     await page.screenshot({ path: `${SHOTS}/home-${viewport.width}.png` });
+    // The next card comes by itself.
+    await page.locator('.reel-now .reel-side').first().waitFor();
     // Back closes what is open here too, and does not leave the site.
     await page.press('More');
     await page.press('How to play');
