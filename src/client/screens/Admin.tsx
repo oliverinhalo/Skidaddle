@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { HOST_PASSES, SITE_NAME, formatPrice } from '../../shared/vars';
+import { SITE_NAME, formatPrice } from '../../shared/vars';
 import { request } from '../account';
 import { toast } from '../ui/kit';
 
@@ -144,9 +144,7 @@ export default function Admin() {
         <p className="aside">{stats.accounts} verified accounts. Making an account and joining games are free.</p>
         {prices && <form onSubmit={savePrices}>
           <div className="price-fields">{price('game', 'One game, in £')}{price('lifetime', 'Lifetime, in £')}</div>
-          {(prices.game !== HOST_PASSES.game.amount || prices.lifetime !== HOST_PASSES.lifetime.amount) && (
-            <p className="aside">People still read {formatPrice(HOST_PASSES.game.amount)} and {formatPrice(HOST_PASSES.lifetime.amount)} before they go to pay. SumUp charges the prices above.</p>
-          )}
+          <p className="aside">These prices are shown before checkout and are the amounts sent to SumUp.</p>
           <button className="button" disabled={saving}>{saving ? 'Saving' : 'Save prices'}</button>
         </form>}
         <form onSubmit={(e) => { e.preventDefault(); void give(grant); }}>
