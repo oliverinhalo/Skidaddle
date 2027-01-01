@@ -17,7 +17,8 @@
 .reel-score small { display: block; color: inherit; font-size: 11.5px; font-weight: 400; line-height: 1.25; }
 .reel-score > span { line-height: 1.2; }
 .reel-score > i { position: relative; width: 26px; height: 26px; margin-left: auto; border-radius: 50%; background: radial-gradient(currentColor 0 2px, transparent 2.6px); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 34%, transparent); }
-.reel-score > i::before { content: ''; position: absolute; inset: 0; border: 2.5px solid currentColor; border-radius: 50%; animation: reel-close 8s linear both; }
+/* In steps, because each one lays out the card again, and a phone has better things to do 60 times a second. */
+.reel-score > i::before { content: ''; position: absolute; inset: 0; border: 2.5px solid currentColor; border-radius: 50%; animation: reel-close 8s steps(40) both; }
 @keyframes reel-close { to { inset: 9px; } }
 .reel-next { min-width: 2.9em; }
 .reel-score.reel-hunter { background: #ff5a1f; color: #111; }

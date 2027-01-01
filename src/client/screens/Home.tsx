@@ -9,7 +9,7 @@ import { APK_URL, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan,
 import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { Colours, IconButton, QrCode, Sheet, toast } from '../ui/kit';
+import { Busy, Colours, IconButton, Loading, Problem, QrCode, Sheet, toast, useWrong } from '../ui/kit';
 import { part } from '../update';
 import { NoMap } from './NoMap';
 import { PastGames } from './Record';
@@ -113,7 +113,7 @@ export function Home() {
           {notice}
           {blind ? <NoMap /> : returning ? (
             <div className="rejoin">
-              <p role="status">Getting you back into <b className="code">{code}</b></p>
+              <p role="status"><Busy>Getting you back into</Busy> <b className="code">{code}</b></p>
               <button type="button" className="button" onClick={() => net.visit(null)}>Cancel</button>
             </div>
           ) : code && <JoinForm key={code} code={code} />}
@@ -131,7 +131,7 @@ export function Home() {
             {unfinished && <button type="button" className="slab go wide" onClick={() => net.visit(unfinished)}>Back to game {unfinished}</button>}
             <button type="button" className={`slab ${unfinished ? '' : 'go wide'}`} disabled={busy}
               onClick={() => (savedName() ? void make(savedName(), false) : setOpen('start'))}>
-              {busy ? 'Making your game' : 'Start a game'}
+              {busy ? <Busy>Making your game</Busy> : 'Start a game'}
             </button>
             <button type="button" className="slab" disabled={busy} onClick={() => setOpen('join')}>Join a game</button>
             <button type="button" className={`slab ${unfinished ? 'wide' : ''}`} disabled={busy} onClick={() => void make(savedName() || 'Player 1', true)}>Play against bots</button>
@@ -170,7 +170,7 @@ export function Home() {
         </Sheet>
       )}
       {open === 'join' && <JoinSheet onClose={() => setOpen(null)} />}
-      {open === 'admin' && <Sheet title="Admin panel" onClose={() => setOpen('more')}><Suspense fallback={<p className="aside" role="status">Loading</p>}><Admin /></Suspense></Sheet>}
+      {open === 'admin' && <Sheet title="Admin panel" onClose={() => setOpen('more')}><Suspense fallback={<Loading label="Loading" />}><Admin /></Suspense></Sheet>}
       {open === 'account' && <AccountSheet hosting={wanted !== null} onClose={closeAccount} onReady={() => {
         const name = wanted;
         closeAccount();
@@ -289,7 +289,7 @@ export function NameForm({ action, onDone }: { action: string; onDone: (name: st
       onDone(name.trim());
     }}>
       <NameField value={name} onChange={setName} autoFocus />
-      {problem && <p className="problem" role="alert">{problem}</p>}
+      {problem && <Problem of=".field input">{problem}</Problem>}
       <button className="slab go">{action}</button>
     </form>
   );
@@ -338,8 +338,8 @@ function JoinForm({ code }: { code: string }) {
         <small>{game ? aboutGame(game) : '\u00A0'}</small>
       </div>
       <NameField value={name} onChange={setName} autoFocus={!name} />
-      {problem && <p className="problem" role="alert">{problem}</p>}
-      <button className="slab go" disabled={link !== 'idle'}>{link === 'idle' ? 'Join game' : 'Joining'}</button>
+      {problem && <Problem of={!name.trim() && '.field input'}>{problem}</Problem>}
+      <button className="slab go" disabled={link !== 'idle'}>{link === 'idle' ? 'Join game' : <Busy>Joining</Busy>}</button>
       <button type="button" className="text-button other-code" onClick={() => net.visit(null)}>Use a different code</button>
     </form>
   );
@@ -372,6 +372,7 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
     return () => void (here = false);
   }, [code]);
   const wrong = `Codes have ${CODE_LENGTH} letters and no vowels.`;
+  const said = useWrong<HTMLParagraphElement>(problem, (problem === wrong || problem === nobody) && '.cells');
   const take = (text: string, building = false) => {
     const next = cleanCode(text);
     setTyped(building ? text : next);
@@ -434,7 +435,7 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
           ))}
         </label>
         {/* Always there, so that nothing jumps when the answer comes. */}
-        <p className={problem ? 'problem' : 'aside'} role={problem ? 'alert' : 'status'}>
+        <p ref={said} className={problem ? 'problem' : 'aside'} role={problem ? 'alert' : 'status'}>
           {problem || (game ? [game.host && `${game.host}’s game`, aboutGame(game)].filter(Boolean).join(', ') : `The host sees it at the top of their screen.`)}
         </p>
         <div className="code-ways">

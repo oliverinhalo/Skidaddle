@@ -47,10 +47,10 @@ h3 { font-size: var(--t-body); margin-top: var(--s6); }
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
   min-height: 50px; padding: var(--s1) var(--s4);
   border-radius: var(--r-control); background: var(--well); font-weight: 600; line-height: 1.15; text-align: center; text-decoration: none;
-  transition: background-color 0.15s, opacity 0.15s, transform var(--t-spring) var(--spring);
+  transition: background-color 0.15s, opacity 0.15s, scale 0.15s ease-out;
 }
-/* It gives a little under the finger, at once, and springs back. */
-.button:active:not(:disabled):not(.hold), .slab:active:not(:disabled):not(.hold), .icon-button:active, .power:active:not(:disabled) { transform: scale(0.96); transition-duration: 0.08s; }
+/* Whatever is pressed gives a little under the finger. */
+:is(.button, .slab, .icon-button, .power, .stepper button, .presets button, .modes button, .pass-options button, .keypad button):active:not(:disabled):not(.hold) { scale: 0.97; }
 .button.primary { background: var(--act); color: var(--on-act); }
 .button.danger, .slab.danger { background: var(--stop); color: var(--on-stop); }
 /* The one thing to do next. */
@@ -61,7 +61,10 @@ h3 { font-size: var(--t-body); margin-top: var(--s6); }
 /* Off is grey and flat, but still easy to read. */
 .button.button:disabled, .slab.slab:disabled { background: var(--well); color: var(--soft); }
 .text-button { display: inline-flex; align-items: center; gap: var(--s1); min-height: 48px; padding: 0; font-size: var(--t-note); font-weight: 600; color: var(--ink); text-align: left; text-decoration: none; }
-.icon-button { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 50%; transition: transform var(--t-spring) var(--spring); }
+.icon-button { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 50%; transition: scale 0.15s ease-out; }
+/* One picture makes way for the next. */
+.swapped > .icon { animation: swap 0.2s var(--out); }
+@keyframes swap { from { scale: 0.7; opacity: 0; } }
 .icon-button.small { margin-right: calc(var(--s3) * -1); color: var(--soft); }
 /* Over the map: the only things you can see through. */
 /* No blur: the map under it moves all the time, and working it out again for every picture costs battery. */
@@ -80,7 +83,12 @@ h3 { font-size: var(--t-body); margin-top: var(--s6); }
 .row-label small { display: block; line-height: 1.3; margin-top: 2px; }
 .stepper { display: flex; align-items: center; flex: none; border-radius: var(--r-control); background: var(--well); }
 .stepper output { min-width: 52px; text-align: center; font-weight: 600; white-space: nowrap; }
-.stepper button { width: 46px; height: 46px; display: grid; place-items: center; border-radius: var(--r-control); transition: background-color 0.15s; }
+/* The next number comes from above or below, whichever way they are counting. */
+.stepper output span { display: block; }
+.stepper .up { animation: from-below 0.24s var(--out); }
+.stepper .down { animation: roll 0.24s var(--out); }
+@keyframes from-below { from { transform: translateY(30%); opacity: 0.45; } }
+.stepper button { width: 46px; height: 46px; display: grid; place-items: center; border-radius: var(--r-control); transition: background-color 0.15s, scale 0.15s ease-out; }
 .stepper button:active:not(:disabled) { background: var(--well-down); }
 .stepper button:disabled { opacity: 0.35; }
 .stepper svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
@@ -114,6 +122,7 @@ input[type='range']::-moz-range-thumb { width: 28px; height: 28px; border: 0; bo
 .field > span:first-child { display: block; margin-bottom: var(--s2); font-size: var(--t-note); font-weight: 600; }
 .field > input, .field > select { width: 100%; min-height: 52px; padding: 0 var(--s4); border: 0; border-radius: var(--r-control); background: var(--well); font-size: max(16px, var(--t-body)); outline: 0; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow 0.15s; }
 .field > input:focus { box-shadow: inset 0 0 0 2px var(--ink); }
+.field > input[data-wrong] { box-shadow: inset 0 0 0 2px var(--stop); }
 .field > input::placeholder { color: var(--soft); opacity: 1; }
 
 /* Always dark on white, because that is what cameras look for. */
@@ -126,8 +135,8 @@ input[type='range']::-moz-range-thumb { width: 28px; height: 28px; border: 0; bo
 @keyframes slide { from { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } }
 /* It carries on below the edge of the screen, so that nothing shows under it when it is pulled. */
-.sheet-body { position: relative; background: var(--paper); border-radius: var(--r-sheet) var(--r-sheet) 0 0; padding: 0 var(--gap) calc(max(0px, var(--bottom) - var(--keys, 0px)) + var(--gap)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); max-height: calc(100dvh - var(--top) - var(--keys, 0px) - 12px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
-.sheet::after { content: ''; position: absolute; top: calc(100% - var(--keys, 0px) - 1px); left: 0; right: 0; height: calc(var(--keys, 0px) + 60px); background: var(--paper); }
+.sheet-body { position: relative; background: var(--paper); border-radius: var(--r-sheet) var(--r-sheet) 0 0; padding: 0 var(--gap) calc(max(0px, var(--bottom) - var(--keys, 0px)) + var(--gap)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); max-height: calc(100dvh - var(--top) - var(--keys, 0px) - 12px); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+.sheet::after { content: ''; position: absolute; top: calc(100% - var(--keys, 0px) - 1px); left: 0; right: 0; height: 100dvh; background: var(--paper); }
 /* The title and the way out stay in reach, and whatever scrolls goes under them. */
 .sheet-body > header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 48px; margin: 0 calc(var(--gap) * -1) calc(var(--s3) * -1); padding: calc(var(--s4) + 2px) var(--gap) var(--s2); background: linear-gradient(var(--paper) calc(100% - 10px), transparent); touch-action: none; }
 /* To pull it by. */
@@ -150,7 +159,9 @@ input[type='range']::-moz-range-thumb { width: 28px; height: 28px; border: 0; bo
 /* ---- news ---- */
 .toasts { position: fixed; z-index: 40; left: var(--edge); right: var(--edge); top: calc(max(var(--hud), var(--top)) + var(--s2)); display: grid; justify-items: center; gap: var(--s2); pointer-events: none; }
 .toast { width: fit-content; max-width: min(100%, 440px); background: var(--paper); color: var(--ink); font-size: var(--t-note); font-weight: 600; line-height: 1.3; padding: var(--s3) var(--s4); border-radius: var(--r-card); text-wrap: pretty; box-shadow: var(--lift); animation: drop-in var(--t-spring) var(--spring); }
-@keyframes drop-in { from { transform: translateY(-60%) scale(0.9); opacity: 0; } }
+@keyframes drop-in { from { transform: translateY(-60%) scale(0.97); opacity: 0; } }
+.toast.leaves { animation: leave 0.16s ease-in forwards; }
+@keyframes leave { to { transform: translateY(-10px) scale(0.97); opacity: 0; } }
 .toast.tone-hunter { background: var(--hunter); color: var(--on-hunter); }
 .toast.tone-runner { background: var(--runner); color: var(--on-runner); }
 .toast.tone-warn { background: var(--sun); color: var(--on-sun); }
@@ -161,6 +172,24 @@ dialog .toasts { top: calc(var(--top) + var(--s2)); }
 /* While a sheet slides up, anything fixed inside it goes along, and would sit on its title. */
 .sheet .toasts { animation: fade 0.2s 0.34s backwards; }
 :root:has(dialog[open]) #root > .toasts { display: none; }
+
+/* ---- waiting ---- */
+/* A list that is still on its way, as tall as it will be. Nothing shows if it is quick. */
+.loading-rows { animation: fade 0.2s 0.15s backwards; }
+.loading-rows i { display: grid; align-content: center; gap: 9px; min-height: 56px; animation: breathe 1.5s calc(var(--i) * 0.12s) ease-in-out infinite; }
+.loading-rows i + i { border-top: 1px solid var(--line); }
+.loading-rows i::before, .loading-rows i::after { content: ''; width: calc(34% + var(--i) * 6%); height: 13px; border-radius: 7px; background: var(--well-down); }
+.loading-rows i::after { width: calc(62% - var(--i) * 5%); height: 10px; background: var(--well); }
+@keyframes breathe { 50% { opacity: 0.45; } }
+/* Light goes over the words for as long as they are true. */
+.busy { color: transparent; background: linear-gradient(100deg, var(--soft) 42%, var(--ink) 50%, var(--soft) 58%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: glint 1.5s linear infinite; }
+@keyframes glint { to { background-position: 0 0; } }
+
+/* A new step or tab, and all that is on it. */
+.slide { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-content: start; }
+
+/* Day and night change over at once. What moves goes on moving. */
+.recolours *, .recolours *::before, .recolours *::after { transition-property: transform, scale, translate !important; }
 
 .loading { height: 100dvh; display: grid; place-items: center; color: var(--soft); font-size: var(--t-note); }
 .broken { height: 100dvh; display: grid; align-content: end; padding: 0 var(--gap) calc(var(--bottom) + var(--gap)); }
@@ -187,7 +216,7 @@ dialog .toasts { top: calc(var(--top) + var(--s2)); }
   /* Two lines of news would reach down over the button for help. */
   dialog .toast:has(~ .toast) { display: none; }
 }
-@keyframes pop { from { transform: scale(0.94) translateY(12px); opacity: 0; } }
+@keyframes pop { from { transform: scale(0.97) translateY(8px); opacity: 0; } }
 @media (hover: hover) {
   /* A veil in the button's own ink, so that it stays readable on any colour. */
   .button:hover:not(:disabled), .slab:hover:not(:disabled), .icon-button:hover, .stepper button:hover:not(:disabled), .power:hover:not(:disabled) { background-image: linear-gradient(color-mix(in srgb, currentColor 7%, transparent) 0 0); }

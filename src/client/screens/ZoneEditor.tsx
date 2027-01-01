@@ -10,7 +10,7 @@ import type { MapEngine } from '../map/engine';
 import { findPlaces } from '../places';
 import { endWords, minutes, onFoot, wide } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { IconButton, Segmented, useClearance } from '../ui/kit';
+import { Fold, IconButton, Segmented, useClearance } from '../ui/kit';
 import { type Named, type SavedZone, nameFor, notePlace, savedZones, zoneWidth } from '../zones';
 import { ShapeOffer, useTapped } from './ShapeOffer';
 import { YourZones } from './YourZones';
@@ -287,7 +287,7 @@ function PlaceSearch({ map, title, onPick, onReuse }: {
           ))}
         </div>
       ) : null}
-      {listed && (
+      <Fold open={listed}>
         <YourZones zones={zones} onPick={(s, title) => {
           setPlaced(`${title} is on the map.`);
           close();
@@ -296,7 +296,7 @@ function PlaceSearch({ map, title, onPick, onReuse }: {
           setZones(left);
           if (!left.length) setListed(false);
         }} />
-      )}
+      </Fold>
       <p className="unseen" role="status">{placed}</p>
     </div>
   );

@@ -25,7 +25,13 @@ function paintStatusBar() {
 }
 
 function apply() {
-  document.documentElement.dataset.theme = current();
+  const root = document.documentElement;
+  if (root.dataset.theme && root.dataset.theme !== current()) {
+    // All of it at once. Left to fade at its own pace, each part would show the old colours next to the new ones.
+    root.classList.add('recolours');
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('recolours')));
+  }
+  root.dataset.theme = current();
   paintStatusBar();
   subs.forEach((fn) => fn());
 }

@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { SITE_NAME, formatPrice } from '../../shared/vars';
 import { request } from '../account';
-import { toast } from '../ui/kit';
+import { Busy, Loading, Problem, toast } from '../ui/kit';
 import { Copies } from './Copies';
 import { SecondStep, type Step } from './SecondStep';
 
@@ -44,7 +44,7 @@ export default function Admin() {
   }, []);
   if (step === 'open') return <Panel />;
   if (step) return <SecondStep step={step} onOpen={() => setStep('open')} />;
-  return problem ? <p className="problem" role="alert">{problem}</p> : <p className="aside" role="status">Loading</p>;
+  return problem ? <Problem>{problem}</Problem> : <Loading label="Loading" />;
 }
 
 /** Who may host, and how much the site is used. */
@@ -155,13 +155,13 @@ function Panel() {
 
   return (
     <div className="admin">
-      {problem && <p className="problem" role="alert">{problem}</p>}
-      {!stats ? !problem && <p className="aside" role="status">Loading</p> : <>
-        <p className="aside">{stats.accounts} verified accounts. Making an account and joining games are free.</p>
+      {problem && <Problem>{problem}</Problem>}
+      {!stats ? !problem && <Loading label="Loading" /> : <>
+        <p className="aside">{stats.accounts} verified account{stats.accounts === 1 ? '' : 's'}. Making an account and joining games are free.</p>
         {prices && <form onSubmit={savePrices}>
           <div className="price-fields">{price('game', 'One game, in £')}{price('lifetime', 'Lifetime, in £')}</div>
           <p className="aside">These prices are shown before checkout and are the amounts sent to SumUp.</p>
-          <button className="button" disabled={saving}>{saving ? 'Saving' : 'Save prices'}</button>
+          <button className="button" disabled={saving}>{saving ? <Busy>Saving</Busy> : 'Save prices'}</button>
         </form>}
         <form onSubmit={(e) => { e.preventDefault(); void give(grant); }}>
           <label className="field"><span>Give lifetime access by email</span>
@@ -173,7 +173,7 @@ function Panel() {
           <label className="field"><span>Find verified accounts by name or email</span>
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} maxLength={100} placeholder="Leave empty to see everyone" />
           </label>
-          <button className="button" disabled={searching}>{searching ? 'Searching' : search.trim() ? 'Search accounts' : 'View all accounts'}</button>
+          <button className="button" disabled={searching}>{searching ? <Busy>Searching</Busy> : search.trim() ? 'Search accounts' : 'View all accounts'}</button>
         </form>
         {found && <ul className="account-list" aria-live="polite">
           {found.map((it) => (
@@ -217,7 +217,7 @@ function Panel() {
           ))}
           {!found.length && <li className="aside">No verified accounts found.</li>}
         </ul>}
-        {next !== null && <button type="button" className="button" disabled={searching} onClick={() => void look(asked, next)}>{searching ? 'Loading' : 'Load more accounts'}</button>}
+        {next !== null && <button type="button" className="button" disabled={searching} onClick={() => void look(asked, next)}>{searching ? <Busy>Loading</Busy> : 'Load more accounts'}</button>}
         <section>
           <h3>Sign-ups and sales</h3>
           <p className="aside">The last seven days are emailed to the admin every Monday.</p>

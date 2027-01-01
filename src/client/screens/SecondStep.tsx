@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react';
-import { request } from '../account';
-import { QrCode } from '../ui/kit';
+import { mistyped, request } from '../account';
+import { Busy, Problem, QrCode, Slide } from '../ui/kit';
 
 export type Step = 'open' | 'code' | 'setup';
 
@@ -11,6 +11,7 @@ export function SecondStep({ step, onOpen }: { step: 'code' | 'setup'; onOpen: (
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const [typo, setTypo] = useState(false);
 
   const ask = async <T,>(path: string, body: object): Promise<T | null> => {
     setProblem('');
@@ -19,6 +20,7 @@ export function SecondStep({ step, onOpen }: { step: 'code' | 'setup'; onOpen: (
       return await request<T>(path, { method: 'POST', body: JSON.stringify(body) });
     } catch (error) {
       setProblem((error as Error).message);
+      setTypo(mistyped(error));
       return null;
     } finally {
       setBusy(false);
@@ -41,9 +43,10 @@ export function SecondStep({ step, onOpen }: { step: 'code' | 'setup'; onOpen: (
 
   return (
     <div className="admin second-step">
+      <Slide at={app ? 2 : challenge ? 1 : 0}>
       {step === 'setup' && !challenge && <>
         <p>The admin panel needs more than your password: a code from an authenticator app on your phone. You set it up once.</p>
-        <button type="button" className="slab go" disabled={busy} onClick={() => void mail()}>{busy ? 'Sending' : 'Email me a code to begin'}</button>
+        <button type="button" className="slab go" disabled={busy} onClick={() => void mail()}>{busy ? <Busy>Sending</Busy> : 'Email me a code to begin'}</button>
       </>}
       {app && <>
         <p>Add Skidaddle to an authenticator app, such as Google Authenticator or Passwords on iPhone. Scan this, or tap the link if the app is on this phone.</p>
@@ -59,7 +62,8 @@ export function SecondStep({ step, onOpen }: { step: 'code' | 'setup'; onOpen: (
         <button className="slab go" disabled={busy || code.length !== 6}>{step === 'setup' && !app ? 'Continue' : 'Open the admin panel'}</button>
         {step === 'code' && <p className="aside">It stays open for 12 hours. Lost your phone? In Cloudflare, give this Worker a variable ADMIN_RESET with any new word, then set up a new app here.</p>}
       </form>}
-      {problem && <p className="problem" role="alert">{problem}</p>}
+      </Slide>
+      {problem && <Problem of={typo && '.field input'}>{problem}</Problem>}
     </div>
   );
 }

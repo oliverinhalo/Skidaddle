@@ -6,7 +6,10 @@ import { useBack } from '../back';
 import { play } from '../fx';
 import type { MapEngine } from '../map/engine';
 import { Icon, type IconName } from './icons';
+import { calm, letGo, springy, wide } from './motion';
 import { type Choice, setTheme, useThemeChoice } from './theme';
+
+export * from './motion';
 
 // ---- toasts ---------------------------------------------------------------------
 
@@ -18,6 +21,8 @@ export interface Toast {
   said?: { who: string; size: 'big' | 'body' | 'small' };
   /** Only for people who listen to the screen. */
   unseen?: boolean;
+  /** On its way out. */
+  leaves?: boolean;
 }
 let toasts: Toast[] = [];
 let toastId = 0;
@@ -27,14 +32,19 @@ const setToasts = (next: Toast[]) => {
   toastSubs.forEach((fn) => fn());
 };
 
+/** As long as `leave` in kit.css. */
+const LEAVING = 160;
 const lasting = (t: Toast) => t.said || t.unseen;
 const ends = new Map<number, number>();
 function show(next: Toast[], id: number, ms: number) {
   setToasts(next);
   clearTimeout(ends.get(id));
   ends.set(id, window.setTimeout(() => {
-    ends.delete(id);
-    setToasts(toasts.filter((t) => t.id !== id));
+    setToasts(toasts.map((t) => (t.id === id ? { ...t, leaves: true } : t)));
+    ends.set(id, window.setTimeout(() => {
+      ends.delete(id);
+      setToasts(toasts.filter((t) => t.id !== id));
+    }, LEAVING));
   }, ms));
 }
 
@@ -84,13 +94,24 @@ export function Toasts() {
     toastSubs.add(fn);
     return () => void toastSubs.delete(fn);
   }, () => toasts);
+  const box = useRef<HTMLDivElement>(null);
+  const tops = useRef(new Map<Element, number>());
+  // When one goes, the ones under it move up into its place.
+  useLayoutEffect(() => {
+    const now = new Map([...box.current!.children].map((it) => [it, (it as HTMLElement).offsetTop]));
+    for (const [it, top] of now) {
+      const was = tops.current.get(it) ?? top;
+      if (was !== top && !calm.matches) it.animate([{ translate: `0 ${was - top}px` }, { translate: '0 0' }], springy());
+    }
+    tops.current = now;
+  }, [list]);
   return (
-    <div className="toasts" role="status" aria-live="polite">
+    <div ref={box} className="toasts" role="status" aria-live="polite">
       {list.map((t) => (t.unseen ? <div key={t.id} className="unseen">{t.text}</div> : t.said ? (
-        <div key={t.id} className={`toast tone-${t.tone} said ${t.said.size}`} aria-hidden="true">
+        <div key={t.id} className={`toast tone-${t.tone} said ${t.said.size} ${t.leaves ? 'leaves' : ''}`} aria-hidden="true">
           <Icon name="mic" size={16} /><b>{t.said.who}</b><p><span>{t.text}</span></p>
         </div>
-      ) : <div key={t.id} className={`toast tone-${t.tone}`}>{t.text}</div>))}
+      ) : <div key={t.id} className={`toast tone-${t.tone} ${t.leaves ? 'leaves' : ''}`}>{t.text}</div>))}
     </div>
   );
 }
@@ -118,6 +139,9 @@ export function Stepper({ label, value, shown, steps, onChange, disabled }: {
   const down = steps.findLast((s) => s < value);
   const up = steps.find((s) => s > value);
   const id = useId();
+  /** Which way it went last, because the new number comes from there. */
+  const turn = useRef({ value, way: '' });
+  if (turn.current.value !== value) turn.current = { value, way: value > turn.current.value ? 'up' : 'down' };
   const go = (v: number | undefined) => {
     if (v !== undefined) onChange(v);
   };
@@ -128,7 +152,7 @@ export function Stepper({ label, value, shown, steps, onChange, disabled }: {
         <button type="button" aria-label={`Less: ${label}`} disabled={disabled || down === undefined} onClick={() => go(down)}>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg>
         </button>
-        <output>{shown}</output>
+        <output><span key={shown} className={turn.current.way}>{shown}</span></output>
         <button type="button" aria-label={`More: ${label}`} disabled={disabled || up === undefined} onClick={() => go(up)}>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3v10" /></svg>
         </button>
@@ -179,9 +203,13 @@ export function Colours() {
 export function IconButton({ icon, label, onClick, className = '', turn, size }: {
   icon: IconName; label: string; onClick: () => void; className?: string; turn?: number; size?: number;
 }) {
+  // One picture makes way for another, but the first one is simply there.
+  const shown = useRef({ icon, swaps: 0 });
+  if (shown.current.icon !== icon) shown.current = { icon, swaps: shown.current.swaps + 1 };
+  const { swaps } = shown.current;
   return (
-    <button type="button" className={`icon-button ${className}`} aria-label={label} title={label} onClick={onClick}>
-      <Icon name={icon} turn={turn} size={size} />
+    <button type="button" className={`icon-button ${swaps ? 'swapped' : ''} ${className}`} aria-label={label} title={label} onClick={onClick}>
+      <Icon key={swaps} name={icon} turn={turn} size={size} />
     </button>
   );
 }
@@ -235,8 +263,6 @@ export function useDialog(ref: RefObject<HTMLDialogElement | null>) {
     return () => d.close();
   }, []);
 }
-
-export const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 let roomy = 0;
 /** Lifts sheets clear of the keyboard on iPhones, which lay it over the page, and keeps what is typed in sight. */
@@ -307,9 +333,12 @@ function usePull(ref: RefObject<HTMLDialogElement | null>, onClose: () => void) 
       if (!pulled) return;
       // A finger that stopped before it let go did not flick.
       const flick = t - when > 90 ? 0 : speed * 160;
-      if (at > 0 && at + flick > Math.min(220, d.offsetHeight * 0.4)) return close.current();
+      if (at > 0 && at + flick > Math.min(220, d.offsetHeight * 0.4)) {
+        thrown = flick && speed;
+        return close.current();
+      }
       d.style.transform = '';
-      if (!calm.matches) d.animate([{ transform: `translateY(${at}px)` }, { transform: 'none' }], springy());
+      if (!calm.matches) d.animate(...letGo(at, flick && speed, (y) => ({ transform: `translateY(${y}px)` })));
     };
     const touchStart = (e: TouchEvent) => (e.touches.length === 1 ? start(e.target as Element, e.touches[0].clientX, e.touches[0].clientY) : end(e.timeStamp));
     const touchMove = (e: TouchEvent) => {
@@ -344,11 +373,8 @@ function usePull(ref: RefObject<HTMLDialogElement | null>, onClose: () => void) 
   }, []);
 }
 
-/** The springs of tokens.css, for what is moved from here. */
-export const springy = (): KeyframeAnimationOptions => {
-  const css = getComputedStyle(document.documentElement);
-  return { duration: parseFloat(css.getPropertyValue('--t-spring')) * 1000, easing: css.getPropertyValue('--spring').trim() || 'ease-out' };
-};
+/** How fast the finger was going that threw the sheet away, in pixels a millisecond. */
+let thrown = 0;
 
 /**
  * A closed sheet is gone at once, so that nobody waits for it before the next tap. What is seen sliding away is a picture
@@ -356,6 +382,8 @@ export const springy = (): KeyframeAnimationOptions => {
  */
 function slideAway(d: HTMLDialogElement) {
   const body = d.querySelector('.sheet-body');
+  const speed = thrown;
+  thrown = 0;
   if (calm.matches || !body) return;
   const { left, top, width, height } = d.getBoundingClientRect();
   const gone = document.createElement('div');
@@ -372,9 +400,11 @@ function slideAway(d: HTMLDialogElement) {
   Object.assign(gone.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
   document.body.append(dim, gone);
   copy.scrollTop = body.scrollTop;
-  const how = { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.9, 0.6)', fill: 'forwards' } as const;
+  const far = innerHeight - top;
+  // By itself it starts slowly. Thrown, it goes on as fast as it was thrown.
+  const how = { fill: 'forwards', ...(speed > far / 480 && !wide.matches ? { duration: Math.max(110, Math.min(240, far / speed)), easing: 'linear' } : { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.9, 0.6)' }) } as const;
   dim.animate([{ opacity: 1 }, { opacity: 0 }], how);
-  gone.animate(wide.matches ? [{}, { opacity: 0, transform: 'scale(0.96)' }] : [{}, { transform: `translateY(${innerHeight - top}px)` }], how)
+  gone.animate(wide.matches ? [{}, { opacity: 0, transform: 'scale(0.97)' }] : [{}, { transform: `translateY(${far}px)` }], how)
     .finished.catch(() => {}).then(() => {
       dim.remove();
       gone.remove();
@@ -451,8 +481,6 @@ export function QrCode({ text, label = 'QR code to join this game' }: { text: st
 
 // ---- layout ------------------------------------------------------------------------
 
-export const wide = matchMedia('(min-width: 900px), (orientation: landscape) and (min-width: 600px)');
-
 /** Tells the map which part of itself is hidden, and calls back when that changes. */
 export function useClearance(map: MapEngine, panel: RefObject<HTMLElement | null>, top: number, after: () => void) {
   const latest = useRef(after);
@@ -512,7 +540,7 @@ export function TallCard({ className, leaf, lower, children }: {
       card.toggleAttribute('data-up', had);
       return top;
     };
-    const go = (to: boolean) => {
+    const go = (to: boolean, speed?: number) => {
       const start = card.offsetTop;
       slide?.cancel();
       card.style.top = '';
@@ -526,7 +554,8 @@ export function TallCard({ className, leaf, lower, children }: {
         if (!to) card.dispatchEvent(new Event('rest'));
       };
       if (calm.matches || wide.matches || start === end) return done();
-      slide = card.animate([{ top: `${start}px` }, { top: `${end}px` }], springy());
+      slide = speed === undefined ? card.animate([{ top: `${start}px` }, { top: `${end}px` }], springy())
+        : card.animate(...letGo(start - end, speed, (y) => ({ top: `${end + y}px` })));
       slide.finished.then(done, () => {});
     };
     settle.current = go;
@@ -574,8 +603,8 @@ export function TallCard({ className, leaf, lower, children }: {
         return;
       }
       // A finger that stopped before it let go did not flick. A third of the way is enough to mean it.
-      const to = at + (e.timeStamp - when > 90 ? 0 : speed * 160);
-      go(to < pulled.low - (pulled.low - pulled.high) * (isUp() ? 2 / 3 : 1 / 3));
+      if (e.timeStamp - when > 90) speed = 0;
+      go(at + speed * 160 < pulled.low - (pulled.low - pulled.high) * (isUp() ? 2 / 3 : 1 / 3), speed);
     };
     /** By keys, a screen reader, or to show something in it. */
     const scroll = () => {

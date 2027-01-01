@@ -46,6 +46,7 @@
 .cells { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s2); }
 .cells input { position: absolute; inset: 0; width: 100%; opacity: 0; border: 0; cursor: text; }
 .cells i { height: min(76px, 22vw); display: grid; place-items: center; border-radius: var(--r-card); background: var(--well); font-family: var(--wide); font-style: normal; font-size: var(--t-figure); font-weight: 860; font-stretch: 78%; line-height: 1; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow 0.15s; }
+.cells[data-wrong] input ~ i { box-shadow: inset 0 0 0 2px var(--stop); }
 .cells input:focus ~ i.here { box-shadow: inset 0 0 0 2px var(--ink); }
 .cells input:focus ~ i.here:empty::after { content: ''; width: 2px; height: 38%; border-radius: 1px; background: var(--ink); animation: caret 1.06s infinite; }
 @keyframes caret { 0%, 50% { opacity: 1; } 60%, 90% { opacity: 0; } }

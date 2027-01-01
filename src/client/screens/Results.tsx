@@ -16,6 +16,7 @@ import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet, TallCard, toast, useClearance } from '../ui/kit';
 import { placeNames } from '../ui/labels';
+import { Confetti } from './Confetti';
 import { LogList } from './PastGames';
 import { ShareSheet } from './Share';
 import { TalkLine } from './Talk';
@@ -140,7 +141,11 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   }, [map]);
 
   // The server sends the routes only to people who played.
-  const tookPart = players.find((p) => p.id === state.you.id)?.startRole !== 'out';
+  const mine = players.find((p) => p.id === state.you.id);
+  const tookPart = mine?.startRole !== 'out';
+  /** Only as it happens, and not each time somebody opens the app again to look at it. */
+  const [cheer] = useState(() => tookPart && net.now() - game.endedAt < 12_000
+    && (game.teams ? standings(state).some((t) => t.id === mine?.team && t.place === 1 && t.points > 0) : game.winner === (mine?.startRole === 'hunter' ? 'hunters' : 'runners')));
   const [sharing, setSharing] = useState(false);
 
   const moments = useMemo(() => (replay ? momentsOf(game, players, replay) : []), [replay]);
@@ -203,7 +208,8 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   const points = `${POINTS.away} points for getting away${game.settings.objectives > 0 ? ' with every objective taken' : ''}, ${POINTS.catch} for each catch${game.settings.objectives > 0 ? `, ${POINTS.objective} for each objective` : ''}${rescueOn(game.settings) ? `, ${POINTS.rescue} for each friend set free` : ''}${vipOn(game.settings) ? `, ${POINTS.vip} more for catching the VIP` : ''}`;
 
-  return (
+  return <>
+    {cheer && <Confetti from={card} />}
     <TallCard className="results" leaf={card} lower={lower}>
       <header className={`verdict side-${game.winner === 'hunters' ? 'hunter' : 'runner'}`}>
         <h1>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
@@ -308,5 +314,5 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         </Sheet>
       )}
     </TallCard>
-  );
+  </>;
 }
