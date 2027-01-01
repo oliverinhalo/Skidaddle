@@ -1,34 +1,27 @@
-/* ---- the first screen: a chase through town, and under it what to do. At its side where the screen is wide ---- */
+/* ---- the first screen: live pieces of the game to swipe through, what it is, and one thing to press ---- */
 .home { position: relative; display: flex; flex-direction: column; height: 100dvh; overflow: clip auto; background: var(--ground); }
 .home > * { flex: none; }
-.home > .chase-room { flex: 1 1 0; min-height: min(132px, 22dvh); }
-.home-head, .home-foot, .home-card, .home-phone { position: relative; z-index: 1; }
-.home-head { display: flex; align-items: center; justify-content: space-between; min-height: calc(var(--top) + 56px); padding: calc(var(--top) + var(--s2)) calc(var(--s3) + var(--right)) 0 calc(var(--gap) + var(--left)); }
-.home-links { display: flex; }
-.wordmark { display: flex; font-family: var(--wide); font-size: 1.75rem; font-weight: 900; letter-spacing: 0; line-height: 0.95; white-space: nowrap; text-size-adjust: none; }
-.wordmark span { animation: skid 0.75s var(--out) both; animation-delay: calc(var(--i) * 28ms); }
-@keyframes skid { from { transform: translateX(100vw) skewX(-20deg); } }
+.home > .reel { flex: 1 1 0; min-height: min(150px, 24dvh); }
+.home-head { display: flex; align-items: center; justify-content: space-between; min-height: calc(var(--top) + 60px); padding: calc(var(--top) + var(--s2)) calc(var(--gap) + var(--right)) 0 calc(var(--gap) + var(--left)); }
+.home-links { display: flex; gap: var(--s2); }
+.home-links .icon-button { width: 44px; height: 44px; background-color: var(--well); }
+.wordmark { display: flex; font-family: var(--wide); font-size: 1.5rem; font-weight: 900; letter-spacing: 0; line-height: 0.95; white-space: nowrap; text-size-adjust: none; }
 
-.home-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); width: 100%; max-width: calc(520px + 2 * var(--s4)); margin: 0 auto; padding: 0 var(--s4) max(var(--s4), calc(var(--bottom) - 4px)); }
-.headline { margin-bottom: var(--s2); font: 900 min((100vw - 38px) / 5.72, 10.4svh, 76px)/0.86 var(--wide); font-stretch: 62%; letter-spacing: -0.012em; text-align: center; text-transform: uppercase; white-space: nowrap; }
-.headline span { display: block; animation: slide-in 0.8s 0.45s var(--out) both; }
-.headline span + span { animation-delay: 0.55s; }
-@keyframes slide-in { from { transform: translateX(-110vw) skewX(12deg); } }
-.home-main { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.home-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); width: 100%; max-width: calc(520px + 2 * var(--gap)); margin: 0 auto; padding: 0 var(--gap) max(var(--s4), calc(var(--bottom) - 4px)); }
+.home-what { margin-bottom: var(--s3); }
+.headline { font-size: min(2.125rem, 9.4vw); font-weight: 700; line-height: 1.08; letter-spacing: -0.028em; text-wrap: balance; }
+.home-scene { margin-top: 6px; color: var(--soft); line-height: 1.3; animation: fade 0.5s; }
+.home-main { container-type: inline-size; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .home-main .wide { grid-column: 1 / -1; }
-.home-main .slab { padding-inline: var(--s2); animation: step-up 0.6s 0.72s var(--out) backwards; }
-.home-main .slab ~ .slab { animation-delay: 0.78s; }
-.home-main .wide:last-child { animation-delay: 0.84s; }
-@keyframes step-up { from { transform: translateY(60px); opacity: 0; } }
-/* Nothing of the chase shows through. */
-.home-main .slab:not(.go, .ink) { background-color: color-mix(in srgb, var(--ink) 7%, var(--ground)); }
-:root[data-theme='night'] .home-main .slab:not(.go, .ink) { background-color: color-mix(in srgb, var(--ink) 13%, var(--ground)); }
-.home-foot > .menu-row { min-height: 48px; font-size: var(--t-note); line-height: 1.25; margin-bottom: calc(var(--s2) * -1); padding: 0 var(--s1); }
+.home-main .slab { padding-inline: var(--s1); }
+/* Side by side, the words stay on one line. */
+.home-main .slab:not(.wide) { font-size: min(var(--t-body), 5.4cqi); }
+.home-foot > .menu-row { min-height: 48px; margin-bottom: calc(var(--s2) * -1); font-size: var(--t-note); line-height: 1.25; }
 
 .home-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); margin: 0 calc(var(--edge) + var(--right)) var(--under) calc(var(--edge) + var(--left)); padding: 10px; border-radius: var(--r-sheet); background: var(--paper); box-shadow: var(--lift); }
 .notice .icon-button { margin-block: calc(var(--s2) * -1); color: inherit; }
 .home .slab, .home .notice, .update-line { border-radius: var(--r-card); }
-.home .slab { min-height: 58px; }
+.home .slab { min-height: 54px; }
 .notice { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s3) var(--s4); background: var(--sun); color: var(--on-sun); font-size: var(--t-note); font-weight: 600; text-wrap: pretty; }
 .update-line { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--s4); width: 100%; min-height: 60px; padding: var(--s2) var(--s4); overflow: hidden; background: var(--sun); color: var(--on-sun); text-align: left; text-decoration: none; }
 .update-line b { display: block; line-height: 1.2; }
@@ -79,27 +72,39 @@
 .cookie-consent .button { border-radius: var(--r-card); }
 
 @media (max-height: 600px) {
-  .home .slab { min-height: 52px; }
+  .home .slab { min-height: 50px; }
+  .headline { font-size: min(1.75rem, 8vw); }
 }
 @media (orientation: portrait) and (min-width: 600px) {
   .home-card { width: 440px; margin-inline: auto; }
 }
+/* On its side: the cards on the right, and everything to read and press on the left. */
 @media (orientation: landscape) and (min-width: 560px) {
-  .home { --start: calc(max(4vw, var(--gap)) + var(--left)); }
-  .home > .chase-room { position: fixed; inset: 0; }
-  .home-head { padding-left: var(--start); }
-  .home-foot, .home-card { width: clamp(264px, 30vw, 440px); max-width: none; margin: auto 0 0 var(--start); padding-inline: 0; }
-  .home-card { width: clamp(320px, 34vw, 420px); margin-block: auto; padding: 10px; }
-  .headline { margin-bottom: var(--s3); font-size: min(5.2vw, 15svh, 112px); text-align: left; }
+  .home { --start: calc(max(4vw, var(--gap)) + var(--left)); --side: clamp(264px, 34vw, 400px); display: grid; grid-template: auto 1fr auto / calc(var(--start) + var(--side)) minmax(0, 1fr); }
+  .home-head { grid-area: 1 / 1 / 2 / 2; padding: calc(var(--top) + var(--s2)) 0 0 var(--start); }
+  .home > .reel { grid-area: 1 / 2 / 4 / 3; min-height: 0; mask-image: linear-gradient(90deg, transparent 4px, #000 36px); }
+  .home-foot, .home-card { grid-area: 2 / 1 / 3 / 2; align-self: end; width: var(--side); margin: 0 0 0 var(--start); padding-inline: 0; }
+  .home-card { align-self: center; padding: 10px; }
+  .home-phone { grid-area: 3 / 1 / 4 / 2; }
 }
-@media (orientation: landscape) and (min-width: 560px) and (min-height: 700px) {
-  .home-head { padding-top: var(--s5); padding-right: var(--s5); }
-  .wordmark { font-size: 2.25rem; }
-  .headline { margin-bottom: var(--gap); }
-  .home-foot { padding-bottom: var(--s6); }
+/* With room enough, as on a computer, the cards go right across, and the rest is one row under them. */
+@media (orientation: landscape) and (min-width: 1000px) and (min-height: 600px) {
+  .home-card { grid-row: 1 / 4; padding: var(--s4); }
+  .wordmark { font-size: 1.75rem; }
+  .home-head { min-height: 88px; }
+  .home:has(> .home-foot) { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
+  .home:has(> .home-foot) > .home-head { grid-column-end: 3; padding-right: var(--start); }
+  .home:has(> .home-foot) > .reel { grid-area: 2 / 1 / 3 / 3; mask-image: none; }
+  .home-foot { grid-area: 3 / 1 / 4 / 3; grid-template-columns: minmax(0, 1fr) clamp(300px, 27vw, 372px); column-gap: var(--s6); align-content: center; width: auto; max-width: none; min-height: 216px; margin: 0 var(--start); padding-block: var(--s4) var(--s5); }
+  .home-foot:has(~ .home-phone) { grid-column-end: 2; margin-right: 0; }
+  .home-what { grid-row: 1 / span 5; align-self: center; margin: 0; }
+  .headline { font-size: min(3.25rem, 3.7vw); }
+  .home-scene { margin-top: var(--s2); font-size: var(--t-head); }
+  .home-foot > :not(.home-what) { grid-column: 2; }
+  .home-foot ~ .home-phone { grid-area: 3 / 2 / 4 / 3; align-self: center; margin: 0 var(--start) 0 var(--s6); padding: 0; }
 }
 /* Nobody can play at a desk, so this is how they get it onto their phone. */
-.home-phone { display: flex; align-items: center; gap: var(--s4); width: clamp(264px, 30vw, 440px); margin: calc(var(--s3) * -1) 0 var(--s6) var(--start); }
-.home-phone .qr { flex: none; width: 136px; border-radius: var(--r-card); }
-.home-phone p { color: var(--soft); font-size: var(--t-note); text-wrap: pretty; }
-.home-phone b { display: block; margin-bottom: var(--s1); color: var(--ink); font-size: var(--t-head); }
+.home-phone { display: flex; align-items: center; gap: var(--s3); }
+.home-phone .qr { flex: none; width: 124px; border-radius: var(--r-control); box-shadow: 0 0 0 1px var(--line); }
+.home-phone p { max-width: 9.5em; color: var(--soft); font-size: var(--t-note); text-wrap: pretty; }
+.home-phone b { display: block; margin-bottom: 2px; color: var(--ink); }

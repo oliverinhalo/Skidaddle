@@ -1,4 +1,4 @@
-import { type FormEvent, type SyntheticEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type FormEvent, type SyntheticEvent, Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
 import { ACCOUNT_TITLE, LEGAL_MENU, SITE_NAME } from '../../shared/vars';
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
@@ -10,13 +10,15 @@ import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Colours, IconButton, QrCode, Sheet, toast } from '../ui/kit';
-import { Chase } from './Chase';
 import { NoMap } from './NoMap';
 import { PastGames } from './Record';
+import { Reel, SCENES } from './Reel';
 import { Scanner } from './Scan';
 import { AccountSheet } from './Account';
-import Admin from './Admin';
 import './home.css';
+
+/** Only for whoever runs the site, so nobody else has to load it. */
+const Admin = lazy(() => import('./Admin'));
 
 /** At a computer, where nobody can play. */
 const desk = matchMedia('(min-width: 900px) and (min-height: 700px) and (hover: hover) and (pointer: fine)');
@@ -37,6 +39,8 @@ export function Home() {
   /** Whoever wanted to start a game and first needs an account or a pass. It is made as soon as they have one. */
   const [wanted, setWanted] = useState<string | null>(null);
   const atDesk = useDesk();
+  /** The card in the middle, which the line under the headline is about. */
+  const [scene, setScene] = useState(0);
 
   useEffect(() => {
     void refreshAccount().catch(() => {});
@@ -97,7 +101,7 @@ export function Home() {
           <IconButton icon="more" label="More" onClick={() => setOpen('more')} />
         </nav>}
       </header>
-      <Chase gone={busy} />
+      <Reel busy={busy} onScene={setScene} />
       {card ? (
         <section className="home-card">
           {notice}
@@ -110,17 +114,21 @@ export function Home() {
         </section>
       ) : (
         <section className="home-foot">
-          <p className="headline"><span>Hide and seek, </span><span>all over town</span></p>
+          <div className="home-what">
+            <p className="headline">Hide and seek, all over town.</p>
+            <p className="unseen">{SCENES.join(' ')}</p>
+            <p key={scene} className="home-scene" aria-hidden="true">{SCENES[scene]}</p>
+          </div>
           {notice}
           {update ? <UpdateLine update={update} /> : <LinksLine />}
           <div className="home-main">
             {unfinished && <button type="button" className="slab go wide" onClick={() => net.visit(unfinished)}>Back to game {unfinished}</button>}
-            <button type="button" className={`slab ${unfinished ? '' : 'go'}`} disabled={busy}
+            <button type="button" className={`slab ${unfinished ? '' : 'go wide'}`} disabled={busy}
               onClick={() => (savedName() ? void make(savedName(), false) : setOpen('start'))}>
               {busy ? 'Making your game' : 'Start a game'}
             </button>
             <button type="button" className="slab" disabled={busy} onClick={() => setOpen('join')}>Join a game</button>
-            <button type="button" className="slab ink wide" disabled={busy} onClick={() => void make(savedName() || 'Player 1', true)}>Play against bots</button>
+            <button type="button" className={`slab ${unfinished ? 'wide' : ''}`} disabled={busy} onClick={() => void make(savedName() || 'Player 1', true)}>Play against bots</button>
           </div>
           <PastGames />
         </section>
@@ -156,7 +164,7 @@ export function Home() {
         </Sheet>
       )}
       {open === 'join' && <JoinSheet onClose={() => setOpen(null)} />}
-      {open === 'admin' && <Sheet title="Admin panel" onClose={() => setOpen('more')}><Admin /></Sheet>}
+      {open === 'admin' && <Sheet title="Admin panel" onClose={() => setOpen('more')}><Suspense fallback={<p className="aside" role="status">Loading</p>}><Admin /></Suspense></Sheet>}
       {open === 'account' && <AccountSheet hosting={wanted !== null} onClose={closeAccount} onReady={() => {
         const name = wanted;
         closeAccount();

@@ -7,17 +7,17 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, colorScheme: 'light' });
 await page.goto(process.argv[2] ?? 'http://localhost:5173');
 await page.addStyleTag({ content: `
-  .home-links, .home-foot > :not(.headline), .home-phone { display: none !important; }
-  .home-head { position: absolute !important; top: 190px; padding: 0 0 0 48px !important; }
-  .wordmark { font-size: 86px !important; }
-  .home-foot { margin: auto 0 186px 48px !important; padding: 0 !important; }
-  .headline { margin: 0 !important; font-size: 74px !important; }
-  .chase { --d: 530px !important; --x: 880px !important; --y: 315px !important; }
-  .cast-two { display: none; }
+  .home-links, .home-main, .home-scene, .home-foot > .menu-row, .home-phone { display: none !important; }
+  .home { display: block !important; }
+  .home-head, .home-foot, .reel { position: absolute !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; }
+  .home-head { left: 64px; top: 176px; }
+  .wordmark { font-size: 76px !important; }
+  .home-foot { display: block !important; left: 64px; top: 284px; width: 520px !important; }
+  .headline { font-size: 62px !important; }
+  .reel { left: 590px; right: 0; top: 0; bottom: 0; padding: 26px 0 !important; mask-image: linear-gradient(90deg, transparent 92px, #000 100px) !important; }
 ` });
-await page.locator('.cast-pin').waitFor();
-// The same moment every time: everyone is there, and nobody blinks.
-await page.evaluate(() => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 9_300; }));
+// The same moment every time: three seconds into the chase.
+await page.locator('.reel-now', { hasText: '4:09' }).waitFor();
 const shot = await page.screenshot();
 await sharp(shot).png({ palette: true, quality: 90 }).toFile('public/preview.png');
 await browser.close();

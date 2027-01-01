@@ -1,10 +1,10 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { type FormEvent, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { Replay, StateMsg } from '../../shared/protocol';
-import { ACCOUNT_TITLE, HOST_PASSES, LEGAL_CONSENT_ERROR, LEGAL_LINKS, type HostPass, formatPrice } from '../../shared/vars';
-import { refreshAccount, updateAccount, useAccount, type AccountInfo } from '../account';
-import { SERVER } from '../platform';
+import { ACCOUNT_TITLE, HOST_PASSES, type HostPass, LEGAL_CONSENT_ERROR, LEGAL_LINKS, formatPrice } from '../../shared/vars';
+import { type AccountInfo, refreshAccount, request, updateAccount, useAccount } from '../account';
+import { store } from '../platform';
 import { Icon } from '../ui/icons';
-import { Sheet, toast } from '../ui/kit';
+import { IconButton, Segmented, Sheet, toast } from '../ui/kit';
 import './account.css';
 
 interface BoardRow {
@@ -34,490 +34,499 @@ const ArchivedRun = lazy(() => import('./ArchivedRun'));
 const runCache = new Map<string, RunSummary[]>();
 let leadersCache: BoardRow[] | null = null;
 
-type PaymentStatus = 'paid' | 'pending' | 'failed';
-type PaymentState = 'checking' | 'confirmed' | 'failed' | 'timedOut';
+const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : what.endsWith('ch') || what.endsWith('s') ? 'es' : 's'}`;
 
+// ---- coming back from the payment page ----------------------------------------
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${SERVER}${path}`, {
-    ...init,
-    credentials: 'same-origin',
-    headers: { 'content-type': 'application/json', ...init?.headers },
-  });
-  const body = await response.json().catch(() => null) as { error?: string } | null;
-  if (!response.ok) throw new Error(body?.error || 'That did not work. Try again.');
-  return body as T;
+type Payment = 'checking' | 'confirmed' | 'failed' | 'late' | 'cancelled';
+/** What the payment page sent back in the address. Kept here, so that the address can be cleaned and the sheet closed. */
+let returned = (() => {
+  const params = new URLSearchParams(location.search);
+  const how = params.get('payment');
+  if (how !== 'complete' && how !== 'cancelled') return null;
+  const reference = params.get('reference') ?? '';
+  return { cancelled: how === 'cancelled', reference: /^[a-f0-9]{32}$/.test(reference) ? reference : null };
+})();
+const cleanAddress = () => {
+  if (new URLSearchParams(location.search).has('payment')) history.replaceState(history.state, '', location.pathname);
+};
+
+/** Seconds between asking. The server takes 5 of these a minute and turns down the rest. After the last, whoever is waiting can ask again. */
+const WAITS = [3, 7, 15, 30, 20];
+
+function usePayment(): [Payment | null, () => void] {
+  const [payment, setPayment] = useState<Payment | null>(() => (!returned ? null : returned.cancelled ? 'cancelled' : 'checking'));
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    cleanAddress();
+    if (!returned || returned.cancelled) {
+      returned = null;
+      return;
+    }
+    const { reference } = returned;
+    let here = true;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const settle = (to: Payment) => {
+      if (to !== 'late') returned = null;
+      setPayment(to);
+    };
+    const check = async () => {
+      tries++;
+      try {
+        if (!reference) throw new Error('nothing to ask about');
+        const { status } = await request<{ status: 'paid' | 'pending' | 'failed' }>(`/api/payments/status?reference=${encodeURIComponent(reference)}`);
+        if (!here) return;
+        if (status === 'failed') return settle('failed');
+        if (status === 'paid') {
+          await refreshAccount(true);
+          return here && settle('confirmed');
+        }
+      } catch {
+        // No signal, or signed out in between. The next try may do better.
+      }
+      if (!here) return;
+      if (tries > WAITS.length || !reference) {
+        void refreshAccount(true).catch(() => {});
+        return settle('late');
+      }
+      timer = setTimeout(check, WAITS[tries - 1] * 1000);
+    };
+    void check();
+    return () => {
+      here = false;
+      clearTimeout(timer);
+    };
+  }, [round]);
+  return [payment, () => {
+    setPayment('checking');
+    setRound((n) => n + 1);
+  }];
 }
 
-const checkPayment = (reference: string) =>
-  request<{ status: PaymentStatus }>(`/api/payments/status?reference=${encodeURIComponent(reference)}`);
+// ---- the sheet ----------------------------------------------------------------
+
+type Tab = 'passes' | 'runs' | 'scores' | 'you';
+
+/** `hosting` is for whoever wanted to start a game, and cannot without an account or a pass. `onReady` starts it. */
+export function AccountSheet({ onClose, onReady, hosting = false }: { onClose: () => void; onReady: () => void; hosting?: boolean }) {
+  const { account, checked } = useAccount();
+  const [checking, setChecking] = useState(!checked);
+  const [problem, setProblem] = useState('');
+  const [payment, checkAgain] = usePayment();
+  const [tab, setTab] = useState<Tab>(hosting || payment ? 'passes' : 'runs');
+  const [listed, setListed] = useState(false);
+
+  useEffect(() => {
+    let here = true;
+    void refreshAccount()
+      .catch((e: Error) => here && setProblem(e.message))
+      .finally(() => here && setChecking(false));
+    return () => void (here = false);
+  }, []);
+
+  /** Straight on to the game they wanted. Only from here, because an account this phone remembers may be signed out. */
+  const signedIn = (next: AccountInfo) => {
+    updateAccount(next);
+    if (!hosting) return;
+    if (next.lifetime || next.gamePasses > 0) onReady();
+    else setTab('passes');
+  };
+
+  return (
+    <Sheet title={!hosting ? ACCOUNT_TITLE : account ? 'Get a hosting pass' : 'First, an account'} onClose={onClose} className="account-sheet">
+      {payment && <div className={`payment ${payment}`}>
+        <p role="status">{payment === 'confirmed' ? <><b>Your pass is ready</b> The payment is confirmed.</>
+          : payment === 'failed' ? <><b>The payment did not go through</b> You did not get a pass. You can try again below.</>
+          : payment === 'cancelled' ? <><b>Payment cancelled</b> You have not been charged.</>
+          : payment === 'late' ? <><b>Still waiting for the payment</b> This can take a few minutes. If you paid, your pass shows up here by itself.</>
+          : <><b>Checking your payment</b> This takes a few seconds.</>}</p>
+        {payment === 'late' && <button type="button" className="button" onClick={checkAgain}>Check again</button>}
+        {payment === 'confirmed' && account && <button type="button" className="button yes" onClick={onReady}>Start a game</button>}
+      </div>}
+      {problem && !account && <p className="problem" role="alert">{problem}</p>}
+      {!checked && checking ? <p className="aside" role="status">Checking your account</p> : !account ? <>
+        <SignIn hosting={hosting} onDone={signedIn} />
+        {!hosting && <section>
+          <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>Leaderboard <Icon name="chevron" turn={listed ? 180 : 0} /></button>
+          {listed && <Leaders />}
+        </section>}
+      </> : <>
+        <Segmented<Tab> label="What to show" value={tab} onChange={setTab}
+          options={[{ value: 'runs', label: 'Runs' }, { value: 'scores', label: 'Scores' }, { value: 'passes', label: 'Passes' }, { value: 'you', label: 'You' }]} />
+        {tab === 'passes' ? <Passes account={account} hosting={hosting} />
+          : tab === 'runs' ? <Runs account={account} />
+          : tab === 'scores' ? <Leaders />
+          : <You account={account} />}
+      </>}
+    </Sheet>
+  );
+}
 
 function ConsentField({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  // In a tab of its own, so that nothing filled in is lost.
+  const to = { target: '_blank', rel: 'noopener noreferrer' };
   return (
     <label className="consent-field">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} required />
       <span>
-        I agree to the <a href={LEGAL_LINKS.terms.href}>{LEGAL_LINKS.terms.consentLabel}</a>,{' '}
-        <a href={LEGAL_LINKS.privacy.href}>{LEGAL_LINKS.privacy.consentLabel}</a>, and the{' '}
-        <a href={LEGAL_LINKS.refunds.href}>{LEGAL_LINKS.refunds.consentLabel}</a>
+        I agree to the <a href={LEGAL_LINKS.terms.href} {...to}>{LEGAL_LINKS.terms.consentLabel}</a>,{' '}
+        <a href={LEGAL_LINKS.privacy.href} {...to}>{LEGAL_LINKS.privacy.consentLabel}</a>, and the{' '}
+        <a href={LEGAL_LINKS.refunds.href} {...to}>{LEGAL_LINKS.refunds.consentLabel}</a>
       </span>
     </label>
   );
 }
 
-export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = false }: {
-  onClose: () => void;
-  onReady?: () => void;
-  hosting?: boolean;
-}) {
-  const { account, checked } = useAccount();
-  const [checking, setChecking] = useState(!checked);
-  const [leaders, setLeaders] = useState<BoardRow[] | null>(() => leadersCache);
-  const [runs, setRuns] = useState<RunSummary[] | null>(() => account ? runCache.get(account.id) ?? null : null);
-  const [pickedRun, setPickedRun] = useState<{ state: StateMsg; replay: Replay } | null>(null);
-  const [removingRun, setRemovingRun] = useState<string | null>(null);
-  const [buyingPass, setBuyingPass] = useState<'game' | 'lifetime' | null>(null);
-  const [publicPrices, setPublicPrices] = useState<{ game: number; lifetime: number } | null>(null);
+const PasswordField = ({ label, value, onChange, fresh }: { label: string; value: string; onChange: (to: string) => void; fresh: boolean }) => (
+  <label className="field"><span>{label}</span>
+    <input value={value} onChange={(e) => onChange(e.target.value)} type="password"
+      autoComplete={fresh ? 'new-password' : 'current-password'} minLength={12} maxLength={128} required />
+    {fresh && <small>At least 12 characters</small>}
+  </label>
+);
+
+const CodeField = ({ label, value, onChange }: { label: string; value: string; onChange: (to: string) => void }) => (
+  <label className="field code-field"><span>{label}</span>
+    <input value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
+      inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} />
+  </label>
+);
+
+function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: AccountInfo) => void }) {
+  const [creating, setCreating] = useState(hosting);
+  const [step, setStep] = useState<'form' | 'verify' | 'forgot' | 'reset'>('form');
+  const [name, setName] = useState(() => store.get('name', ''));
   const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
   const [password, setPassword] = useState('');
-  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [authStep, setAuthStep] = useState<'form' | 'verify' | 'forgot' | 'reset'>('form');
-  const [starting, setStarting] = useState(false);
-  const [sendingCode, setSendingCode] = useState(false);
-  const [savingPassword, setSavingPassword] = useState(false);
-  const [resetMessage, setResetMessage] = useState('');
-  const startingRef = useRef(false);
+  const [sent, setSent] = useState('');
   const [agree, setAgree] = useState(false);
-  const [payAgree, setPayAgree] = useState(false);
   const [problem, setProblem] = useState('');
-  const [passwordProblem, setPasswordProblem] = useState('');
-  const [passwordOpen, setPasswordOpen] = useState(false);
-  const [paymentState, setPaymentState] = useState<PaymentState>('checking');
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
 
-  const accountId = account?.id ?? null;
-
-  useEffect(() => {
-    let here = true;
-    void request<{ game: number; lifetime: number }>('/api/payments/prices')
-      .then((next) => { if (here) setPublicPrices(next); })
-      .catch(() => {});
-    void refreshAccount()
-      .catch((e: Error) => { if (here) setProblem(e.message); })
-      .finally(() => { if (here) setChecking(false); });
-    if (leadersCache) setLeaders(leadersCache);
-    void request<{ leaders: BoardRow[] }>('/api/leaderboard')
-      .then((board) => {
-        leadersCache = board.leaders;
-        if (here) setLeaders(board.leaders);
-      })
-      .catch((e: Error) => {
-        if (here) {
-          setProblem(e.message);
-          setLeaders((current) => current ?? []);
-        }
-      });
-    return () => { here = false; };
-  }, []);
-
-  useEffect(() => {
-    if (!accountId) {
-      setRuns(null);
-      return;
-    }
-    let here = true;
-    setRuns(runCache.get(accountId) ?? null);
-    void request<{ runs: RunSummary[] }>('/api/account/runs')
-      .then(({ runs }) => {
-        runCache.set(accountId, runs);
-        if (here) setRuns(runs);
-      })
-      .catch((e: Error) => {
-        if (here) {
-          setProblem(e.message);
-          setRuns((current) => current ?? []);
-        }
-      });
-    return () => { here = false; };
-  }, [accountId]);
-
-  const begin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (startingRef.current) return;
-    startingRef.current = true;
-    setStarting(true);
+  /** One at a time, however often the button is pressed. */
+  const run = async (what: () => Promise<void>) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
     setProblem('');
     try {
-      const result = await request<{ challenge: string; message: string } | AccountInfo>('/api/auth/start', {
-        method: 'POST',
-        body: JSON.stringify({ email, password, name, create: creating }),
-      });
-      if ('challenge' in result) {
-        setChallenge(result.challenge);
-        setCode('');
-        setAuthStep('verify');
-      } else {
-        updateAccount(result);
-        setPassword('');
-        toast(`Welcome back, ${result.name}.`);
-      }
+      await what();
     } catch (error) {
       setProblem((error as Error).message);
     } finally {
-      startingRef.current = false;
-      setStarting(false);
+      running.current = false;
+      setBusy(false);
     }
   };
-
-  const verify = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setProblem('');
-    try {
-      const next = await request<AccountInfo>('/api/auth/verify', {
-        method: 'POST',
-        body: JSON.stringify({ challenge, code }),
-      });
-      updateAccount(next);
-      setChallenge('');
-      setCode('');
-      setPassword('');
-      setAuthStep('form');
-      toast(creating ? `Welcome, ${next.name}. Your free game pass is ready.` : `Welcome, ${next.name}.`);
-    } catch (error) {
-      setProblem((error as Error).message);
-    }
-  };
-
-  const sendReset = async () => {
-    if (sendingCode) return;
-    setSendingCode(true);
-    setPasswordProblem('');
-    try {
-      const result = await request<{ challenge: string; message: string }>('/api/auth/forgot', {
-        method: 'POST',
-        body: JSON.stringify({ email }),
-      });
-      setChallenge(result.challenge);
-      setCode('');
-      setResetMessage(result.message);
-      setAuthStep('reset');
-    } catch (error) {
-      setPasswordProblem((error as Error).message);
-    } finally {
-      setSendingCode(false);
-    }
-  };
-
-  const reset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (savingPassword) return;
-    setSavingPassword(true);
-    setPasswordProblem('');
-    try {
-      const next = await request<AccountInfo>('/api/auth/reset', {
-        method: 'POST',
-        body: JSON.stringify({ challenge, code, password: newPassword }),
-      });
-      updateAccount(next);
-      setChallenge('');
-      setCode('');
-      setNewPassword('');
-      setPassword('');
-      setResetMessage('');
-      setAuthStep('form');
-      toast(`Password updated. Welcome back, ${next.name}.`);
-    } catch (error) {
-      setPasswordProblem((error as Error).message);
-    } finally {
-      setSavingPassword(false);
-    }
-  };
-
-  const change = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (savingPassword) return;
-    setSavingPassword(true);
-    setPasswordProblem('');
-    try {
-      await request('/api/account/password', {
-        method: 'POST',
-        body: JSON.stringify({ current: currentPassword, password: newPassword }),
-      });
-      setCurrentPassword('');
-      setNewPassword('');
-      toast('Password changed.');
-    } catch (error) {
-      setPasswordProblem((error as Error).message);
-    } finally {
-      setSavingPassword(false);
-    }
-  };
-
-  const backToSignIn = () => {
-    setAuthStep('form');
-    setChallenge('');
+  const go = (to: typeof step) => {
+    setStep(to);
     setCode('');
     setNewPassword('');
-    setResetMessage('');
-    setPasswordProblem('');
     setProblem('');
   };
+  const post = <T,>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 
-  const buyPass = async (pass: HostPass) => {
-    if (!payAgree) return setProblem(LEGAL_CONSENT_ERROR);
+  const begin = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const result = await post<{ challenge: string; message: string } | AccountInfo>('/api/auth/start', { email, password, name, create: creating });
+      if ('challenge' in result) {
+        setChallenge(result.challenge);
+        go('verify');
+      } else {
+        toast(`Welcome back, ${result.name}.`);
+        onDone(result);
+      }
+    });
+  };
+  /** Signing in to an account that is not verified yet sends a new code. */
+  const again = () => run(async () => {
+    const result = await post<{ challenge: string } | AccountInfo>('/api/auth/start', { email, password, create: false });
+    if (!('challenge' in result)) return onDone(result);
+    setChallenge(result.challenge);
+    setCode('');
+    toast('A new code is on its way.');
+  });
+  const verify = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const next = await post<AccountInfo>('/api/auth/verify', { challenge, code });
+      toast(creating && !hosting ? `Welcome, ${next.name}. Your free game pass is ready.` : `Welcome, ${next.name}.`);
+      onDone(next);
+    });
+  };
+  const sendReset = () => run(async () => {
+    const result = await post<{ challenge: string; message: string }>('/api/auth/forgot', { email });
+    setChallenge(result.challenge);
+    setSent(result.message);
+    go('reset');
+  });
+  const reset = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const next = await post<AccountInfo>('/api/auth/reset', { challenge, code, password: newPassword });
+      toast(`Password updated. Welcome back, ${next.name}.`);
+      onDone(next);
+    });
+  };
+
+  const wrong = problem && <p className="problem" role="alert">{problem}</p>;
+  const back = <button type="button" className="text-button" onClick={() => { setChallenge(''); go('form'); }}>Back to sign in</button>;
+
+  if (step === 'verify') {
+    return (
+      <form onSubmit={verify}>
+        <p className="aside">We sent a code with six digits to <b>{email}</b>. You only do this once.</p>
+        <CodeField label="Email code" value={code} onChange={setCode} />
+        {wrong}
+        <button className="slab go" disabled={code.length !== 6 || busy}>{busy ? 'Checking' : hosting ? 'Verify and start the game' : 'Verify email'}</button>
+        <div className="account-links">{back}
+          <button type="button" className="text-button" disabled={busy} onClick={() => void again()}>Send another code</button>
+        </div>
+      </form>
+    );
+  }
+  if (step === 'forgot') {
+    return (
+      <form onSubmit={(e) => { e.preventDefault(); void sendReset(); }}>
+        <p className="aside">We will send you a code with six digits, so you can choose a new password.</p>
+        <label className="field"><span>Email</span>
+          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" autoFocus required />
+        </label>
+        {wrong}
+        <button className="slab go" disabled={busy}>{busy ? 'Sending' : 'Send the code'}</button>
+        <div className="account-links">{back}</div>
+      </form>
+    );
+  }
+  if (step === 'reset') {
+    return (
+      <form onSubmit={reset}>
+        <p className="aside">{sent}</p>
+        <CodeField label="Reset code" value={code} onChange={setCode} />
+        <PasswordField label="New password" value={newPassword} onChange={setNewPassword} fresh />
+        {wrong}
+        <button className="slab go" disabled={code.length !== 6 || newPassword.length < 12 || busy}>{busy ? 'Saving' : 'Set new password'}</button>
+        <div className="account-links">{back}
+          <button type="button" className="text-button" disabled={busy} onClick={() => void sendReset()}>Send another code</button>
+        </div>
+      </form>
+    );
+  }
+  return (
+    <form onSubmit={begin}>
+      <p className="aside">{hosting ? 'It is free, and so is your first game. Your friends can join without one.' : 'An account is free, and comes with one free game to host. Joining games never needs one.'}</p>
+      <Segmented label="Sign in or create an account" value={creating ? 'create' : 'in'} onChange={(to) => { setCreating(to === 'create'); setProblem(''); }}
+        options={[{ value: 'create', label: 'Create account' }, { value: 'in', label: 'Sign in' }]} />
+      {creating && <label className="field"><span>Your name</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={40} required />
+      </label>}
+      <label className="field"><span>Email</span>
+        <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" required />
+      </label>
+      <PasswordField label="Password" value={password} onChange={setPassword} fresh={creating} />
+      {creating && <ConsentField checked={agree} onChange={setAgree} />}
+      {wrong}
+      <button className="slab go" disabled={busy}>
+        {busy ? (creating ? 'Creating account' : 'Signing in') : creating ? 'Create account' : 'Sign in'}
+      </button>
+      {!creating && <div className="account-links"><button type="button" className="text-button" onClick={() => go('forgot')}>Forgot password?</button></div>}
+    </form>
+  );
+}
+
+const WHAT: Record<HostPass, [string, string]> = {
+  game: ['One game', 'Used when that game starts'],
+  lifetime: ['Lifetime', 'Host as many games as you like'],
+};
+
+function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }) {
+  const [pass, setPass] = useState<HostPass>('game');
+  const [agree, setAgree] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [problem, setProblem] = useState('');
+  /** In pence, as whoever runs the site last set them. Until they are here, the usual ones. */
+  const [prices, setPrices] = useState<Record<HostPass, number>>({ game: HOST_PASSES.game.amount, lifetime: HOST_PASSES.lifetime.amount });
+  useEffect(() => {
+    let here = true;
+    request<Record<HostPass, number>>('/api/payments/prices').then((now) => here && setPrices(now), () => {});
+    return () => void (here = false);
+  }, []);
+  if (account.lifetime) return <p className="pass-now"><b>Lifetime pass</b> Host as many games as you like.</p>;
+  const buy = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!agree) return setProblem(LEGAL_CONSENT_ERROR);
     setProblem('');
-    setBuyingPass(pass);
+    setOpening(true);
     try {
-      const result = await request<{ url: string }>('/api/payments/checkout', {
-        method: 'POST',
-        body: JSON.stringify({ pass }),
-      });
-      location.assign(result.url);
+      const { url } = await request<{ url: string }>('/api/payments/checkout', { method: 'POST', body: JSON.stringify({ pass }) });
+      location.assign(url);
     } catch (error) {
-      setProblem((error as Error).message);
-      setBuyingPass(null);
+      const { message } = error as Error;
+      // The server's own words here are for whoever runs the site.
+      setProblem(message.startsWith('SumUp') ? 'The payment page did not open, and nothing was charged. Try again a little later.' : message);
+      setOpening(false);
     }
   };
-
-  const params = new URLSearchParams(location.search);
-  const paymentReturn = params.get('payment');
-  const paymentReference = params.get('reference') ?? '';
-  useEffect(() => {
-    if (paymentReturn !== 'complete' || !/^[a-f0-9]{32}$/.test(paymentReference)) return;
-    let attempts = 0;
-    const check = async () => {
-      attempts++;
-      try {
-        const { status } = await checkPayment(paymentReference);
-        if (status === 'paid') {
-          await refreshAccount(true);
-          setPaymentState('confirmed');
-          clearInterval(timer);
-        } else if (status === 'failed') {
-          setPaymentState('failed');
-          clearInterval(timer);
-        } else if (attempts >= 30) {
-          setPaymentState('timedOut');
-          clearInterval(timer);
-        }
-      } catch (error) {
-        setProblem((error as Error).message);
-        if (attempts >= 30) clearInterval(timer);
-      }
-    };
-    const timer = window.setInterval(() => void check(), 2000);
-    void check();
-    return () => clearInterval(timer);
-  }, [paymentReturn, paymentReference]);
-
-  const paymentMessage = paymentState === 'confirmed' ? 'Payment confirmed. Your pass is ready.'
-    : paymentState === 'failed' ? 'Payment did not complete. No pass was issued; you can try again below.'
-    : paymentState === 'timedOut' ? 'Payment confirmation is taking longer than expected. Use Refresh pass status to check again.'
-    : 'Checking your payment with SumUp…';
-
   return (
-    <Sheet title={ACCOUNT_TITLE} onClose={onClose} className="account-sheet">
-      {paymentReturn === 'complete' && <p className="aside" role="status">{paymentMessage}</p>}
-      {paymentReturn === 'cancelled' && <p className="aside" role="status">Payment cancelled. You have not been charged.</p>}
-      {!checked && checking ? <p className="aside" role="status">Checking your account…</p> : account ? <>
-        <p className="account-hello"><b>{account.name}</b><small>Signed in · {account.email}</small></p>
-        {account.lifetime && <p className="account-pass">Lifetime pass</p>}
-        <section>
-          <h3>Host passes</h3>
-          {account.lifetime ? <p className="aside">Your lifetime pass lets you host as many games as you like.</p> : <>
-            <p className="aside">{account.gamePasses} single-game pass{account.gamePasses === 1 ? '' : 'es'} available. Each covers one new hosted game. Joining games is free.</p>
-            <p className="aside">Payments are processed by SumUp. Paid passes may not be available until your merchant account is verified and online payments are enabled.</p>
-            {paymentReturn === 'complete' && <button type="button" className="text-button" onClick={async () => {
-              try {
-                const { status } = await checkPayment(paymentReference);
-                if (status === 'paid') {
-                  await refreshAccount(true);
-                  setPaymentState('confirmed');
-                } else if (status === 'failed') {
-                  setPaymentState('failed');
-                }
-              } catch (error) {
-                setProblem((error as Error).message);
-              }
-            }}>Refresh pass status</button>}
-            <ConsentField checked={payAgree} onChange={setPayAgree} />
-            <div className="host-pass-options">
-              {(['game', 'lifetime'] as const).map((pass) => (
-                <button key={pass} type="button" className="button pass-choice" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass(pass)}>
-                  <b>{pass === 'game' ? 'One game' : 'Lifetime hosting'}</b>
-                  <strong>{buyingPass === pass ? 'Opening checkout…' : formatPrice(publicPrices?.[pass] ?? HOST_PASSES[pass].amount)}</strong>
-                  <small>{pass === 'game' ? 'Used when that game starts' : 'Host as many games as you like'}</small>
-                </button>
-              ))}
-            </div>
-          </>}
-          {problem && <p className="problem" role="alert">{problem}</p>}
-        </section>
-        <section>
-          <button type="button" className="menu-row" aria-expanded={passwordOpen} onClick={() => setPasswordOpen((open) => !open)}>
-            Change password <Icon name="chevron" turn={passwordOpen ? 180 : 0} />
+    <form onSubmit={buy}>
+      <p className="pass-now"><b>{account.gamePasses ? `${many(account.gamePasses, 'game')} to host` : hosting ? 'Your free game is used' : 'No games left to host'}</b> Joining games is always free.</p>
+      <div className="pass-options" role="group" aria-label="Which pass">
+        {(['game', 'lifetime'] as const).map((it) => (
+          <button key={it} type="button" aria-pressed={pass === it} onClick={() => setPass(it)}>
+            <b>{WHAT[it][0]}</b><em>{formatPrice(prices[it])}</em><small>{WHAT[it][1]}</small>
           </button>
-          {passwordOpen && <form onSubmit={change}>
-            <p className="aside">Changing your password signs out your other devices.</p>
-            <label className="field"><span>Current password</span>
-              <input value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} type="password"
-                autoComplete="current-password" required />
-            </label>
-            <label className="field"><span>New password</span>
-              <input value={newPassword} onChange={(e) => setNewPassword(e.target.value)} type="password"
-                autoComplete="new-password" minLength={12} maxLength={128} required />
-            </label>
-            <p className="aside">Use between 12 and 128 characters.</p>
-            {passwordProblem && <p className="problem" role="alert">{passwordProblem}</p>}
-            <button className="button" disabled={savingPassword}>
-              {savingPassword ? 'Changing…' : 'Change password'}
-            </button>
-          </form>}
-        </section>
-        <button type="button" className="button account-logout" onClick={async () => {
-          try {
-            await request('/api/auth/logout', { method: 'POST' });
-            runCache.clear();
-            updateAccount(null);
-            setRuns(null);
-
-            setCurrentPassword('');
-            setNewPassword('');
-            setPasswordProblem('');
-            backToSignIn();
-          } catch (error) {
-            setProblem((error as Error).message);
-          }
-        }}>Sign out</button>
-        <section>
-          <h3>Saved runs</h3>
-          {runs === null ? <p className="aside" role="status">Loading saved runs…</p> : runs.length ? <ul className="account-runs">{runs.map((run) => (
-            <li key={run.id}>
-              <button type="button" onClick={async () => {
-                try {
-                  setPickedRun(await request<{ state: StateMsg; replay: Replay }>(`/api/account/runs/${encodeURIComponent(run.id)}`));
-                } catch (error) {
-                  setProblem((error as Error).message);
-                }
-              }}>
-                <span><b>{run.won ? 'Won' : 'Played'} · {new Date(run.createdAt).toLocaleDateString()}</b>
-                  <small>{run.place} · {run.players} players · {run.score} points · {run.catches} catches</small></span>
-                <Icon name="chevron" turn={-90} />
-              </button>
-              {removingRun === run.id ? <p className="account-remove">
-                Remove this replay? <button type="button" className="text-button" onClick={async () => {
-                  try {
-                    await request(`/api/account/runs/${encodeURIComponent(run.id)}`, { method: 'DELETE' });
-                    const next = (runs ?? []).filter((item) => item.id !== run.id);
-                    setRuns(next);
-                    if (accountId) runCache.set(accountId, next);
-                    setRemovingRun(null);
-                  } catch (error) {
-                    setProblem((error as Error).message);
-                  }
-                }}>Yes, remove</button>
-                <button type="button" className="text-button" onClick={() => setRemovingRun(null)}>Keep</button>
-              </p> : <button type="button" className="text-button" onClick={() => setRemovingRun(run.id)}>Remove saved replay</button>}
-            </li>
-          ))}</ul> : <p className="aside">No cloud replays saved yet.</p>}
-        </section>
-      </> : authStep === 'verify' ? (
-        <form onSubmit={verify}>
-          <p className="aside">Enter the six-digit code sent to <b>{email}</b> to verify your email. You only need to do this once.</p>
-          <label className="field"><span>Email code</span>
-            <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} />
-          </label>
-          {problem && <p className="problem" role="alert">{problem}</p>}
-          <button type="button" className="text-button" onClick={backToSignIn}>Back to sign in</button>
-          <button className="slab go" disabled={code.length !== 6}>Verify email</button>
-        </form>
-      ) : authStep === 'forgot' ? (
-        <form onSubmit={(e) => { e.preventDefault(); void sendReset(); }}>
-          <p className="aside">Enter the email for your account. We will send a six-digit code so you can choose a new password.</p>
-          <label className="field"><span>Email</span>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" autoFocus required />
-          </label>
-          {passwordProblem && <p className="problem" role="alert">{passwordProblem}</p>}
-          <button type="button" className="text-button" onClick={backToSignIn}>Back to sign in</button>
-          <button className="slab go" disabled={sendingCode}>
-            {sendingCode ? 'Sending code…' : 'Send reset code'} <Icon name="arrow" size={22} turn={90} />
-          </button>
-        </form>
-      ) : authStep === 'reset' ? (
-        <form onSubmit={reset}>
-          <p className="aside">{resetMessage || `Enter the six-digit code sent to ${email} and choose a new password.`}</p>
-          <label className="field"><span>Reset code</span>
-            <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} />
-          </label>
-          <label className="field"><span>New password</span>
-            <input value={newPassword} onChange={(e) => setNewPassword(e.target.value)} type="password"
-              autoComplete="new-password" minLength={12} maxLength={128} required />
-          </label>
-          <p className="aside">Use between 12 and 128 characters. The code expires in 10 minutes.</p>
-          {passwordProblem && <p className="problem" role="alert">{passwordProblem}</p>}
-          <div className="account-links">
-            <button type="button" className="text-button" onClick={backToSignIn}>Back to sign in</button>
-            <button type="button" className="text-button" disabled={sendingCode} onClick={() => void sendReset()}>
-              {sendingCode ? 'Sending…' : 'Send another code'}
-            </button>
-          </div>
-          <button className="slab go" disabled={code.length !== 6 || newPassword.length < 12 || savingPassword}>
-            {savingPassword ? 'Saving…' : 'Set new password'} <Icon name="arrow" size={22} turn={90} />
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={begin}>
-          <p className="aside">Accounts are free. Verify your email once and get one free game pass to host your first game.</p>
-          <div className="account-choice" role="group" aria-label="Account action">
-            <button type="button" aria-pressed={!creating} disabled={starting} onClick={() => {
-              setCreating(false);
-              setProblem('');
-            }}>Sign in</button>
-            <button type="button" aria-pressed={creating} disabled={starting} onClick={() => {
-              setCreating(true);
-              setProblem('');
-            }}>Create account</button>
-          </div>
-          {creating && <ConsentField checked={agree} onChange={setAgree} />}
-          {creating && <label className="field"><span>Your name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={40} required />
-          </label>}
-          <label className="field"><span>Email</span>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" required />
-          </label>
-          <label className="field"><span>Password</span>
-            <input value={password} onChange={(e) => setPassword(e.target.value)} type="password"
-              autoComplete={creating ? 'new-password' : 'current-password'} minLength={12} maxLength={128} required />
-          </label>
-          <p className="aside">Use at least 12 characters. We email a code when you create your account or reset a forgotten password.</p>
-          {!creating && <button type="button" className="text-button" onClick={() => {
-            setAuthStep('forgot');
-            setPasswordProblem('');
-            setProblem('');
-          }}>Forgot password?</button>}
-          {problem && <p className="problem" role="alert">{problem}</p>}
-          <button className="slab go" disabled={starting}>
-            {starting ? (creating ? 'Creating account…' : 'Signing in…') : creating ? 'Create account' : 'Sign in'} <Icon name="arrow" size={22} turn={90} />
-          </button>
-        </form>
-      )}
-
-      <section>
-        <h3>Leaderboard</h3>
-        {leaders === null ? <p className="aside" role="status">Loading leaderboard…</p> : leaders.length ? <ol className="account-leaders">
-          {leaders.map((row, i) => <li key={`${row.name}-${i}`}><i>{i + 1}</i><b>{row.name}</b><span>{row.wins} wins · {row.score} points</span></li>)}
-        </ol> : <p className="aside">No saved runs yet. Players who leave replay saving on receive a replay; anyone who opts out is anonymous and their route is excluded.</p>}
-      </section>
-
-      {pickedRun && <Suspense fallback={<Sheet title="Loading replay" onClose={() => setPickedRun(null)}><p className="aside">Loading the map…</p></Sheet>}>
-        <ArchivedRun run={pickedRun} onClose={() => setPickedRun(null)} />
-      </Suspense>}
-    </Sheet>
+        ))}
+      </div>
+      <ConsentField checked={agree} onChange={setAgree} />
+      {problem && <p className="problem" role="alert">{problem}</p>}
+      <button className="slab go" disabled={opening}>{opening ? 'Opening the payment page' : `Buy for ${formatPrice(prices[pass])}`}</button>
+      <p className="aside">SumUp handles the payment. Your pass is here as soon as they confirm it.</p>
+    </form>
   );
+}
+
+/** As it is: the server knows a run by its game and the time, like ABCDE:1766, and does not take the colon as %3A. */
+const runPath = (id: string) => `/api/account/runs/${id}`;
+
+function Runs({ account }: { account: AccountInfo }) {
+  const [runs, setRuns] = useState<RunSummary[] | null>(() => runCache.get(account.id) ?? null);
+  const [picked, setPicked] = useState<{ state: StateMsg; replay: Replay } | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [problem, setProblem] = useState('');
+  const keep = (next: RunSummary[]) => {
+    runCache.set(account.id, next);
+    setRuns(next);
+  };
+  useEffect(() => {
+    let here = true;
+    setRuns(runCache.get(account.id) ?? null);
+    request<{ runs: RunSummary[] }>('/api/account/runs').then(({ runs }) => here && keep(runs), (e: Error) => {
+      if (!here) return;
+      setProblem(e.message);
+      setRuns((current) => current ?? []);
+    });
+    return () => void (here = false);
+  }, [account.id]);
+  const open = async (id: string) => {
+    setProblem('');
+    setOpening(id);
+    try {
+      setPicked(await request<{ state: StateMsg; replay: Replay }>(runPath(id)));
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+    setOpening(null);
+  };
+  const remove = async (id: string) => {
+    setProblem('');
+    try {
+      await request(runPath(id), { method: 'DELETE' });
+      keep((runs ?? []).filter((it) => it.id !== id));
+      setRemoving(null);
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  };
+  return <>
+    {problem && <p className="problem" role="alert">{problem}</p>}
+    {runs === null ? <p className="aside" role="status">Loading your runs</p> : runs.length ? <ul className="account-list">
+      {runs.map((run) => (
+        <li key={run.id}>
+          <button type="button" className="who" disabled={!!opening} onClick={() => void open(run.id)}>
+            <b>{run.won ? 'Won' : 'Played'}{run.place && `, ${run.place}`}</b>
+            <small>{opening === run.id ? 'Opening' : [new Date(run.createdAt).toLocaleDateString(), many(run.players, 'player'), many(run.score, 'point'), many(run.catches, 'catch')].join(', ')}</small>
+          </button>
+          {removing !== run.id && <IconButton icon="trash" label="Remove saved replay" className="small" onClick={() => setRemoving(run.id)} />}
+          {removing === run.id && <div className="account-sure">
+            <p>Remove this replay for good?</p>
+            <button type="button" className="button" onClick={() => setRemoving(null)}>Keep</button>
+            <button type="button" className="button danger" onClick={() => void remove(run.id)}>Yes, remove</button>
+          </div>}
+        </li>
+      ))}
+    </ul> : !problem && <p className="aside">Nothing here yet. Play a game with Save full replay on, and you can watch the whole chase again.</p>}
+    {picked && <Suspense fallback={<Sheet title="Loading replay" onClose={() => setPicked(null)}><p className="aside">Loading the map</p></Sheet>}>
+      <ArchivedRun run={picked} onClose={() => setPicked(null)} />
+    </Suspense>}
+  </>;
+}
+
+function Leaders() {
+  const [leaders, setLeaders] = useState(leadersCache);
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    let here = true;
+    request<{ leaders: BoardRow[] }>('/api/leaderboard').then((board) => {
+      leadersCache = board.leaders;
+      if (here) setLeaders(board.leaders);
+    }, (e: Error) => here && setProblem(e.message));
+    return () => void (here = false);
+  }, []);
+  if (!leaders) return problem ? <p className="problem" role="alert">{problem}</p> : <p className="aside" role="status">Loading the leaderboard</p>;
+  if (!leaders.length) return <p className="aside">Nobody is on it yet. Games count for players who are signed in and keep Save full replay on.</p>;
+  return (
+    <ol className="account-list leaders">
+      {leaders.map((row, i) => (
+        <li key={`${row.name}-${i}`}><i>{i + 1}</i><span className="who"><b>{row.name}</b><small>{many(row.wins, 'win')}</small></span><b aria-label={many(row.score, 'point')}>{row.score}</b></li>
+      ))}
+    </ol>
+  );
+}
+
+function You({ account }: { account: AccountInfo }) {
+  const [changing, setChanging] = useState(false);
+  const [current, setCurrent] = useState('');
+  const [fresh, setFresh] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
+  const change = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setProblem('');
+    try {
+      await request('/api/account/password', { method: 'POST', body: JSON.stringify({ current, password: fresh }) });
+      setCurrent('');
+      setFresh('');
+      setChanging(false);
+      toast('Password changed.');
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const leave = async () => {
+    setProblem('');
+    try {
+      await request('/api/auth/logout', { method: 'POST' });
+      runCache.clear();
+      updateAccount(null);
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  };
+  const wrong = problem && <p className="problem" role="alert">{problem}</p>;
+  return <>
+    <p className="account-hello"><b>{account.name}</b><small>{account.email}</small></p>
+    <section>
+      <button type="button" className="menu-row" aria-expanded={changing} onClick={() => setChanging(!changing)}>Change password <Icon name="chevron" turn={changing ? 180 : 0} /></button>
+      {changing && <form onSubmit={change}>
+        <PasswordField label="Current password" value={current} onChange={setCurrent} fresh={false} />
+        <PasswordField label="New password" value={fresh} onChange={setFresh} fresh />
+        <p className="aside">Your other devices are signed out.</p>
+        {wrong}
+        <button className="slab ink" disabled={saving}>{saving ? 'Changing' : 'Change password'}</button>
+      </form>}
+    </section>
+    {!changing && wrong}
+    <button type="button" className="button" onClick={() => void leave()}>Sign out</button>
+  </>;
 }
