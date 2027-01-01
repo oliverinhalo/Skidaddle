@@ -287,6 +287,5 @@ try {
   }
 } finally {
   process.kill(-server.pid, 'SIGKILL');
-  if (failed) writeFileSync(`${SHOTS}/android-log.txt`, adb('logcat', '-d', '-t', '20000'));
 }
 process.exit(failed ? 1 : 0);
