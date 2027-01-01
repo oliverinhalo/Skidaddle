@@ -48,6 +48,9 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { gpu: [swiftshader_indirect, swangle, software], n: [1, 2, 3, 4] }
     env:
       IMAGE: system-images;android-36;google_apis;x86_64
     steps:
@@ -73,7 +76,7 @@ jobs:
           # Fewer dots to draw, because a computer without a graphics card has to do it.
           sed -i '/^hw\.lcd\.\|^skin\./d' "$ANDROID_AVD_HOME/phone.avd/config.ini"
           printf 'hw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=280\nskin.name=720x1600\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
-          nohup emulator -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio -camera-back none -memory 4096 > emulator.log 2>&1 &
+          nohup sh -c 'emulator -avd phone -no-window -gpu ${{ matrix.gpu }} -no-snapshot -no-boot-anim -noaudio -camera-back none -memory 4096; echo "The phone stopped with $?, $(date +%T)."' > emulator.log 2>&1 &
           echo "PHONE=$!" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run build
@@ -116,16 +119,16 @@ jobs:
       - name: See what became of the phone
         if: failure()
         run: |
-          ps -o pid,stat,etime,time,rss,nlwp,wchan:24,args -p "$PHONE" --ppid "$PHONE" | cut -c1-200 || true
+          ps -eo pid,stat,etime,time,rss,nlwp,args | grep '[q]emu' | cut -c1-200 || true
           timeout 10 adb devices || true
           free -m
           sudo dmesg | grep -iE 'oom|killed|segfault|kvm|traps' | tail -20 || true
-          find /tmp/android-* -name '*.dmp' -exec ls -la {} + 2> /dev/null || true
+          find /tmp/android-* -type f | head -30 || true
           tail -5 emulator.log
           tail -c 3000 logcat.txt
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: phone, path: "test-results\nemulator.log\nlogcat.txt", retention-days: 7 }
+        with: { name: "phone-${{ matrix.gpu }}-${{ matrix.n }}", path: "test-results\nemulator.log\nlogcat.txt", retention-days: 7 }
 
   ios:
     runs-on: macos-latest
