@@ -1,8 +1,10 @@
 import { type FormEvent, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { Replay, StateMsg } from '../../shared/protocol';
 import { ACCOUNT_TITLE, HOST_PASSES, type HostPass, LEGAL_CONSENT_ERROR, LEGAL_LINKS, formatPrice } from '../../shared/vars';
-import { type AccountInfo, refreshAccount, request, updateAccount, useAccount } from '../account';
+import { type AccountInfo, awaitCode, awaited, refreshAccount, request, updateAccount, useAccount } from '../account';
+import { useBack } from '../back';
 import { store } from '../platform';
+import { part } from '../update';
 import { Icon } from '../ui/icons';
 import { IconButton, Segmented, Sheet, toast } from '../ui/kit';
 import './account.css';
@@ -28,7 +30,7 @@ interface RunSummary {
   distance: number;
 }
 
-const ArchivedRun = lazy(() => import('./ArchivedRun'));
+const ArchivedRun = lazy(part(() => import('./ArchivedRun')));
 
 // Kept for the life of the page so reopening the sheet refreshes quietly instead of flashing empty.
 const runCache = new Map<string, RunSummary[]>();
@@ -112,15 +114,15 @@ type Tab = 'passes' | 'runs' | 'scores' | 'you';
 export function AccountSheet({ onClose, onReady, hosting = false }: { onClose: () => void; onReady: () => void; hosting?: boolean }) {
   const { account, checked } = useAccount();
   const [checking, setChecking] = useState(!checked);
-  const [problem, setProblem] = useState('');
   const [payment, checkAgain] = usePayment();
   const [tab, setTab] = useState<Tab>(hosting || payment ? 'passes' : 'runs');
   const [listed, setListed] = useState(false);
 
   useEffect(() => {
     let here = true;
+    // If this fails, so will whatever they try next, and that says so.
     void refreshAccount()
-      .catch((e: Error) => here && setProblem(e.message))
+      .catch(() => {})
       .finally(() => here && setChecking(false));
     return () => void (here = false);
   }, []);
@@ -144,7 +146,6 @@ export function AccountSheet({ onClose, onReady, hosting = false }: { onClose: (
         {payment === 'late' && <button type="button" className="button" onClick={checkAgain}>Check again</button>}
         {payment === 'confirmed' && account && <button type="button" className="button yes" onClick={onReady}>Start a game</button>}
       </div>}
-      {problem && !account && <p className="problem" role="alert">{problem}</p>}
       {!checked && checking ? <p className="aside" role="status">Checking your account</p> : !account ? <>
         <SignIn hosting={hosting} onDone={signedIn} />
         {!hosting && <section>
@@ -193,20 +194,34 @@ const CodeField = ({ label, value, onChange }: { label: string; value: string; o
   </label>
 );
 
+/** So that closing the sheet by accident does not mean typing it again. */
+let lastEmail = '';
+
 function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: AccountInfo) => void }) {
+  const [before] = useState(awaited);
   const [creating, setCreating] = useState(hosting);
-  const [step, setStep] = useState<'form' | 'verify' | 'forgot' | 'reset'>('form');
+  const [step, setStep] = useState<'form' | 'verify' | 'forgot' | 'reset'>(before?.step ?? 'form');
   const [name, setName] = useState(() => store.get('name', ''));
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(before?.email ?? lastEmail);
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [code, setCode] = useState('');
-  const [challenge, setChallenge] = useState('');
-  const [sent, setSent] = useState('');
+  const [challenge, setChallenge] = useState(before?.challenge ?? '');
   const [agree, setAgree] = useState(false);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  lastEmail = email;
+
+  const waiting = step === 'verify' || step === 'reset';
+  useEffect(() => {
+    if (!waiting) return;
+    awaitCode({ step, challenge, email, at: Date.now(), open: true, hosting });
+    return () => {
+      const now = awaited();
+      if (now) awaitCode({ ...now, open: false });
+    };
+  }, [waiting, step, challenge, email, hosting]);
 
   /** One at a time, however often the button is pressed. */
   const run = async (what: () => Promise<void>) => {
@@ -229,6 +244,18 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
     setNewPassword('');
     setProblem('');
   };
+  const toForm = () => {
+    awaitCode(null);
+    setChallenge('');
+    go('form');
+  };
+  // One step back, with everything that was typed still there, and not out of the whole sheet.
+  useBack(toForm, step !== 'form');
+  const done = (account: AccountInfo) => {
+    awaitCode(null);
+    lastEmail = '';
+    onDone(account);
+  };
   const post = <T,>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 
   const begin = (e: FormEvent) => {
@@ -240,30 +267,28 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
         go('verify');
       } else {
         toast(`Welcome back, ${result.name}.`);
-        onDone(result);
+        done(result);
       }
     });
   };
-  /** Signing in to an account that is not verified yet sends a new code. */
   const again = () => run(async () => {
-    const result = await post<{ challenge: string } | AccountInfo>('/api/auth/start', { email, password, create: false });
-    if (!('challenge' in result)) return onDone(result);
-    setChallenge(result.challenge);
+    const next = await post<{ challenge: string; sent: boolean }>('/api/auth/resend', { challenge });
+    setChallenge(next.challenge);
     setCode('');
+    if (!next.sent) throw new Error('The email did not go out. Try again in a few minutes.');
     toast('A new code is on its way.');
   });
   const verify = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
       const next = await post<AccountInfo>('/api/auth/verify', { challenge, code });
-      toast(creating && !hosting ? `Welcome, ${next.name}. Your free game pass is ready.` : `Welcome, ${next.name}.`);
-      onDone(next);
+      toast(next.gamePasses && !hosting ? `Welcome, ${next.name}. Your free game pass is ready.` : `Welcome, ${next.name}.`);
+      done(next);
     });
   };
   const sendReset = () => run(async () => {
-    const result = await post<{ challenge: string; message: string }>('/api/auth/forgot', { email });
+    const result = await post<{ challenge: string }>('/api/auth/forgot', { email });
     setChallenge(result.challenge);
-    setSent(result.message);
     go('reset');
   });
   const reset = (e: FormEvent) => {
@@ -271,12 +296,12 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
     void run(async () => {
       const next = await post<AccountInfo>('/api/auth/reset', { challenge, code, password: newPassword });
       toast(`Password updated. Welcome back, ${next.name}.`);
-      onDone(next);
+      done(next);
     });
   };
 
   const wrong = problem && <p className="problem" role="alert">{problem}</p>;
-  const back = <button type="button" className="text-button" onClick={() => { setChallenge(''); go('form'); }}>Back to sign in</button>;
+  const back = <button type="button" className="text-button" onClick={toForm}>Back to sign in</button>;
 
   if (step === 'verify') {
     return (
@@ -307,7 +332,7 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
   if (step === 'reset') {
     return (
       <form onSubmit={reset}>
-        <p className="aside">{sent}</p>
+        <p className="aside">If <b>{email}</b> has an account, a code with six digits is on its way there. It works for 10 minutes.</p>
         <CodeField label="Reset code" value={code} onChange={setCode} />
         <PasswordField label="New password" value={newPassword} onChange={setNewPassword} fresh />
         {wrong}
@@ -325,6 +350,7 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
         options={[{ value: 'create', label: 'Create account' }, { value: 'in', label: 'Sign in' }]} />
       {creating && <label className="field"><span>Your name</span>
         <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={40} required />
+        <small>The leaderboard shows it</small>
       </label>}
       <label className="field"><span>Email</span>
         <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" required />
@@ -357,15 +383,29 @@ function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }
     request<Record<HostPass, number>>('/api/payments/prices').then((now) => here && setPrices(now), () => {});
     return () => void (here = false);
   }, []);
+  // Back from the payment page. In the apps that is another app, and in some browsers this page never went away.
+  useEffect(() => {
+    const back = () => void (document.hidden || setOpening(false));
+    addEventListener('pageshow', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      removeEventListener('pageshow', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, []);
   if (account.lifetime) return <p className="pass-now"><b>Lifetime pass</b> Host as many games as you like.</p>;
   const buy = async (e: FormEvent) => {
     e.preventDefault();
+    if (opening) return;
     if (!agree) return setProblem(LEGAL_CONSENT_ERROR);
     setProblem('');
     setOpening(true);
     try {
-      const { url } = await request<{ url: string }>('/api/payments/checkout', { method: 'POST', body: JSON.stringify({ pass }) });
-      location.assign(url);
+      const found = await request<{ url: string } | { paid: true }>('/api/payments/checkout', { method: 'POST', body: JSON.stringify({ pass }) });
+      if ('url' in found) return location.assign(found.url);
+      await refreshAccount(true);
+      toast('That payment had gone through already. Your pass is ready.');
+      setOpening(false);
     } catch (error) {
       const { message } = error as Error;
       // The server's own words here are for whoever runs the site.
@@ -486,6 +526,30 @@ function You({ account }: { account: AccountInfo }) {
   const [fresh, setFresh] = useState('');
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const remove = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setProblem('');
+    try {
+      await request('/api/account/delete', { method: 'POST', body: JSON.stringify({ password: current }) });
+      runCache.clear();
+      leadersCache = null;
+      updateAccount(null);
+      toast('Your account is deleted.');
+    } catch (error) {
+      setProblem((error as Error).message);
+      setSaving(false);
+    }
+  };
+  /** One of the two open at a time, as both ask for the password. */
+  const show = (what: 'change' | 'delete' | null) => {
+    setChanging(what === 'change');
+    setDeleting(what === 'delete');
+    setCurrent('');
+    setProblem('');
+  };
   const change = async (e: FormEvent) => {
     e.preventDefault();
     if (saving) return;
@@ -517,7 +581,7 @@ function You({ account }: { account: AccountInfo }) {
   return <>
     <p className="account-hello"><b>{account.name}</b><small>{account.email}</small></p>
     <section>
-      <button type="button" className="menu-row" aria-expanded={changing} onClick={() => setChanging(!changing)}>Change password <Icon name="chevron" turn={changing ? 180 : 0} /></button>
+      <button type="button" className="menu-row" aria-expanded={changing} onClick={() => show(changing ? null : 'change')}>Change password <Icon name="chevron" turn={changing ? 180 : 0} /></button>
       {changing && <form onSubmit={change}>
         <PasswordField label="Current password" value={current} onChange={setCurrent} fresh={false} />
         <PasswordField label="New password" value={fresh} onChange={setFresh} fresh />
@@ -525,8 +589,16 @@ function You({ account }: { account: AccountInfo }) {
         {wrong}
         <button className="slab ink" disabled={saving}>{saving ? 'Changing' : 'Change password'}</button>
       </form>}
+      <button type="button" className="menu-row" aria-expanded={deleting} onClick={() => show(deleting ? null : 'delete')}>Delete account <Icon name="chevron" turn={deleting ? 180 : 0} /></button>
+      {deleting && <form onSubmit={remove}>
+        <p className="aside">This deletes your account, saved runs and scores for good{account.lifetime ? ', and your lifetime pass with them'
+          : account.gamePasses ? `, and the ${many(account.gamePasses, 'game')} you have left to host` : ''}. Past games kept on this phone stay.</p>
+        <PasswordField label="Your password" value={current} onChange={setCurrent} fresh={false} />
+        {wrong}
+        <button className="slab danger" disabled={saving}>{saving ? 'Deleting' : 'Delete my account'}</button>
+      </form>}
     </section>
-    {!changing && wrong}
+    {!changing && !deleting && wrong}
     <button type="button" className="button" onClick={() => void leave()}>Sign out</button>
   </>;
 }

@@ -1,6 +1,8 @@
 /** Shared product values. Edit names, prices and legal wording here. */
 export const SITE_NAME = 'Skidaddle';
 export const CONTACT_EMAIL = 'jacob@jacoblevy.co.uk';
+/** The same website with the same games, whichever of these it is opened at. */
+export const ADDRESSES = ['skidaddle.jacoblevy.co.uk', 'skiddadle.jacoblevy.co.uk', 'skiddadle.jacobelilevy.workers.dev'];
 export const ACCOUNT_TITLE = 'Accounts & scores';
 
 export const LEGAL_LINKS = {

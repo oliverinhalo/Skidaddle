@@ -92,8 +92,10 @@ describe('account storage', () => {
   it('verifies a short-lived code, issues a session, and scopes admin to the configured email', async () => {
     const { store, ready } = storeFor();
     await ready;
+    // Whoever never got the code can sign up again. The address is only taken once somebody has shown that it is theirs.
+    expect(store.createAccount('admin@example.com', 'First try', 'salt', 'hash', 'user-0')).toBe(true);
     expect(store.createAccount('admin@example.com', 'Admin', 'salt', 'hash', 'user-1')).toBe(true);
-    expect(store.createAccount('admin@example.com', 'Duplicate', 'salt', 'hash', 'user-2')).toBe(false);
+    expect(store.accountByEmail('admin@example.com')).toMatchObject({ id: 'user-1', name: 'Admin' });
     expect(() => store.createAccount('other@example.com', 'Other', 'salt', 'hash', 'user-1'))
       .toThrow(/UNIQUE constraint failed: accounts\.id/);
     expect(store.createSessionForVerifiedAccount('admin@example.com', 'early-session', Date.now() + 60_000)).toBeNull();
@@ -101,6 +103,7 @@ describe('account storage', () => {
     expect(await store.verifyChallenge('challenge-1', 'wrong-hash', 'bad-session', Date.now() + 60_000)).toBeNull();
     const account = await store.verifyChallenge('challenge-1', 'good-hash', 'session-hash', Date.now() + 60_000);
     expect(account).toMatchObject({ id: 'user-1', email: 'admin@example.com', name: 'Admin' });
+    expect(store.createAccount('admin@example.com', 'Duplicate', 'salt', 'hash', 'user-2')).toBe(false);
     expect(await store.accountForSession('session-hash')).toMatchObject({ id: 'user-1' });
     expect(store.createSessionForVerifiedAccount('admin@example.com', 'password-session', Date.now() + 60_000))
       .toMatchObject({ id: 'user-1', email: 'admin@example.com' });
@@ -263,5 +266,116 @@ describe('account storage', () => {
     expect(store.canHost('player', 'player@example.com')).toBe(true);
     expect(store.claimHostPass('player', 'GAME3:1')).toBe(true);
     expect(store.hasLifetimePass('player', 'player@example.com')).toBe(true);
+  });
+});
+
+const verified = async (store: InstanceType<typeof AccountStore>, id: string, email = `${id}@example.com`) => {
+  store.createAccount(email, id, 'salt', 'hash', id);
+  store.createChallenge(`${id}-challenge`, id, 'code', Date.now() + 60_000);
+  await store.verifyChallenge(`${id}-challenge`, 'code', `${id}-session`, Date.now() + 60_000);
+};
+
+describe('what people do without meaning any harm', () => {
+  it('sends a new code in place of an old one, until the address is confirmed', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    store.createAccount('ann@example.com', 'Ann', 'salt', 'hash', 'ann');
+    store.createChallenge('one', 'ann', 'code-1', Date.now() - 1);
+    expect(await store.verifyChallenge('one', 'code-1', 's', Date.now() + 60_000)).toBeNull();
+    expect(store.renewChallenge('one', 'two', 'code-2', Date.now() + 60_000)).toBe('ann@example.com');
+    expect(store.renewChallenge('one', 'three', 'code-3', Date.now() + 60_000)).toBeNull();
+    // The signal went just as the answer came, so the phone sends the same code again.
+    expect(await store.verifyChallenge('two', 'code-2', 's1', Date.now() + 60_000)).toMatchObject({ id: 'ann' });
+    expect(await store.verifyChallenge('two', 'code-2', 's2', Date.now() + 60_000)).toMatchObject({ id: 'ann' });
+    expect(store.availableHostPasses('ann')).toBe(1);
+    expect(store.renewChallenge('two', 'four', 'code-4', Date.now() + 60_000)).toBeNull();
+  });
+
+  it('opens one payment page however often Pay is tapped, and a new one once that is over', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    await verified(store, 'pat');
+    expect(store.beginPayment('p1', 'pat', 'pat@example.com', 'game', 100).fresh).toBe(true);
+    expect(store.beginPayment('p2', 'pat', 'pat@example.com', 'game', 100)).toMatchObject({ fresh: false, payment: { id: 'p1', url: null } });
+    store.setPaymentReference('p1', 'sumup-1', 'https://checkout.sumup.com/1');
+    expect(store.beginPayment('p3', 'pat', 'pat@example.com', 'game', 100)).toMatchObject({ fresh: false, payment: { id: 'p1', url: 'https://checkout.sumup.com/1' } });
+    // Something else to buy, or another price, is another payment.
+    expect(store.beginPayment('p4', 'pat', 'pat@example.com', 'lifetime', 1000).fresh).toBe(true);
+    expect(store.beginPayment('p5', 'pat', 'pat@example.com', 'game', 200).fresh).toBe(true);
+    store.closePayment('p1');
+    expect(store.beginPayment('p6', 'pat', 'pat@example.com', 'game', 100).fresh).toBe(true);
+    // The first card was refused and the second one was not.
+    expect(store.completePayment('sumup-1', 100, 'GBP')).toBe(true);
+    expect(store.availableHostPasses('pat')).toBe(2);
+  });
+
+  it('asks about a payment it never heard the end of, though not at every look', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    await verified(store, 'sig');
+    store.createPayment('p1', 'sig', 'sig@example.com', 'game', 100);
+    expect(store.openPayments('sig')).toEqual([]);
+    store.setPaymentReference('p1', 'sumup-1');
+    expect(store.openPayments('sig')).toMatchObject([{ id: 'p1', providerRef: 'sumup-1' }]);
+    expect(store.openPayments('sig')).toEqual([]);
+  });
+
+  it('deletes an account with everything in it, also from the games that others saved', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    await verified(store, 'ann');
+    await verified(store, 'bob');
+    const game = (me: string) => ({
+      you: { id: me }, game: { winner: 'hunters' },
+      players: [{ id: 'a', name: 'Ann', startRole: 'hunter', points: 7, catches: 2, distance: 125 }, { id: 'b', name: 'Bob', startRole: 'runner', points: 1, catches: 0, distance: 90 }],
+    }) as unknown as StateMsg;
+    const replay = { tracks: { a: [[1, 51.5, -0.1]], b: [[1, 51.6, -0.2]] }, freed: [], plan: { circles: [], windows: [] } } as unknown as Replay;
+    await store.recordRun('BCDFG:1', 'ann', game('a'), replay);
+    await store.recordRun('BCDFG:1', 'bob', game('b'), replay);
+    store.grantLifetime('ann@example.com', 'gift');
+    store.createPayment('p1', 'ann', 'ann@example.com', 'game', 100);
+    store.setPaymentReference('p1', 'sumup-1');
+    expect(store.completePayment('sumup-1', 100, 'GBP')).toBe(true);
+    expect(store.leaderboard()).toHaveLength(2);
+
+    expect(await store.deleteAccount('ann')).toBe(true);
+    expect(await store.deleteAccount('ann')).toBe(false);
+    expect(store.accountByEmail('ann@example.com')).toBeNull();
+    expect(await store.accountForSession('ann-session')).toBeNull();
+    expect(store.hasLifetimePass('ann', 'ann@example.com')).toBe(false);
+    expect(store.leaderboard()).toMatchObject([{ name: 'bob' }]);
+    expect(store.listRuns('ann')).toEqual([]);
+    const kept = await store.getRun('BCDFG:1', 'bob');
+    expect(JSON.parse(kept!.state).players.map((p: { name: string }) => p.name)).toEqual(['Anonymous', 'Bob']);
+    expect(Object.keys(kept!.replay.tracks)).toEqual(['b']);
+    // The books still add up, and say nothing about who it was.
+    expect(store.adminStats().payments).toMatchObject([{ id: 'p1', amount: 100, email: '' }]);
+    // A game that was still going on does not bring any of it back.
+    await store.recordRun('BCDFG:2', 'ann', game('a'), replay);
+    expect(store.listRuns('ann')).toEqual([]);
+  });
+
+  it('gives the free game once to each address, unless it was never used', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    await verified(store, 'one', 'same@example.com');
+    await store.deleteAccount('one');
+    await verified(store, 'two', 'same@example.com');
+    expect(store.availableHostPasses('two')).toBe(1);
+    expect(store.claimHostPass('two', 'GAME:1')).toBe(true);
+    await store.deleteAccount('two');
+    await verified(store, 'three', 'same@example.com');
+    expect(store.availableHostPasses('three')).toBe(0);
+  });
+
+  it('counts every visit when thousands come at once', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    for (let i = 0; i < 10_000; i++) store.recordAccess('2027-01-01', i % 2 ? 'direct' : 'search', 'phone');
+    expect(store.adminStats().access).toEqual(expect.arrayContaining([
+      { day: '2027-01-01', source: 'direct', device: 'phone', count: 5000 }, { day: '2027-01-01', source: 'search', device: 'phone', count: 5000 },
+    ]));
+    store.recordAccess('2027-01-01', 'direct', 'phone');
+    expect(store.adminStats().access.find((it) => it.source === 'direct')?.count).toBe(5001);
   });
 });

@@ -4,12 +4,13 @@ import { ACCOUNT_TITLE, LEGAL_MENU, SITE_NAME } from '../../shared/vars';
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
 import { canDraw } from '../map/can';
 import { net, useNet } from '../net';
-import { refreshAccount, useAccount } from '../account';
+import { awaited, refreshAccount, useAccount } from '../account';
 import { APK_URL, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Colours, IconButton, QrCode, Sheet, toast } from '../ui/kit';
+import { part } from '../update';
 import { NoMap } from './NoMap';
 import { PastGames } from './Record';
 import { Reel, SCENES } from './Reel';
@@ -18,7 +19,7 @@ import { AccountSheet } from './Account';
 import './home.css';
 
 /** Only for whoever runs the site, so nobody else has to load it. */
-const Admin = lazy(() => import('./Admin'));
+const Admin = lazy(part(() => import('./Admin')));
 
 /** At a computer, where nobody can play. */
 const desk = matchMedia('(min-width: 900px) and (min-height: 700px) and (hover: hover) and (pointer: fine)');
@@ -32,19 +33,24 @@ export function Home() {
   const { account } = useAccount();
   const update = useAppUpdate();
   const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'admin' | 'more' | null>(
-    () => (new URLSearchParams(location.search).has('payment') ? 'account' : null),
+    () => (new URLSearchParams(location.search).has('payment') || (!account && awaited()?.open) ? 'account' : null),
   );
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   /** Whoever wanted to start a game and first needs an account or a pass. It is made as soon as they have one. */
-  const [wanted, setWanted] = useState<string | null>(null);
+  const [wanted, setWanted] = useState<string | null>(() => (open === 'account' && awaited()?.hosting && savedName()) || null);
   const atDesk = useDesk();
   /** The card in the middle, which the line under the headline is about. */
   const [scene, setScene] = useState(0);
 
   useEffect(() => {
-    void refreshAccount().catch(() => {});
-  }, []);
+    const look = () => void refreshAccount().catch(() => {});
+    look();
+    // Back from paying in another app, or from another phone. Whoever has no account here has nothing to look for.
+    const seen = () => void (document.hidden || !account?.id || look());
+    document.addEventListener('visibilitychange', seen);
+    return () => document.removeEventListener('visibilitychange', seen);
+  }, [account?.id]);
 
   const [unfinished, setUnfinished] = useState<string | null>(null);
   useEffect(() => {
