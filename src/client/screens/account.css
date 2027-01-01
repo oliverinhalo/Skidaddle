@@ -45,4 +45,21 @@
 .admin { display: grid; gap: var(--s5); padding: var(--s2) 0 var(--s5); }
 .admin h3 { margin: var(--s3) 0 var(--s1); }
 
+/* Leaderboard and admin rows must keep their text inside the sheet on narrow phones. */
+.account-leaders, .account-stats, .admin-accounts { margin: 0; padding: 0; list-style: none; }
+.account-leaders li, .account-stats li, .admin-accounts li { min-width: 0; }
+.account-leaders li { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: var(--s2); padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+.account-leaders li > b, .account-leaders li > span { min-width: 0; overflow-wrap: anywhere; }
+.account-leaders li > span { text-align: right; color: var(--soft); font-size: var(--t-note); }
+.account-leaders li > i { color: var(--soft); font-style: normal; }
+.admin-accounts li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+.admin-account-details { display: grid; flex: 1 1 12em; min-width: 0; gap: 2px; }
+.admin-account-details b, .admin-account-details small { overflow-wrap: anywhere; }
+.admin-account-passes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; }
+.admin-pass { display: inline-block; padding: 3px 7px; border-radius: 999px; background: var(--well); font-size: var(--t-note); }
+.admin-revoke { min-height: 36px; }
+.account-stats li { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+.account-stats li span { min-width: 0; overflow-wrap: anywhere; }
+.account-stats li b { flex: 0 0 auto; }
+
 .archive-map { width: 100%; height: min(45vh, 420px); min-height: 260px; overflow: hidden; border-radius: var(--r-card); }
