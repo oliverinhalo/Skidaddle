@@ -115,7 +115,7 @@ export function Home() {
       ) : (
         <section className="home-foot">
           <div className="home-what">
-            <p className="headline">Hide and seek, all over town.</p>
+            <p className="headline">Ready or not, here they come.</p>
             <p className="unseen">{SCENES.join(' ')}</p>
             <p key={scene} className="home-scene" aria-hidden="true">{SCENES[scene]}</p>
           </div>
