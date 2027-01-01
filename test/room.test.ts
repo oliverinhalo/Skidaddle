@@ -563,3 +563,91 @@ it('puts what a phone kept without signal into everyone\'s replay, also after th
   await cat.say({ t: 'trail', steps: 'nonsense' } as never);
   expect(hunter.count('replay')).toBe(2);
 });
+
+/** As a phone sends it that cannot keep a line open. */
+const letter = (p: Socket, more: object = {}) => room.object.letter(p.last('welcome')!.token, more);
+
+it('does what was done without signal once, however often it comes', async () => {
+  await begin(3);
+  const [, bob, cat] = phones;
+  const text = (words: string, n: number) => ({ t: 'text', to: 'team', text: words, n }) as never;
+  await bob.say(text('one', 11));
+  await bob.say(text('two', 12));
+  await sleep(50);
+  // The answers never got there, so the phone sends them again by both ways, and something new after them.
+  await bob.say(text('one', 11));
+  await bob.say(text('two', 12));
+  const answer = (await letter(bob, { sent: [text('two', 12), { t: 'text', to: 'team', text: 'three', n: 13, ago: 40 }] }))!;
+  await sleep(1);
+  expect(bob.got.filter((m) => m.t === 'got').map((m) => m.n)).toEqual([11, 12, 11, 12]);
+  expect(answer.got).toBe(13);
+  expect(answer.lines.map((l) => l.text)).toEqual(['one', 'two', 'three']);
+  const read = cat.got.flatMap((m) => (m.t === 'said' || m.t === 'lines' ? m.lines : [])).map((l) => l.text);
+  expect(read).toEqual(['one', 'two', 'three']);
+
+  // It is still known after an update of the server, and told to whoever comes back.
+  await room.wake();
+  const back = await room.phone({ t: 'resume', token: bob.last('welcome')!.token, since: answer.lines[1].id });
+  expect(back.last('welcome')!.got).toBe(13);
+  expect(back.last('lines')!.lines.map((l) => l.text)).toEqual(['three']);
+  await back.say(text('three', 13));
+  expect((await letter(bob))!.lines).toHaveLength(3);
+});
+
+it('plays on by letter with somebody whose line will not open', async () => {
+  await begin(3, { headStart: 0, patchy: true });
+  const [ada, bob] = phones;
+  await walk(10);
+  await bob.hangUp();
+  await sleep(20);
+  const spot = offset(CENTER, 120, 90);
+  const now = Date.now();
+  const steps = Array.from({ length: 4 }, (_, i) => [now - 20_000 + i * 5000, spot.lat, spot.lng]);
+  const answer = (await letter(bob, { loc: { ...spot, acc: 5 }, steps, heard: [], sent: [{ t: 'ghost', n: 5 }, { t: 'text', to: 'all', text: 'Hi', n: 6 }] }))!;
+  expect(answer).toMatchObject({ got: 6, state: { you: { id: bob.id, armed: 'ghost' }, game: { phase: 'active', settings: { patchy: true } } } });
+  expect(answer.kept).toBe(steps.at(-1)![0]);
+  // Nobody has let them talk to everyone, and that is said to them alone.
+  expect(answer.problems).toHaveLength(1);
+  expect(ada.count('error')).toBe(0);
+  // They hear about it when the hunter does something, without a line of their own.
+  await ada.say({ t: 'catch', tag: answer.state.you.tag! });
+  expect((await letter(bob))!.state.you.role).toBe('out');
+});
+
+it('answers no letter from somebody it does not know, and survives any', async () => {
+  await begin(2);
+  const [, bob] = phones;
+  expect(await room.object.letter('', {})).toBeNull();
+  expect(await room.object.letter('made-up', {})).toBeNull();
+  for (const odd of [null, 'x', 7, [], { loc: 'x', steps: 'x', sent: 'x', heard: 'x', since: 'x' }, { loc: { lat: 'a' }, steps: [[1], null], sent: [null, 3, { t: 'nope' }, { t: 'text', n: 'x' }, { t: 'text', n: -1 }], heard: [[1, 2, 3]] }]) {
+    expect((await letter(bob, odd as object))!.state.you.id).toBe(bob.id);
+  }
+  // Not a way to say more at once than a phone ever has to.
+  const sent = Array.from({ length: 200 }, (_, i) => ({ t: 'text', to: 'all', text: `${i}`, n: i + 1 }));
+  expect((await letter(bob, { sent }))!.got).toBeLessThanOrEqual(40);
+  // Leaving is an answer in itself.
+  expect(await letter(bob, { sent: [{ t: 'leave' }] })).toBeNull();
+});
+
+it('tells a phone on a poor line where people are less often, and never leaves it behind', async () => {
+  await begin(3, { headStart: 0, runnersTogether: true });
+  const [, bob, cat] = phones;
+  await walk(5);
+  const during = async (p: Socket, seconds: number) => {
+    const before = p.count('pos');
+    await walk(seconds);
+    return p.count('pos') - before;
+  };
+  const well = await during(cat, 40);
+  await cat.say({ t: 'line', weak: true });
+  const poorly = await during(cat, 40);
+  expect(well).toBeGreaterThan(30);
+  expect(poorly).toBeGreaterThanOrEqual(9);
+  expect(poorly).toBeLessThanOrEqual(12);
+  // Everybody stands still. It still gets where they stopped.
+  await sleep(8);
+  const at = cat.last('pos')!.live[bob.id];
+  expect(distance({ lat: at[0], lng: at[1] }, spots[1])).toBeLessThan(1);
+  await cat.say({ t: 'line', weak: false });
+  expect(await during(cat, 20)).toBeGreaterThan(15);
+});

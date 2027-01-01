@@ -40,6 +40,8 @@ const line = {
   link: 'open' as string,
   sent: [] as unknown[],
   frames: 0,
+  /** More is on its way down it than it can carry. */
+  full: false,
   subs: new Set<() => void>(),
   errors: new Set<(msg: string) => void>(),
 };
@@ -52,7 +54,7 @@ const net = {
   onError: (fn: (msg: string) => void) => void line.errors.add(fn),
   onEvent: () => {},
   send: (m: unknown) => line.link === 'open' && !!line.sent.push(m),
-  sendVoice: () => void line.frames++,
+  sendVoice: () => !line.full && !!++line.frames,
 };
 
 vi.mock('../../src/client/net', () => ({ net }));
@@ -209,6 +211,27 @@ describe('talking', () => {
     expect(radio.get().mine).toBe('on');
     expect(line.frames - before).toBeGreaterThanOrEqual(6);
     expect(line.frames - before).toBeLessThanOrEqual(8);
+  });
+
+  it('says so once when there is too little signal to be heard', async () => {
+    const { radio, cuts } = await start();
+    radio.press('team');
+    await speak(1000);
+    line.full = true;
+    await speak(150);
+    expect(cuts).toEqual([]);
+    await speak(3000);
+    expect(cuts).toEqual(['weak']);
+    line.full = false;
+    radio.release();
+    await vi.advanceTimersByTimeAsync(1000);
+    // With no line at all it keeps the last second, in case there is one again in a moment.
+    signal('lost');
+    radio.press('team');
+    await speak(800);
+    expect(cuts).toEqual(['weak']);
+    await speak(3000);
+    expect(cuts).toEqual(['weak', 'weak']);
   });
 
   it('moves to another microphone when headphones are pulled out', async () => {

@@ -100,6 +100,8 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 .presets [aria-pressed='true'] small, .modes [aria-pressed='true'] small { color: inherit; opacity: 0.8; }
 .modes button:disabled { color: var(--soft); }
 .modes + .row { margin-top: var(--s2); }
+/* One left over has the whole row. */
+.modes > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .now { padding-top: var(--s4); }
 .more { min-width: 48px; }
 .rows .hint { padding: var(--s1) 0 0; }

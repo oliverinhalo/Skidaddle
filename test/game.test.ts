@@ -1814,7 +1814,8 @@ describe('the VIP', () => {
     expect(view(ada).game.vip).toBeNull();
     const late = game.join('Dan', undefined, now);
     expect(view(late).game.vip).toBeNull();
-    expect(JSON.stringify(events(ada))).not.toContain('vip');
+    // Not by looking for the word, which can turn up in somebody's id.
+    expect(events(ada).filter((e) => e.kind === 'vip' || 'vip' in e)).toEqual([]);
   });
 
   it('is nobody in a game without one, with teams, or where caught runners change sides', () => {
@@ -2109,5 +2110,215 @@ describe('steps taken without signal', () => {
     expect(mine(bob).length).toBeLessThan(1000);
     // Everyone has their own share.
     expect(game.fillIn(cat.id, steps(from, 4), now)).toBe(4);
+  });
+});
+
+describe('a game on poor signal', () => {
+  const T = 1000;
+  /** Steps as a phone keeps them, five seconds apart, all at one spot. */
+  const stood = (to: LatLng, from: number, seconds: number): [number, number, number][] =>
+    Array.from({ length: seconds / 5 + 1 }, (_, i) => [from + i * 5 * T, to.lat, to.lng]);
+  const claims = () => game.d.claims;
+
+  it('can be turned on by the host once the game is on, and nothing else can', () => {
+    begin();
+    wait(31);
+    send(ada, { t: 'settings', patch: { patchy: true } });
+    expect(view(bob).game.settings.patchy).toBe(true);
+    expect(() => send(ada, { t: 'settings', patch: { patchy: false, duration: 60 } })).toThrow(Refused);
+    expect(() => send(bob, { t: 'settings', patch: { patchy: false } })).toThrow(Refused);
+    expect(game.d.settings).toMatchObject({ patchy: true, duration: 10 });
+    send(ada, { t: 'settings', patch: { patchy: false } });
+    expect(game.d.settings.patchy).toBe(false);
+  });
+
+  it.each([[false, 20, 60], [true, 60, 120]])('gives more time to answer a catch, patchy %s', (patchy, ask, judge) => {
+    begin({ patchy });
+    wait(31);
+    // Somebody who is out can judge.
+    send(ada, { t: 'catch', tag: cat.tag });
+    go(bob, at(8));
+    wait(1);
+    send(ada, { t: 'claim', id: bob.id });
+    expect(claims()[0].until - now).toBe(ask * T);
+    send(bob, { t: 'answer', by: ada.id, yes: false });
+    expect(claims()[0].until - now).toBe(judge * T);
+  });
+
+  it('lets a host without signal stay the host for longer', () => {
+    begin({ patchy: true, duration: 30 });
+    game.setOnline(ada.id, false, now);
+    wait(290);
+    expect(game.d.hostId).toBe(ada.id);
+    wait(15);
+    expect(game.d.hostId).toBe(bob.id);
+  });
+
+  it('keeps somebody the host who gets through now and then', () => {
+    begin({ duration: 30 });
+    game.setOnline(ada.id, false, now);
+    for (let i = 0; i < 5; i++) {
+      wait(80);
+      go(ada, at(0));
+    }
+    expect(game.d.hostId).toBe(ada.id);
+    wait(95);
+    expect(game.d.hostId).toBe(bob.id);
+  });
+
+  it('stops the time outside the zone while the phone cannot say where it is', () => {
+    begin({ patchy: true, grace: 30 });
+    wait(31);
+    go(bob, at(600));
+    wait(1);
+    const since = bob.outsideSince!;
+    expect(since).not.toBeNull();
+    // Ten seconds of it count, as anybody can be quiet for that long.
+    wait(200);
+    expect(bob.exposed).toBe(false);
+    expect(now - bob.outsideSince!).toBeLessThanOrEqual(12 * T);
+    go(bob, at(600));
+    wait(1);
+    expect(view(bob).you.outsideSince).toBe(bob.outsideSince);
+    for (let i = 0; i < 20; i++) {
+      go(bob, at(600));
+      wait(1);
+    }
+    expect(bob.exposed).toBe(true);
+  });
+
+  it('does not stop it in any other game', () => {
+    begin({ grace: 30 });
+    wait(31);
+    go(bob, at(600));
+    wait(35);
+    expect(bob.exposed).toBe(true);
+  });
+
+  it('pings whoever had no signal at the ping as soon as they do, and tells only the hunters and them', () => {
+    begin({ patchy: true });
+    wait(31);
+    go(cat, at(200));
+    // Bob is quiet from here on. He was last seen at 100 m.
+    const pings = () => view(ada).pings[bob.id]?.length ?? 0;
+    for (let i = 0; i < 62; i++) {
+      go(cat, at(200));
+      wait(1);
+    }
+    const before = pings();
+    game.outbox = [];
+    go(bob, at(300));
+    expect(pings()).toBe(before + 1);
+    const [late] = view(ada).pings[bob.id];
+    expect(late).toMatchObject({ at: now, age: 0 });
+    expect(distance(late, at(300))).toBeLessThan(2);
+    expect(kinds(ada)).toContain('found');
+    expect(kinds(bob)).toContain('found');
+    expect(kinds(cat)).not.toContain('found');
+    // Once is enough.
+    wait(2);
+    go(bob, at(310));
+    expect(pings()).toBe(before + 1);
+  });
+
+  it('owes nobody a ping in any other game, or who was heard from, or once the round is over', () => {
+    begin();
+    wait(95);
+    game.outbox = [];
+    go(bob, at(300));
+    expect(kinds(ada)).not.toContain('found');
+
+    send(ada, { t: 'settings', patch: { patchy: true } });
+    for (let i = 0; i < 60; i++) {
+      go(cat, at(200));
+      wait(1);
+    }
+    go(cat, at(210));
+    expect(kinds(ada)).not.toContain('found');
+    expect(bob.owed).toBe(true);
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    expect(game.player(bob.id)!.owed).toBeFalsy();
+  });
+
+  it('counts an objective that was taken without signal, once the steps are in', () => {
+    begin({ patchy: true, objectives: 5 });
+    wait(31);
+    const [spot] = game.d.objectives!.open;
+    const from = now;
+    wait(30);
+    expect(game.d.objectives!.taken).toBe(0);
+    game.fillIn(bob.id, stood(spot, from, 10), now);
+    expect(game.d.objectives!.taken).toBe(0);
+    game.fillIn(bob.id, stood(spot, from, 20), now);
+    expect(game.d.objectives!.taken).toBe(1);
+    expect(view(bob).game.objectives!.open.map((o) => o.id)).not.toContain(spot.id);
+    // Not again for the same steps.
+    game.fillIn(bob.id, stood(spot, from, 20), now);
+    expect(game.d.objectives!.taken).toBe(1);
+  });
+
+  it('does not count one from too far away, with a hole in the middle, by a hunter, or in any other game', () => {
+    begin({ patchy: true, objectives: 5 });
+    wait(31);
+    const [spot] = game.d.objectives!.open;
+    const from = now;
+    wait(60);
+    game.fillIn(bob.id, stood(offset(spot, 40, 0), from, 30), now);
+    game.fillIn(bob.id, [...stood(spot, from, 5), ...stood(spot, from + 40 * T, 10)], now);
+    game.fillIn(ada.id, stood(spot, from, 30), now);
+    expect(game.d.objectives!.taken).toBe(0);
+    send(ada, { t: 'settings', patch: { patchy: false } });
+    game.fillIn(bob.id, stood(spot, from, 30), now);
+    expect(game.d.objectives!.taken).toBe(0);
+  });
+
+  it('counts a friend who was set free without signal, and only from after they were caught', () => {
+    begin({ patchy: true, rescue: true });
+    wait(31);
+    const from = now;
+    go(bob, at(100));
+    wait(1);
+    send(ada, { t: 'catch', tag: bob.tag });
+    expect(bob.wait).toBeTruthy();
+    const caught = now;
+    wait(60);
+    game.fillIn(cat.id, stood(at(100), from - 20 * T, 20), now);
+    expect(bob.role).toBe('out');
+    game.fillIn(cat.id, stood(at(100), caught + 10 * T, 15), now);
+    expect(bob.role).toBe('runner');
+  });
+
+  it('says what the zone will be after this one, and only then', () => {
+    begin({ shrinks: 3 });
+    wait(31);
+    expect(view(bob).game).not.toHaveProperty('ahead');
+    send(ada, { t: 'settings', patch: { patchy: true } });
+    const { live, ahead } = view(bob).game;
+    expect(ahead!.stage).toBe(live!.stage + 1);
+    // What it will be when it is time for it.
+    while (game.running && view(bob).game.live!.stage === live!.stage) {
+      go(bob, at(0));
+      go(cat, at(0));
+      wait(1);
+    }
+    expect(view(bob).game.live).toMatchObject({ stage: ahead!.stage, to: ahead!.to, start: ahead!.start, end: ahead!.end });
+    while (game.running && view(bob).game.ahead) {
+      go(bob, at(0));
+      go(cat, at(0));
+      wait(1);
+    }
+    expect(view(bob).game.live!.stage).toBe(live!.stages);
+  });
+
+  it('puts a message where it was written, not where it got through', () => {
+    begin({ patchy: true });
+    wait(120);
+    game.handle(bob.id, { t: 'text', to: 'team', text: 'Nonsense', ago: 1e9 }, now);
+    game.handle(bob.id, { t: 'text', to: 'team', text: 'A while ago', ago: 90 }, now);
+    game.handle(bob.id, { t: 'text', to: 'team', text: 'From the future', ago: -50 }, now);
+    const when = Object.fromEntries(game.linesFor(cat).map((l) => [l.text, now - l.at]));
+    expect(when).toMatchObject({ 'A while ago': 90 * T, 'From the future': 0 });
+    expect(when.Nonsense).toBeLessThanOrEqual(600 * T);
   });
 });

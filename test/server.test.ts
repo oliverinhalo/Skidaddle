@@ -191,6 +191,18 @@ it('plays a game without leaking a runner, and survives a crash', async () => {
   expect(ada.state!.pings[bob.id][0]).toMatchObject({ lat: 51.50111, lng: -0.10222 });
   expect(ada.state!.live).toEqual({});
 
+  // The path of someone with too little signal for a line.
+  const letter = (token: string, body: object | string) => fetch(`${URL}/api/games/${code}/letter`, {
+    method: 'POST', headers: { authorization: `Bearer ${token}` }, body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  expect((await letter('wrong', {})).status).toBe(401);
+  const post = await letter(cat.token, { loc: { lat: 51.50334, lng: -0.10445, acc: 5 }, sent: [{ t: 'text', to: 'team', text: 'From the woods', n: 7 }] });
+  expect(await post.json()).toMatchObject({ got: 7, state: { t: 'state', you: { id: cat.id } }, lines: [{ text: 'From the woods' }], problems: [] });
+  await bob.until(() => bob.raw.includes('From the woods'), 'the letter');
+  // Anything that is too long or makes no sense is answered as if there was nothing in it.
+  for (const odd of ['{', 'x'.repeat(30_000)]) expect(await (await letter(cat.token, odd)).json()).toMatchObject({ got: 7, problems: [] });
+  expect(ada.raw).not.toMatch(/51\.50334|From the woods/);
+
   // The path of someone who left with no signal, once they have some again.
   const leave = (token: string) => fetch(`${URL}/api/games/${code}/leave`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
   expect((await leave('wrong')).status).toBe(401);

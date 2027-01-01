@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { distance } from '../../shared/geo';
-import { CLAIM_ASK, CLAIM_JUDGE, type Claim, GRAB_HOLD, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
+import { type Claim, type ClientMsg, GRAB_HOLD, type PublicPlayer, type StateMsg, askTime, isReferee, judgeTime } from '../../shared/protocol';
 import { play } from '../fx';
 import { useMe } from '../location';
-import { net } from '../net';
+import { net, useNet } from '../net';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Digits, HoldButton, Problem, Segmented, Sheet, useProblems } from '../ui/kit';
@@ -11,6 +11,14 @@ import './catching.css';
 
 const nameIn = (state: StateMsg, id: string) => state.players.find((p) => p.id === id)?.name ?? 'Someone';
 const NO_SIGNAL = 'No signal. Try again in a moment.';
+
+/** Where the signal is too poor for the answer to come at once: that it will go by itself. */
+function Going({ what }: { what: ClientMsg['t'][] }) {
+  const { unsent } = useNet();
+  return unsent.some((u) => what.includes(u.m.t)) && (
+    <p className="claim-going" role="status">{what.includes('catch') ? 'No signal. The catch goes out by itself as soon as there is some, so you can close this.' : 'No signal. Your answer goes out as soon as there is some.'}</p>
+  );
+}
 
 /** Time running out, as a bar and in seconds. */
 function Countdown({ until, of, now, label }: { until: number; of: number; now: number; label: string }) {
@@ -75,6 +83,8 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
       setTag('');
       setProblem(NO_SIGNAL);
     }
+    // It is kept, and there may be another one to type before it can go.
+    if (next.length === 4 && net.get().link !== 'open') setTag('');
   };
   const name = (id: string) => {
     setProblem('');
@@ -93,6 +103,7 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
     <Sheet title="Caught someone?" onClose={onClose} className="tag-sheet">
       <Segmented label="How to show it" value={how} onChange={(v) => { setHow(v); setProblem(''); }}
         options={[{ value: 'name', label: 'Say who' }, { value: 'code', label: 'Their code' }]} />
+      <Going what={['catch', 'claim']} />
       {how === 'code' ? <>
         <p className="aside">Type the 4 digits on their screen. They tap “Caught?” to show them.</p>
         <output className="tag-entry" aria-label="Digits so far">
@@ -128,7 +139,7 @@ function Waiting({ state, claim, now }: { state: StateMsg; claim: Claim; now: nu
         {claim.judge ? `${runner} ${claim.said === 'no' ? 'says no' : 'did not answer'}. Their code settles it at once.`
           : `Stay next to them. If ${runner} says no, ${hasJudge(state, claim) ? 'somebody else decides' : 'it does not count, but their code does'}.`}
       </p>
-      <Countdown until={claim.until} of={claim.judge ? CLAIM_JUDGE : CLAIM_ASK} now={now} label={claim.judge ? 'Time to decide' : 'Time to answer'} />
+      <Countdown until={claim.until} of={(claim.judge ? judgeTime : askTime)(state.game.settings.patchy)} now={now} label={claim.judge ? 'Time to decide' : 'Time to answer'} />
     </div>
   );
 }
@@ -140,7 +151,8 @@ export function AskedSheet({ state, claim, now, onClose }: { state: StateMsg; cl
     <Sheet title={`Did ${nameIn(state, claim.by)} catch you?`} onClose={onClose} className="tag-sheet claim-sheet">
       <p className="aside">{hasJudge(state, claim) ? 'Say no, or nothing, and somebody else decides. They see how far apart your phones were.'
         : 'Say no, or nothing, and it does not count. Nobody else is here to decide.'}</p>
-      <Countdown until={claim.until} of={CLAIM_ASK} now={now} label="Time to answer" />
+      <Countdown until={claim.until} of={askTime(state.game.settings.patchy)} now={now} label="Time to answer" />
+      <Going what={['answer']} />
       <div className="claim-answers">
         <HoldButton className="slab" onHeld={() => answer(true)}>Hold for yes</HoldButton>
         <button type="button" className="slab ink" onClick={() => answer(false)}>No, they did not</button>
@@ -163,7 +175,8 @@ export function JudgeSheet({ state, claim, now, onClose }: { state: StateMsg; cl
         <li>{claim.metres === null ? 'Nobody knows how far apart their phones were' : <>Their phones were about <b>{metres(claim.metres)}</b> apart</>}</li>
         {both && <li>{runner}’s phone was listening, and did not hear {hunter} right beside it. A pocket can block that.</li>}
       </ul>
-      <Countdown until={claim.until} of={CLAIM_JUDGE} now={now} label="Time to decide" />
+      <Countdown until={claim.until} of={judgeTime(state.game.settings.patchy)} now={now} label="Time to decide" />
+      <Going what={['judge']} />
       <div className="claim-answers two">
         <button type="button" className="slab ink" onClick={() => judge(true)}>Caught</button>
         <button type="button" className="slab ink" onClick={() => judge(false)}>Not caught</button>

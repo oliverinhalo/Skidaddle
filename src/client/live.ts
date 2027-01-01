@@ -166,7 +166,7 @@ let following = false;
 function tell() {
   const { state } = net.get();
   const now = net.now();
-  const view = following && state ? liveView(state, locator.get().me, net.live, now, now - Date.now()) : null;
+  const view = following && state ? liveView(state, locator.get().me, net.staleSince ? {} : net.live, now, now - Date.now()) : null;
   const float = canFloat && floats && !!view;
   if (float !== floating) {
     floating = float;

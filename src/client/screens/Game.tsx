@@ -23,6 +23,8 @@ import { clearNews, clearToasts, toast } from '../ui/kit';
 import { isDark } from '../sun';
 import { darkOutside, useTheme } from '../ui/theme';
 import { speak } from '../voice';
+import { bandFor, followSignal } from '../signal';
+import { useClock } from '../ui/format';
 import { followWitness } from '../witness';
 import { Lobby } from './Lobby';
 import { Mini } from './Mini';
@@ -73,6 +75,7 @@ export function Game({ state }: { state: StateMsg }) {
   useEffect(followWitness, []);
   useEffect(followBackground, []);
   useEffect(followAlarm, []);
+  useEffect(followSignal, []);
 
   // Location: asked for in the lobby, shared only while the game is running.
   useEffect(() => {
@@ -150,9 +153,21 @@ export function Game({ state }: { state: StateMsg }) {
       )}
       {map && <Mini map={map} state={state} />}
       {!game.practice && <TalkNews state={state} />}
-      {link === 'lost' && <div className="offline" role="alert">{running && playing && !game.practice && gps === 'ok' ? 'Reconnecting. Your route is kept for the replay.' : 'Reconnecting'}</div>}
+      <Band route={running && playing && !game.practice && gps === 'ok'} />
     </main>
   );
+}
+
+/** What is going on with the signal, for as long as something is. */
+function Band({ route }: { route: boolean }) {
+  const { link, unsent } = useNet();
+  return link === 'lost' || unsent.length > 0 ? <Signal route={route} /> : null;
+}
+function Signal({ route }: { route: boolean }) {
+  const snap = useNet();
+  const now = useClock(1000);
+  // It counts, and nobody wants to have that read out every second.
+  return <div className="offline" role="alert" aria-atomic="true" aria-live="polite">{bandFor(snap, Date.now(), now, route)}</div>;
 }
 export default Game;
 
@@ -222,6 +237,10 @@ function announce(e: GameEvent, s: StateMsg) {
       // With only a compass to go by, the needle is the news.
       if (s.you.role === 'hunter' && s.game.settings.compassOnly) return;
       return say(e.decoy ? 'Pinged! Hunters see you at your decoy.' : s.you.role === 'runner' ? 'Pinged! Hunters just got your position.' : 'New positions are in');
+    case 'found':
+      if (amReferee(s)) return;
+      play('ping');
+      return say(mine(e.id) ? 'Pinged! You had no signal the last time, so it was now.' : `${name(e.id)} has signal again, so here is their ping`);
     case 'ghosted':
       play('slip');
       return say(mine(e.id) ? 'You slipped that ping' : `${name(e.id)} slipped that ping`, 'runner');

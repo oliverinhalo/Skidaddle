@@ -1,8 +1,8 @@
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { type LatLng, bearing, distance } from '../../shared/geo';
-import { type Lead, type Ping, type PublicPlayer, type Role, type StateMsg, isReferee } from '../../shared/protocol';
-import { objectivesFor, vipOn } from '../../shared/settings';
+import { type ClientMsg, type Lead, type Ping, type PublicPlayer, type Role, type StateMsg, isReferee } from '../../shared/protocol';
+import { type Settings, objectivesFor, vipOn } from '../../shared/settings';
 import { edgeAt, lastCircle, offDistance, wayBack, zoneEdge } from '../../shared/zone';
 import { useBack } from '../back';
 import { Facing, leadCall, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
@@ -13,16 +13,18 @@ import { canFloat, floatOn, nextPingOf, setFloat, useMini } from '../live';
 import { locator, useMe } from '../location';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { Nearness } from '../near';
-import { net } from '../net';
+import { net, useNet } from '../net';
 import { controlPips, nearestOf, onIt } from '../objectives';
 import { isIOS, native } from '../platform';
 import { amReferee } from '../referee';
 import { friendFirst, friendsWaiting, mySide, sideOf, waitingPips } from '../rescue';
 import { liveFirst } from '../sights';
+import { act } from '../signal';
 import { myTeam, withMe } from '../teams';
 import { clock, metres, useClock } from '../ui/format';
+import { useSettings } from '../ui/held';
 import { Icon, type IconName } from '../ui/icons';
-import { Colours, Digits, Fold, HoldButton, IconButton, Segmented, Sheet, Toasts, letGo, springy, toast, useClearance, useDialog, wide } from '../ui/kit';
+import { Colours, Digits, Fold, HoldButton, IconButton, Segmented, Sheet, Toasts, Toggle, letGo, springy, toast, useClearance, useDialog, wide } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { canSpeak, setVoice, speak, voiceOn } from '../voice';
 import { BackgroundLine } from './Background';
@@ -92,6 +94,8 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const runner = you.role === 'runner';
   const byId = new Map(players.map((p) => [p.id, p]));
   const live = net.live;
+  /** When everyone was last seen, if that is not now. */
+  const seenAt = net.staleSince;
   const held = useHeld(now);
   const rescues = useRescues(now);
   const friends = runner ? friendsWaiting(state, me) : [];
@@ -157,8 +161,9 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     .filter((p) => p.id !== you.id && ((p.role !== 'out' && !(waiting && p.role === 'runner')) || pause?.help.includes(p.id)))
     .flatMap((p): Target[] => {
       const l = live[p.id];
-      if (l) return [{ p, at: { lat: l[0], lng: l[1] }, live: true, when: now }];
       const g = pings[p.id]?.[0];
+      // With no signal, this is where they were when there was some, unless they were pinged after that.
+      if (l && !(g && seenAt && g.at > seenAt)) return [{ p, at: { lat: l[0], lng: l[1] }, live: !seenAt, when: seenAt ?? now }];
       return g ? [{ p, at: g, live: false, when: g.at - g.age * 1000 }] : [];
     });
   const away = (at: LatLng) => (me ? distance(me, at) : Infinity);
@@ -168,8 +173,11 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   const team = players.filter((p) => !p.bot && sideOf(p) === you.role && p.id !== you.id && withMe(state, p)).length;
   const canCall = you.role !== 'out' && team > 0 && !pause;
+  /** My call for help, if it has not got through, and the one I have been told that about. */
+  const calling = useNet().unsent.find(({ m }) => m.t === 'pause' && m.help);
+  const [heardOut, setHeardOut] = useState(0);
   const mark = (at: LatLng) => {
-    if (!net.send({ t: 'mark', at })) return toast('No signal. Try again in a moment.');
+    if (!act({ t: 'mark', at }, 'No signal. Your spot goes out as soon as there is some.') || net.get().link !== 'open') return;
     play('back');
     toast(`Your spot is on ${game.teams ? 'your team’s' : you.role === 'hunter' ? 'the hunters’' : 'the runners’'} maps for 3 minutes`);
   };
@@ -258,7 +266,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     map.onTap = placing
       ? (at) => {
           if (placing === 'mark') mark(at);
-          else net.send({ t: 'decoy', at });
+          else act({ t: 'decoy', at });
           setPlacing(null);
         }
       : game.practice ? (at) => {
@@ -546,12 +554,13 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           nearest={foes[0] ?? null} lead={lead} me={me} now={now} onOpen={() => setPocket(false)}><PocketTalk state={state} /></Pocket>
       )}
       {open === 'menu' && <Menu state={state} onClose={() => setOpen(null)} />}
+      {calling && calling.n !== heardOut && !open && <NoHelp me={me} onClose={() => setHeardOut(calling.n)} />}
       {open === 'catch' && <CatchSheet state={state} now={now} onClose={() => setOpen(null)} />}
       {open === 'caught' && runner && (
         <Sheet title="Been caught?" onClose={() => setOpen(null)} className="tag-sheet">
           <p className="aside">Show this to the hunter who caught you.</p>
           <p className="tag-code">{you.tag}</p>
-          <HoldButton className="slab" onHeld={() => { net.send({ t: 'caught' }); setOpen(null); }}>Or hold to say you are caught</HoldButton>
+          <HoldButton className="slab" onHeld={() => { act({ t: 'caught' }); setOpen(null); }}>Or hold to say you are caught</HoldButton>
         </Sheet>
       )}
       {!pause && <ClaimSheets state={state} now={now} />}
@@ -677,9 +686,9 @@ function PausePanel({ state, me, bearingOf, onPick }: {
         })}
         {!pause.help.length && <p><b>Paused</b> {you.host || referee ? 'The clock, the pings and the zone are all waiting for you.' : `Stay where you are. ${keeper} will start the clock again.`}</p>}
       </div>
-      {helping && <button type="button" className="button" onClick={() => net.send({ t: 'ok' })}>I am OK now</button>}
+      {helping && <button type="button" className="button" onClick={() => act({ t: 'ok' })}>I am OK now</button>}
       {you.host || referee ? (
-        <button type="button" className="slab" onClick={() => net.send({ t: 'carryOn' })}>
+        <button type="button" className="slab" onClick={() => act({ t: 'carryOn' })}>
           {pause.help.length ? 'All safe, carry on' : 'Carry on'} <Icon name="play" size={22} />
         </button>
       ) : pause.help.length > 0 && <p className="paused-foot">{name(game.hostId)} will start the clock again when everyone is safe.</p>}
@@ -692,6 +701,7 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDec
   bearingOf: number; onDecoy: () => void; onCaught: () => void;
 }) {
   const { you, game } = state;
+  const waits = useWaits();
   const edge = me && game.live ? edgeAt(game.live, me, now) : null;
   return (
     <>
@@ -708,8 +718,8 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDec
       <div className="actions">
         <TalkKey state={state} small />
         {(game.settings.powerups > 0 || you.powerups.ghost + you.powerups.decoy > 0) && <>
-          <Power icon="ghost" name="Ghost" left={you.powerups.ghost} ready={you.armed === 'ghost'} disabled={!!you.armed} onClick={() => net.send({ t: 'ghost' })} />
-          <Power icon="decoy" name="Decoy" left={you.powerups.decoy} ready={you.armed === 'decoy'} disabled={!!you.armed} onClick={onDecoy} />
+          <Power icon="ghost" name="Ghost" left={you.powerups.ghost} ready={you.armed === 'ghost'} waits={waits('ghost')} disabled={!!you.armed} onClick={() => act({ t: 'ghost' })} />
+          <Power icon="decoy" name="Decoy" left={you.powerups.decoy} ready={you.armed === 'decoy'} waits={waits('decoy')} disabled={!!you.armed} onClick={onDecoy} />
         </>}
         <button type="button" className="button primary" disabled={hiding} onClick={onCaught}><Icon name="hand" /> Caught?</button>
       </div>
@@ -722,6 +732,7 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
   onPick: (at: LatLng) => void; onCatch: () => void;
 }) {
   const { you, game } = state;
+  const waits = useWaits();
   // Most were seen by the same ping, so its age is said once, and again only beside anyone it missed.
   const last = Math.max(0, ...targets.filter((t) => !t.live).map((t) => t.when));
   return (
@@ -746,7 +757,7 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
       <div className="actions">
         <TalkKey state={state} small />
         {you.powerups.scan > 0 && (
-          <Power icon="scan" name="Scan" left={you.powerups.scan} disabled={hiding} onClick={() => net.send({ t: 'scan' })} />
+          <Power icon="scan" name="Scan" left={you.powerups.scan} waits={waits('scan')} disabled={hiding} onClick={() => act({ t: 'scan' })} />
         )}
         <button type="button" className="button primary" disabled={hiding}
           onClick={() => (game.practice ? net.send({ t: 'catch' }) : onCatch())}>
@@ -757,13 +768,19 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
   );
 }
 
-function Power({ icon, name, left, ready, disabled, onClick }: {
-  icon: 'ghost' | 'decoy' | 'scan'; name: string; left: number; ready?: boolean; disabled: boolean; onClick: () => void;
+/** Whether something was tapped that still has to get through. */
+function useWaits() {
+  const { unsent } = useNet();
+  return (t: ClientMsg['t']) => unsent.some((u) => u.m.t === t);
+}
+
+function Power({ icon, name, left, ready, waits, disabled, onClick }: {
+  icon: 'ghost' | 'decoy' | 'scan'; name: string; left: number; ready?: boolean; waits: boolean; disabled: boolean; onClick: () => void;
 }) {
   return (
-    <button type="button" className={`power ${ready ? 'ready' : ''}`} disabled={disabled || left < 1} onClick={onClick}
-      aria-label={ready ? `${name} ready` : `${name}, ${left} left`}>
-      <Icon name={icon} /><span>{ready ? 'Ready' : name}</span>{!ready && <i>{left}</i>}
+    <button type="button" className={`power ${ready ? 'ready' : ''}`} disabled={disabled || waits || left < 1} onClick={onClick}
+      aria-label={ready ? `${name} ready` : waits ? `${name}, waiting for signal` : `${name}, ${left} left`}>
+      <Icon name={icon} /><span>{ready ? 'Ready' : waits ? 'Waiting' : name}</span>{!ready && !waits && <i>{left}</i>}
     </button>
   );
 }
@@ -868,6 +885,28 @@ function RoleReveal({ role, referee, startedAt, waits, now, objectives, vip, tea
   </>;
 }
 
+/** Nobody knows how poor the signal is until they are out there, so this can be changed at any time. */
+function Poor({ settings }: { settings: Settings }) {
+  const [s, set] = useSettings(settings);
+  return <Toggle label="Poor signal" hint="More time to answer, and nobody is caught out by a dead spot" value={s.patchy} onChange={(patchy) => set({ patchy })} />;
+}
+
+/** Somebody has asked for help, and nobody knows yet. */
+function NoHelp({ me, onClose }: { me: LatLng | null; onClose: () => void }) {
+  const at = me && `${me.lat.toFixed(5)},${me.lng.toFixed(5)}`;
+  return (
+    <Sheet title="Nobody knows yet" onClose={onClose} className="no-help">
+      <p>There is no signal here. Your call for help goes out as soon as there is some. If someone is hurt, call the emergency services now.</p>
+      {at && <>
+        <p className="aside">A text message often gets through when nothing else does. This one says where you are.</p>
+        {/* Both kinds of phone understand it written like this. */}
+        <a className="slab danger" href={`sms:?&body=${encodeURIComponent(`I need help. I am here: https://maps.google.com/?q=${at}`)}`}><Icon name="say" /> Text where you are</a>
+        <p className="spot">{at.replace(',', ', ')}</p>
+      </>}
+    </Sheet>
+  );
+}
+
 function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
   const { you, players, game } = state;
   const [sound, setSoundState] = useState(soundOn);
@@ -884,6 +923,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
       {!game.practice && (players.find((p) => p.id === you.id)?.startRole !== 'out' || amReferee(state)) && !game.pause?.help.includes(you.id) && <>
         <HoldButton className="slab danger help-button" onHeld={() => {
           onClose();
+          // If it does not get through, NoHelp comes up by itself.
           if (!net.send({ t: 'pause', help: true })) toast('No signal, so nobody was told. Call someone.', 'warn');
         }}>Hold if you need help</HoldButton>
         <p className="aside">This stops the game and shows everyone playing where you are.</p>
@@ -917,6 +957,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
         )}
       </div>
       {!game.practice && <RadioTools />}
+      {you.host && !game.practice && <Poor settings={game.settings} />}
       <Colours />
       <BackgroundLine state={state} />
       {/* Up to 50 people, so they wait until someone wants them. */}
@@ -939,9 +980,9 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
                 {you.host ? <button type="button" className="player-row" aria-expanded={picked === p.id} onClick={() => setPicked(picked === p.id ? null : p.id)}>{row}</button> : row}
                 <Fold open={picked === p.id}>
                   <div className="host-tools">
-                    <Segmented label={`Side for ${p.name}`} value={p.role} onChange={(role) => net.send({ t: 'role', id: p.id, role })}
+                    <Segmented label={`Side for ${p.name}`} value={p.role} onChange={(role) => act({ t: 'role', id: p.id, role })}
                       options={[{ value: 'runner', label: 'Runner' }, { value: 'hunter', label: 'Hunter' }, { value: 'out', label: 'Out' }]} />
-                    {p.id !== you.id && !p.bot && <button type="button" className="button" onClick={() => net.send({ t: 'kick', id: p.id })}>Remove</button>}
+                    {p.id !== you.id && !p.bot && <button type="button" className="button" onClick={() => act({ t: 'kick', id: p.id })}>Remove</button>}
                   </div>
                 </Fold>
               </li>
@@ -951,10 +992,10 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
       </section></Fold>
       <div className="menu-end">
         {you.host && !game.pause && (
-          <button type="button" className="button" onClick={() => { net.send({ t: 'pause' }); onClose(); }}>Pause</button>
+          <button type="button" className="button" onClick={() => { act({ t: 'pause' }); onClose(); }}>Pause</button>
         )}
         {you.host && (
-          <button type="button" className={`button ${sure === 'end' ? 'danger' : ''}`} onClick={() => (sure === 'end' ? net.send({ t: 'end' }) : setSure('end'))}>
+          <button type="button" className={`button ${sure === 'end' ? 'danger' : ''}`} onClick={() => (sure === 'end' ? act({ t: 'end' }) : setSure('end'))}>
             {sure === 'end' ? 'End it for everyone' : 'End game'}
           </button>
         )}

@@ -216,6 +216,8 @@ export interface GameView {
   settings: Settings;
   zone: Zone | null;
   live: ZoneState | null;
+  /** In a game on poor signal, the zone after this one, for a phone that has no signal by the time it comes. */
+  ahead?: ZoneState | null;
   hostId: string;
   startedAt: number;
   hideUntil: number;
@@ -262,6 +264,8 @@ export type GameEvent =
   | { kind: 'started' | 'released' | 'closing' | 'back' }
   /** `decoy` only to the runner who sent one, and nothing to a runner whose spot did not go out. */
   | { kind: 'pinged'; decoy?: true }
+  /** This runner had no signal at the last ping, and is on the map now that they do. For the hunters and the runner. */
+  | { kind: 'found'; id: string }
   /** `off` is whether they are somewhere that is off limits, and not outside the zone itself. */
   | { kind: 'outside'; off?: true }
   | { kind: 'exposed'; id: string; off?: true }
@@ -349,7 +353,9 @@ export interface Replay {
 
 export type ServerMsg =
   | StateMsg
-  | { t: 'welcome'; id: string; token: string }
+  /** `got` is the last of the numbered messages from this player that got through. See `Sent`. */
+  | { t: 'welcome'; id: string; token: string; got?: number }
+  | { t: 'got'; n: number }
   | { t: 'pos'; now: number; live: LivePositions }
   | { t: 'event'; e: GameEvent }
   | { t: 'error'; msg: string }
@@ -366,7 +372,10 @@ export type ServerMsg =
 
 export type ClientMsg =
   | { t: 'join'; name: string; hostKey?: string }
-  | { t: 'resume'; token: string }
+  /** `since` is the last line this phone has all of. */
+  | { t: 'resume'; token: string; since?: number }
+  /** Whether this phone's line is poor, so that it is sent less. */
+  | { t: 'line'; weak: boolean }
   | { t: 'leave' }
   | { t: 'name'; name: string }
   | { t: 'gps'; gps: Gps }
@@ -421,6 +430,37 @@ export type ClientMsg =
   | { t: 'grant'; id: string; ok: boolean }
   | { t: 'replay' };
 
+/**
+ * A message that has to get through is numbered, and is sent again until the server says it has it. The numbers only go up,
+ * so the server can tell when it gets one twice. `ago` is how many seconds it has waited for signal.
+ */
+export type Sent = ClientMsg & { n?: number; ago?: number };
+/** The most seconds that any message waits. */
+export const LONGEST_WAIT = 600;
+/** The most messages in one letter. */
+export const LETTER_PART = 40;
+
+/**
+ * Everything a phone has to say, in one request, for when there is too little signal to keep a line open. The answer has
+ * everything that it needs to know.
+ */
+export interface Letter {
+  loc?: { lat: number; lng: number; acc: number };
+  heard?: [beacon: string, dbm: number][];
+  steps?: Track;
+  sent?: Sent[];
+  since?: number;
+}
+export interface Answer {
+  state: StateMsg;
+  lines: Line[];
+  got: number;
+  /** The steps have arrived, up to this one. */
+  kept?: number;
+  /** What the server would not do, and why. */
+  problems: string[];
+}
+
 export interface Place extends LatLng {
   name: string;
   where: string;
@@ -459,6 +499,9 @@ export const CLAIM_RANGE = 15;
 /** How long a runner has to answer that, and how long whoever decides it has after that. */
 export const CLAIM_ASK = 20_000;
 export const CLAIM_JUDGE = 60_000;
+/** The same where signal comes and goes. */
+export const askTime = (patchy: boolean) => (patchy ? 60_000 : CLAIM_ASK);
+export const judgeTime = (patchy: boolean) => (patchy ? 120_000 : CLAIM_JUDGE);
 /** After one that came to nothing. Without a wait, naming people would be a way to find them. */
 export const CLAIM_WAIT = 30_000;
 /** Bluetooth at least this strong is two phones within about an arm's length or two, in dBm. */
