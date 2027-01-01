@@ -527,6 +527,32 @@ export class AccountStore extends DurableObject<Env> {
     );
   }
 
+  adjustFreePasses(email: string, change: number): boolean {
+    const sql = this.ctx.storage.sql;
+    const account = sql.exec<{ id: string }>(
+      'SELECT id FROM accounts WHERE lower(email) = lower(?) AND verified = 1', email,
+    ).toArray()[0];
+    if (!account) return false;
+    if (change > 0) {
+      for (let i = 0; i < change; i++) {
+        sql.exec(
+          'INSERT INTO host_passes (id, account_id, source, created_at) VALUES (?, ?, \'admin-free\', ?)',
+          `admin:${account.id}:${crypto.randomUUID()}`, account.id, Date.now(),
+        );
+      }
+    } else if (change < 0) {
+      for (let i = 0; i < -change; i++) {
+        sql.exec(
+          `DELETE FROM host_passes WHERE id = (
+             SELECT id FROM host_passes WHERE account_id = ? AND source = 'admin-free' AND used_game_id IS NULL
+             ORDER BY created_at DESC, id DESC LIMIT 1
+           )`, account.id,
+        );
+      }
+    }
+    return true;
+  }
+
   adminStats() {
     const sql = this.ctx.storage.sql;
     return {

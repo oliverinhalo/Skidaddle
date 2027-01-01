@@ -165,6 +165,27 @@ export default function Admin() {
               <span className="who"><b>{it.name}</b><small>{it.email}</small>
                 <small>{[it.lifetime > 0 && 'Lifetime pass', it.paidGamePasses > 0 && passes(it.paidGamePasses, 'bought'),
                   it.gamePasses - it.paidGamePasses > 0 && passes(it.gamePasses - it.paidGamePasses, 'free')].filter(Boolean).join(', ') || 'Cannot host'}</small></span>
+              <span className="admin-pass-controls" aria-label={`Single-game passes for ${it.name}`}>
+                <button type="button" className="text-button" disabled={granting || it.gamePasses - it.paidGamePasses <= 0}
+                  onClick={async () => {
+                    if (granting || it.gamePasses - it.paidGamePasses <= 0) return;
+                    setGranting(true);
+                    try {
+                      await request('/api/admin/game-passes', { method: 'POST', body: JSON.stringify({ email: it.email, change: -1 }) });
+                      setFound((all) => all?.map((item) => item.email === it.email ? { ...item, gamePasses: item.gamePasses - 1 } : item) ?? null);
+                    } catch (error) { failed(error); } finally { setGranting(false); }
+                  }}>−</button>
+                <b>{it.gamePasses}</b>
+                <button type="button" className="text-button" disabled={granting}
+                  onClick={async () => {
+                    if (granting) return;
+                    setGranting(true);
+                    try {
+                      await request('/api/admin/game-passes', { method: 'POST', body: JSON.stringify({ email: it.email, change: 1 }) });
+                      setFound((all) => all?.map((item) => item.email === it.email ? { ...item, gamePasses: item.gamePasses + 1 } : item) ?? null);
+                    } catch (error) { failed(error); } finally { setGranting(false); }
+                  }}>+</button>
+              </span>
               {!it.lifetime && sure !== it.email && (
                 <button type="button" className="text-button" aria-label={`Give ${it.name} a lifetime pass`} disabled={granting} onClick={() => void give(it.email, it.name)}>Give lifetime</button>
               )}
