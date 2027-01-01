@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { Replay, StateMsg } from '../../shared/protocol';
-import { ACCOUNT_TITLE, HOST_PASSES, LEGAL_CONSENT_ERROR, LEGAL_LINKS, SITE_NAME, type HostPass, formatPrice } from '../../shared/vars';
+import { ACCOUNT_TITLE, HOST_PASSES, LEGAL_CONSENT_ERROR, LEGAL_LINKS, type HostPass, formatPrice } from '../../shared/vars';
 import { refreshAccount, updateAccount, useAccount, type AccountInfo } from '../account';
 import { SERVER } from '../platform';
 import { Icon } from '../ui/icons';
@@ -30,24 +30,6 @@ interface RunSummary {
 
 const ArchivedRun = lazy(() => import('./ArchivedRun'));
 
-interface Stats {
-  access: { day: string; source: string; device: string; count: number }[];
-  modes: { day: string; mode: string; count: number }[];
-  accounts: number;
-  paymentsReady: boolean;
-  payments: { id: string; email: string; kind: string; amount: number; createdAt: number; paidAt: number | null }[];
-  signups: { day: string; count: number }[];
-  prices: { game: number; lifetime: number };
-}
-
-interface AdminAccount {
-  name: string;
-  email: string;
-  lifetime: number;
-  gamePasses: number;
-  paidGamePasses: number;
-}
-
 // Kept for the life of the page so reopening the sheet refreshes quietly instead of flashing empty.
 const runCache = new Map<string, RunSummary[]>();
 let leadersCache: BoardRow[] | null = null;
@@ -55,8 +37,6 @@ let leadersCache: BoardRow[] | null = null;
 type PaymentStatus = 'paid' | 'pending' | 'failed';
 type PaymentState = 'checking' | 'confirmed' | 'failed' | 'timedOut';
 
-const accessSource = (source: string) => source === 'internal' ? `Within ${SITE_NAME}`
-  : source === 'direct' ? 'Direct or unknown' : source === 'search' ? 'Search engine' : source;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${SERVER}${path}`, {
@@ -96,17 +76,6 @@ export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = f
   const [runs, setRuns] = useState<RunSummary[] | null>(() => account ? runCache.get(account.id) ?? null : null);
   const [pickedRun, setPickedRun] = useState<{ state: StateMsg; replay: Replay } | null>(null);
   const [removingRun, setRemovingRun] = useState<string | null>(null);
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [loadingStats, setLoadingStats] = useState(false);
-  const [granting, setGranting] = useState(false);
-  const [prices, setPrices] = useState<{ game: number; lifetime: number } | null>(null);
-  const [savingPrices, setSavingPrices] = useState(false);
-  const [accountSearch, setAccountSearch] = useState('');
-  const [accountResultsQuery, setAccountResultsQuery] = useState('');
-  const [accountResults, setAccountResults] = useState<AdminAccount[] | null>(null);
-  const [accountNextOffset, setAccountNextOffset] = useState<number | null>(null);
-  const [searchingAccounts, setSearchingAccounts] = useState(false);
-  const [revokingEmail, setRevokingEmail] = useState<string | null>(null);
   const [buyingPass, setBuyingPass] = useState<'game' | 'lifetime' | null>(null);
   const [publicPrices, setPublicPrices] = useState<{ game: number; lifetime: number } | null>(null);
   const [email, setEmail] = useState('');
@@ -116,7 +85,6 @@ export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = f
   const [newPassword, setNewPassword] = useState('');
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState('');
-  const [grant, setGrant] = useState('');
   const [creating, setCreating] = useState(false);
   const [authStep, setAuthStep] = useState<'form' | 'verify' | 'forgot' | 'reset'>('form');
   const [starting, setStarting] = useState(false);
@@ -299,113 +267,6 @@ export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = f
     setProblem('');
   };
 
-  const admin = async () => {
-    if (loadingStats) return;
-    setLoadingStats(true);
-    try {
-      const [nextStats, nextPrices] = await Promise.all([
-        request<Stats>('/api/admin/stats'),
-        request<{ game: number; lifetime: number }>('/api/admin/prices'),
-      ]);
-      setStats(nextStats);
-      setPrices(nextPrices);
-      setProblem('');
-    } catch (error) {
-      setProblem((error as Error).message);
-    } finally {
-      setLoadingStats(false);
-    }
-  };
-
-  const savePrices = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!prices || savingPrices) return;
-    setSavingPrices(true);
-    try {
-      const next = await request<{ game: number; lifetime: number }>('/api/admin/prices', {
-        method: 'POST', body: JSON.stringify(prices),
-      });
-      setPrices(next);
-      toast('Prices updated.');
-    } catch (error) {
-      setProblem((error as Error).message);
-    } finally {
-      setSavingPrices(false);
-    }
-  };
-
-  const addGrant = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (granting) return;
-    setGranting(true);
-    try {
-      const targetEmail = grant.trim().toLowerCase();
-      await request('/api/admin/grant', { method: 'POST', body: JSON.stringify({ email: targetEmail }) });
-      setGrant('');
-      setAccountResults((current) => current?.map((result) => result.email === targetEmail
-        ? { ...result, lifetime: 1 }
-        : result) ?? null);
-      toast('Lifetime access granted.');
-    } catch (error) {
-      setProblem((error as Error).message);
-    } finally {
-      setGranting(false);
-    }
-  };
-
-  const searchAccounts = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setProblem('');
-    setSearchingAccounts(true);
-    const query = accountSearch.trim();
-    try {
-      const result = await request<{ accounts: AdminAccount[]; nextOffset: number | null }>(
-        `/api/admin/accounts?q=${encodeURIComponent(query)}`,
-      );
-      setAccountResults(result.accounts);
-      setAccountNextOffset(result.nextOffset);
-      setAccountResultsQuery(query);
-    } catch (error) {
-      setProblem((error as Error).message);
-    } finally {
-      setSearchingAccounts(false);
-    }
-  };
-
-  const loadMoreAccounts = async () => {
-    if (accountNextOffset === null) return;
-    setProblem('');
-    setSearchingAccounts(true);
-    try {
-      const result = await request<{ accounts: AdminAccount[]; nextOffset: number | null }>(
-        `/api/admin/accounts?q=${encodeURIComponent(accountResultsQuery)}&offset=${accountNextOffset}`,
-      );
-      setAccountResults((current) => [...(current ?? []), ...result.accounts]);
-      setAccountNextOffset(result.nextOffset);
-    } catch (error) {
-      setProblem((error as Error).message);
-    } finally {
-      setSearchingAccounts(false);
-    }
-  };
-
-  const revokeAccountAccess = async (target: AdminAccount) => {
-    if (!window.confirm(`Revoke all unused hosting passes from ${target.name} (${target.email})?`)) return;
-    setProblem('');
-    setRevokingEmail(target.email);
-    try {
-      await request('/api/admin/revoke', { method: 'POST', body: JSON.stringify({ email: target.email }) });
-      toast('Unused hosting access revoked.');
-      setAccountResults((current) => current?.map((result) => result.email === target.email
-        ? { ...result, lifetime: 0, gamePasses: 0, paidGamePasses: 0 }
-        : result) ?? null);
-    } catch (error) {
-      setProblem((error as Error).message);
-    } finally {
-      setRevokingEmail(null);
-    }
-  };
-
   const buyPass = async (pass: HostPass) => {
     if (!payAgree) return setProblem(LEGAL_CONSENT_ERROR);
     setProblem('');
@@ -523,7 +384,7 @@ export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = f
             runCache.clear();
             updateAccount(null);
             setRuns(null);
-            setStats(null);
+
             setCurrentPassword('');
             setNewPassword('');
             setPasswordProblem('');
@@ -654,102 +515,6 @@ export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = f
         </ol> : <p className="aside">No saved runs yet. Players who leave replay saving on receive a replay; anyone who opts out is anonymous and their route is excluded.</p>}
       </section>
 
-      {account && <section>
-        <button type="button" className="menu-row" aria-expanded={!!stats} onClick={() => stats ? setStats(null) : void admin()}>
-          {account.admin ? '' : 'Admin access required · '}
-          {loadingStats ? 'Loading admin panel…' : 'Admin panel'} <Icon name="chevron" turn={stats ? 180 : 0} />
-        </button>
-        {stats && <>
-          <p className="aside">{stats.accounts} verified accounts. Lifetime and single-game hosting passes are available; creating accounts and joining games are free.</p>
-          {prices && <form className="account-grant" onSubmit={savePrices}>
-            <h4>Hosting prices</h4>
-            <label className="field"><span>Single-game price (pence)</span>
-              <input type="number" min={0} max={100000} step={1} value={prices.game}
-                onChange={(e) => setPrices({ ...prices, game: Number(e.target.value) })} required />
-            </label>
-            <label className="field"><span>Lifetime price (pence)</span>
-              <input type="number" min={0} max={100000} step={1} value={prices.lifetime}
-                onChange={(e) => setPrices({ ...prices, lifetime: Number(e.target.value) })} required />
-            </label>
-            <button className="button" disabled={savingPrices}>{savingPrices ? 'Saving…' : 'Save prices'}</button>
-          </form>}
-          <form className="account-grant" onSubmit={addGrant}>
-            <label className="field"><span>Grant lifetime access by email</span>
-              <input value={grant} onChange={(e) => setGrant(e.target.value)} type="email" required />
-            </label>
-            <button className="button" disabled={granting}>{granting ? 'Granting…' : 'Grant free pass'}</button>
-          </form>
-          <form className="account-search" role="search" onSubmit={searchAccounts}>
-            <label className="field"><span>Find verified accounts by name or email</span>
-              <input type="search" value={accountSearch} onChange={(e) => setAccountSearch(e.target.value)}
-                maxLength={100} placeholder="Leave blank to view everyone" />
-            </label>
-            <button className="button" disabled={searchingAccounts}>
-              {searchingAccounts ? 'Searching…' : accountSearch.trim() ? 'Search accounts' : 'View all accounts'}
-            </button>
-          </form>
-          {accountResults && <ul className="admin-accounts" aria-live="polite">
-            {accountResults.length ? accountResults.map((result) => (
-              <li key={result.email}>
-                <span className="admin-account-details"><b>{result.name}</b><small>{result.email}</small></span>
-                <span className="admin-account-passes">
-                  {result.lifetime > 0 && <small className="admin-pass admin-pass-lifetime">Lifetime</small>}
-                  {result.paidGamePasses > 0 && <small className="admin-pass admin-pass-purchased">
-                    {result.paidGamePasses} purchased game pass{result.paidGamePasses === 1 ? '' : 'es'}
-                  </small>}
-                  {result.gamePasses - result.paidGamePasses > 0 && <small className="admin-pass admin-pass-free">
-                    {result.gamePasses - result.paidGamePasses} free game pass{result.gamePasses - result.paidGamePasses === 1 ? '' : 'es'}
-                  </small>}
-                  {!result.lifetime && result.gamePasses === 0 && <small className="admin-pass admin-pass-none">No hosting access</small>}
-                  {!result.lifetime && <button type="button" className="text-button admin-revoke"
-                    disabled={granting} onClick={async () => {
-                      setGranting(true);
-                      try {
-                        await request('/api/admin/grant', { method: 'POST', body: JSON.stringify({ email: result.email }) });
-                        setAccountResults((current) => current?.map((item) => item.email === result.email ? { ...item, lifetime: 1 } : item) ?? null);
-                        toast(`Lifetime access granted to ${result.name}.`);
-                      } catch (error) {
-                        setProblem((error as Error).message);
-                      } finally {
-                        setGranting(false);
-                      }
-                    }}>Add lifetime pass</button>}
-                  {(result.lifetime > 0 || result.gamePasses > 0) && <button type="button" className="text-button admin-revoke"
-                    disabled={revokingEmail === result.email} onClick={() => void revokeAccountAccess(result)}>
-                    {revokingEmail === result.email ? 'Revoking…' : 'Revoke access'}
-                  </button>}
-                </span>
-              </li>
-            )) : <li className="aside">No verified accounts found.</li>}
-            {accountNextOffset !== null && <li className="admin-load-more">
-              <button type="button" className="text-button" disabled={searchingAccounts} onClick={() => void loadMoreAccounts()}>
-                {searchingAccounts ? 'Loading…' : 'Load more accounts'}
-              </button>
-            </li>}
-          </ul>}
-          <h4>Weekly report</h4>
-          <p className="aside">Signups, games and revenue from the last seven days are emailed to the admin every Monday.</p>
-          <ol className="account-stats">
-            <li><span>Signups · last 7 days</span><b>{stats.signups.reduce((total, row) => total + row.count, 0)}</b></li>
-            <li><span>Paid hosting · all time</span><b>£{(stats.payments.reduce((total, payment) => total + payment.amount, 0) / 100).toFixed(2)}</b></li>
-          </ol>
-          <h4>Paid lifetime passes</h4>
-          {stats.payments.filter((payment) => payment.kind === 'lifetime').length ? <ol className="account-stats">
-            {stats.payments.filter((payment) => payment.kind === 'lifetime').map((payment) => (
-              <li key={payment.id}><span>{payment.email} · {new Date(payment.createdAt).toLocaleDateString()}</span><b>£{(payment.amount / 100).toFixed(2)}</b></li>
-            ))}
-          </ol> : <p className="aside">No paid lifetime passes yet.</p>}
-          <h4>Where visits come from</h4>
-          <p className="aside">Each count is a page load. Within {SITE_NAME} means a link from another page here; direct or unknown means the browser sent no referrer. Devices are estimated from the browser.</p>
-          <ol className="account-stats">{stats.access.slice(0, 20).map((row, i) =>
-            <li key={`${row.day}-${row.source}-${row.device}-${i}`}><span>{row.day} · {accessSource(row.source)} · {row.device}</span><b>{row.count}</b></li>)}</ol>
-          <h4>Game modes</h4>
-          <p className="aside">Completed games counted once per mode, by day.</p>
-          <ol className="account-stats">{stats.modes.length ? stats.modes.slice(0, 20).map((row, i) =>
-            <li key={`${row.day}-${row.mode}-${i}`}><span>{row.day} · {row.mode}</span><b>{row.count}</b></li>)
-            : <li className="aside">No completed mode data yet.</li>}</ol>
-        </>}
-      </section>}
       {pickedRun && <Suspense fallback={<Sheet title="Loading replay" onClose={() => setPickedRun(null)}><p className="aside">Loading the map…</p></Sheet>}>
         <ArchivedRun run={pickedRun} onClose={() => setPickedRun(null)} />
       </Suspense>}
