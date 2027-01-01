@@ -243,6 +243,11 @@ it('tells browsers what a page may load, and nobody else may show it or read fro
     expect(policy).toContain("default-src 'self'");
     expect(policy).toContain("frame-ancestors 'none'");
     expect(policy.match(/script-src [^;]*/)![0]).not.toMatch(/unsafe|\*|data:/);
+    // The word that lets a script in is a new one for every page, and no page gives it away.
+    const again = await fetch(SITE + path);
+    const word = (it: string) => it.match(/'nonce-([\w-]{36})'/)![1];
+    expect(word(again.headers.get('content-security-policy')!)).not.toBe(word(policy));
+    expect(await again.text()).not.toContain('nonce');
     expect(headers.get('x-content-type-options')).toBe('nosniff');
     expect(headers.get('access-control-allow-origin')).toBeNull();
   }

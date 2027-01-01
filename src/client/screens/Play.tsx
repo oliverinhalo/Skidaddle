@@ -1,7 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { type LatLng, bearing, distance } from '../../shared/geo';
-import { type Lead, type Ping, type PublicPlayer, type Role, type StateMsg } from '../../shared/protocol';
+import { type Lead, type Ping, type PublicPlayer, type Role, type StateMsg, isReferee } from '../../shared/protocol';
 import { objectivesFor, vipOn } from '../../shared/settings';
 import { edgeAt, lastCircle, offDistance, wayBack, zoneEdge } from '../../shared/zone';
 import { useBack } from '../back';
@@ -16,6 +16,7 @@ import { Nearness } from '../near';
 import { net } from '../net';
 import { controlPips, nearestOf, onIt } from '../objectives';
 import { isIOS, native } from '../platform';
+import { amReferee } from '../referee';
 import { friendFirst, friendsWaiting, mySide, sideOf, waitingPips } from '../rescue';
 import { liveFirst } from '../sights';
 import { myTeam, withMe } from '../teams';
@@ -30,6 +31,7 @@ import { Compass, LeadReadout, NO_PING } from './Compass';
 import { Latecomer } from './Latecomer';
 import { ObjectiveLine, useHeld } from './objectives';
 import { CaughtScreen, FreeScreen, RescueLine, useRescues } from './Rescue';
+import { RefereePanel } from './Referee';
 import { useSoundWarning } from './Sound';
 import { Asks, PocketTalk, RadioTools, TalkKey, TalkSheet, TalkTools, useTalking } from './Talk';
 import './play.css';
@@ -70,6 +72,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const [dial, setDial] = useState(false);
   /** Caught, but a friend can still set me free. */
   const waiting = you.role === 'out' && mySide(state) === 'runner';
+  const referee = amReferee(state);
   const safe = you.safeUntil !== null && you.safeUntil > now;
   const [seenFree, setSeenFree] = useState(false);
   // A pause, or a spot to choose, needs the map for a moment.
@@ -451,7 +454,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
               <b><Digits label={hiding ? 'Head start' : 'Time left'}>{clock(deadline - now)}</Digits></b>
             </div>
             <div className="side">
-              <h1 className={`side-chip side-${you.role}`}>{you.role === 'hunter' ? 'Hunter' : runner ? (game.vip === you.id ? 'VIP' : 'Runner') : waiting ? 'Caught' : 'Watching'}</h1>
+              <h1 className={`side-chip side-${you.role}`}>{you.role === 'hunter' ? 'Hunter' : runner ? (game.vip === you.id ? 'VIP' : 'Runner') : waiting ? 'Caught' : referee ? 'Referee' : 'Watching'}</h1>
               <small>{pause ? 'Paused' : hiding ? 'Head start' : settling ? 'Settling a catch' : `${left} runner${left === 1 ? '' : 's'} left`}</small>
             </div>
             {/* Only whichever comes first. The map shows the zone closing. */}
@@ -492,7 +495,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           label={step === 'zone' ? 'Show the whole zone' : step === 'ahead' ? 'Turn the map with me' : 'Follow me'}
           onClick={() => (step === 'zone' ? showZone() : keepUp(step))} />}
         {!covered && !tight && <IconButton icon="frame" label="Show the whole zone" onClick={showZone} />}
-        {!covered && !tight && <IconButton icon={follow === 'ahead' ? 'arrow' : 'target'} className={follow ? 'on' : ''}
+        {!covered && !tight && (me || !referee) && <IconButton icon={follow === 'ahead' ? 'arrow' : 'target'} className={follow ? 'on' : ''}
           label={!follow ? 'Follow me' : follow === 'centre' ? 'Turn the map with me' : 'Keep north at the top'}
           onClick={() => keepUp(follow === 'centre' ? 'ahead' : 'centre')} />}
         {(me || you.role !== 'out') && !mapNeeded && !caughtOn && !freeOn && <IconButton icon="compass" className={dialOn ? 'on' : ''} label={dialOn ? 'Back to the map' : 'Compass'} onClick={() => setDial(!dial)} />}
@@ -521,18 +524,20 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
         ) : you.role === 'hunter' ? (
           <HunterPanel state={state} me={me} now={now} targets={runners} hiding={hiding} bearingOf={up}
             onPick={(at) => { setFollow(false); setDial(false); map.goTo(at, 16.5); }} onCatch={() => setOpen('catch')} />
+        ) : referee ? (
+          <RefereePanel state={state} me={me} now={now} bearingOf={up} onPick={(at) => { setFollow(false); setDial(false); map.goTo(at, 16.5); }} />
         ) : (
           <p className="watching">{waiting && game.teams ? <><b>{friendsFree} of your team {friendsFree === 1 ? 'is' : 'are'} still free.</b> <span>If everyone is caught, your team is out.</span></> : waiting ? <><b>{left} runner{left === 1 ? ' is' : 's are'} still free.</b> <span>If everyone is caught, the hunters win.</span></>
             : players.find((p) => p.id === you.id)?.startRole === 'out'
             ? `This game started without you. ${you.host ? 'Give yourself a side in the menu' : `${byId.get(game.hostId)?.name ?? 'The host'} can give you a side`}, and the map comes alive.`
             : 'You are out of this one. Watch the hunt from here.'}</p>
         )}
-        {you.role === 'out' && <TalkKey state={state} />}
+        {you.role === 'out' && !referee && <TalkKey state={state} />}
         </>}
       </div>
 
       {!pause && deadline - now < 11_500 && <LastSeconds at={deadline} ground={map.ground} />}
-      <RoleReveal role={mySide(state)} startedAt={game.startedAt} waits={game.hideUntil > now} now={now} objectives={objectivesFor(game.settings)}
+      <RoleReveal role={mySide(state)} referee={referee} startedAt={game.startedAt} waits={game.hideUntil > now} now={now} objectives={objectivesFor(game.settings)}
         vip={vipOn(game.settings) ? (game.vip === you.id ? 'you' : byId.get(game.vip!)?.name ?? 'someone') : undefined}
         team={myTeam(state)?.name} against={game.teams?.list[game.teams.hunting].name} />
       {(open === 'team' || open === 'all') && <TalkSheet state={state} start={open} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
@@ -652,6 +657,8 @@ function PausePanel({ state, me, bearingOf, onPick }: {
   const pause = game.pause!;
   const name = (id: string) => players.find((p) => p.id === id)?.name ?? 'Someone';
   const helping = pause.help.includes(you.id);
+  const referee = amReferee(state);
+  const keeper = name(players.find((p) => p.id === pause.by && isReferee(p, game.phase))?.id ?? game.hostId);
   const others = pause.help.filter((id) => id !== you.id);
   return (
     <div className={`paused ${pause.help.length ? 'help' : ''}`}>
@@ -668,10 +675,10 @@ function PausePanel({ state, me, bearingOf, onPick }: {
             </button>
           );
         })}
-        {!pause.help.length && <p><b>Paused</b> {you.host ? 'The clock, the pings and the zone are all waiting for you.' : `Stay where you are. ${name(game.hostId)} will start the clock again.`}</p>}
+        {!pause.help.length && <p><b>Paused</b> {you.host || referee ? 'The clock, the pings and the zone are all waiting for you.' : `Stay where you are. ${keeper} will start the clock again.`}</p>}
       </div>
       {helping && <button type="button" className="button" onClick={() => net.send({ t: 'ok' })}>I am OK now</button>}
-      {you.host ? (
+      {you.host || referee ? (
         <button type="button" className="slab" onClick={() => net.send({ t: 'carryOn' })}>
           {pause.help.length ? 'All safe, carry on' : 'Carry on'} <Icon name="play" size={22} />
         </button>
@@ -819,8 +826,8 @@ function LastSeconds({ at, ground }: { at: number; ground: HTMLElement }) {
 
 const REVEAL = 4200;
 
-function RoleReveal({ role, startedAt, waits, now, objectives, vip, team, against }: {
-  role: Role; startedAt: number; waits: boolean; now: number; objectives: number; vip?: string; team?: string; against?: string;
+function RoleReveal({ role, referee, startedAt, waits, now, objectives, vip, team, against }: {
+  role: Role; referee: boolean; startedAt: number; waits: boolean; now: number; objectives: number; vip?: string; team?: string; against?: string;
 }) {
   const [shown, setShown] = useState<{ role: Role; turned: boolean } | null>(null);
   const last = useRef<Role | null>(null);
@@ -829,17 +836,18 @@ function RoleReveal({ role, startedAt, waits, now, objectives, vip, team, agains
     const first = before === null;
     const changed = last.current !== role;
     last.current = role;
-    if (role === 'out' || !changed || (first && now - startedAt > REVEAL)) return;
+    if ((role === 'out' && !referee) || !changed || (first && now - startedAt > REVEAL)) return;
     setShown({ role, turned: !first && before !== 'out' });
     const id = setTimeout(() => setShown(null), REVEAL);
     return () => clearTimeout(id);
   }, [role]);
   const hunter = shown?.role === 'hunter';
   const precious = vip === 'you' && !hunter;
-  const lead = `${shown?.turned ? 'Now you are' : 'You are'} ${precious ? 'the' : 'a'}`;
-  const what = hunter ? 'Hunter' : precious ? 'VIP' : 'Runner';
+  const judge = shown?.role === 'out';
+  const lead = `${shown?.turned ? 'Now you are' : 'You are'} ${precious || judge ? 'the' : 'a'}`;
+  const what = judge ? 'Referee' : hunter ? 'Hunter' : precious ? 'VIP' : 'Runner';
   const sides = team && (hunter ? `You are with ${team}. ` : `You are with ${team}, up against ${against}. `);
-  const how = (sides ?? '') + (objectives
+  const how = judge ? 'You see everyone, and nobody sees you. Talk to them all, and stop the game if you have to.' : (sides ?? '') + (objectives
     ? hunter ? `Catch them all, or keep them from their ${objectives === 1 ? 'objective' : `${objectives} objectives`} until time is up.`
       : `Reach ${objectives === 1 ? 'the objective' : `all ${objectives} objectives`} before time is up, and do not get caught.`
     : !hunter ? 'Get away, stay in the zone, outlast the clock.' : shown?.turned ? 'Go and get the rest of them.' : waits ? 'Wait for the signal, then catch them all.' : 'Catch them all before time is up.')
@@ -869,11 +877,11 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
   const [sure, setSure] = useState<'end' | 'leave' | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
-  const order: Record<Role, number> = { runner: 0, hunter: 1, out: 2 };
+  const order = (p: PublicPlayer) => (isReferee(p, game.phase) ? 3 : { runner: 0, hunter: 1, out: 2 }[p.role]);
   return (
     <Sheet title="Menu" onClose={onClose}>
       {/* First, because nobody should have to look for it. */}
-      {!game.practice && players.find((p) => p.id === you.id)?.startRole !== 'out' && !game.pause?.help.includes(you.id) && <>
+      {!game.practice && (players.find((p) => p.id === you.id)?.startRole !== 'out' || amReferee(state)) && !game.pause?.help.includes(you.id) && <>
         <HoldButton className="slab danger help-button" onHeld={() => {
           onClose();
           if (!net.send({ t: 'pause', help: true })) toast('No signal, so nobody was told. Call someone.', 'warn');
@@ -919,12 +927,12 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
         {!game.practice && <p className="aside">To join, use the code <b className="code">{game.code}</b></p>}
         {you.host && <p className="hint">Tap a player to change their side or remove them.</p>}
         <ul className="players in-game">
-          {[...players].sort((a, b) => order[a.role] - order[b.role] || (a.team ?? 0) - (b.team ?? 0)).map((p) => {
+          {[...players].sort((a, b) => order(a) - order(b) || (a.team ?? 0) - (b.team ?? 0)).map((p) => {
             const about = [game.teams?.list[p.team!]?.name, p.bot ? 'Bot' : !p.online ? 'Offline' : p.lost ? 'Signal lost' : p.catches ? `${p.catches} caught` : '', p.battery !== null && `Battery ${p.battery}%`].filter(Boolean).join(', ');
             const row = <>
-              <i className={`mark ${p.role}`} />
+              <i className={`mark ${isReferee(p, game.phase) ? 'referee' : p.role}`} />
               <span className="who"><b>{p.name}{p.id === you.id && ' (you)'}</b>{about && <small>{about}</small>}</span>
-              <span className={`pin side-${p.role}`}>{p.waiting ? 'Caught' : p.role === 'out' ? 'Out' : p.role === 'hunter' ? 'Hunter' : p.id === game.vip ? 'VIP' : 'Runner'}</span>
+              <span className={`pin side-${p.role}`}>{p.waiting ? 'Caught' : isReferee(p, game.phase) ? 'Referee' : p.role === 'out' ? 'Out' : p.role === 'hunter' ? 'Hunter' : p.id === game.vip ? 'VIP' : 'Runner'}</span>
             </>;
             return (
               <li key={p.id}>

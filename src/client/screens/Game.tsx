@@ -16,6 +16,7 @@ import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
 import { endCall } from '../objectives';
 import { SERVER, native } from '../platform';
+import { amReferee } from '../referee';
 import { amWaiting, isNews, mySide } from '../rescue';
 import { standingLine, standings, withMe } from '../teams';
 import { clearNews, clearToasts, toast } from '../ui/kit';
@@ -207,7 +208,7 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'paused':
       play('alert');
       // The panel says the same to anyone looking at the screen.
-      return mine(e.id) ? undefined : notify(e.help ? `${name(e.id)} needs help. The game has stopped.` : 'The host paused the game');
+      return mine(e.id) ? undefined : notify(e.help ? `${name(e.id)} needs help. The game has stopped.` : `${name(e.id)} paused the game`);
     case 'resumed':
       play('go');
       return say('The game is back on');
@@ -215,6 +216,8 @@ function announce(e: GameEvent, s: StateMsg) {
       play('back');
       return say(mine(e.id) ? 'Glad you are OK' : `${name(e.id)} is OK`);
     case 'pinged':
+      // Nothing new to a referee, who sees everyone all the time.
+      if (amReferee(s)) return;
       play('ping');
       // With only a compass to go by, the needle is the news.
       if (s.you.role === 'hunter' && s.game.settings.compassOnly) return;
@@ -337,7 +340,7 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'ended': {
       const me = s.players.find((p) => p.id === s.you.id);
       const side = me?.startRole === 'hunter' ? 'hunters' : 'runners';
-      play(side === e.winner ? 'win' : 'lose');
+      play(side === e.winner || amReferee(s) ? 'win' : 'lose');
       const line = s.game.teams ? ` ${standingLine(standings(s))}.` : '';
       const text = line.length > 2 ? `${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}` : endCall(s.game, s.players);
       notify(text);

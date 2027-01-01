@@ -53,6 +53,7 @@ import {
   TOUCH_DBM,
   TRAIL_PART,
   type Waiting,
+  isReferee,
   newest,
 } from '../shared/protocol';
 import { DEFAULTS, type Settings, huntersFor, infectionOn, mergeSettings, objectivesFor, rescueOn, vipOn } from '../shared/settings';
@@ -204,7 +205,7 @@ export interface Speech extends Omit<Line, 'text' | 'said'> {
 }
 
 /** What is kept of someone whose phone was asleep when the next round was set up. */
-type Away = Pick<Player, 'id' | 'token' | 'name' | 'points' | 'hunts' | 'team'>;
+type Away = Pick<Player, 'id' | 'token' | 'name' | 'points' | 'hunts' | 'team' | 'pin'>;
 
 export interface GameData {
   code: string;
@@ -581,7 +582,7 @@ export class Game {
   private passHost(from: string) {
     const here = this.d.players.filter((p) => p.id !== from && p.online && !p.bot);
     // Never a latecomer while the game is on: the host can give out sides, and so see people.
-    const next = here.find((p) => this.tookPart(p)) ?? (this.running ? null : here[0]);
+    const next = here.find((p) => this.insider(p)) ?? (this.running ? null : here[0]);
     if (!next) return;
     this.setHost(next.id);
     this.tell({ kind: 'host', id: next.id });
@@ -664,7 +665,8 @@ export class Game {
         host();
         lobby();
         const q = this.player(m.id);
-        if (!q || !['auto', 'hunter', 'runner'].includes(m.pin)) return;
+        if (!q || !['auto', 'hunter', 'runner', 'referee'].includes(m.pin)) return;
+        if (m.pin === 'referee' && d.practice) return;
         q.pin = m.pin;
         break;
       }
@@ -731,9 +733,9 @@ export class Game {
         this.reset();
         break;
       case 'pause': {
-        if (!this.running || !this.tookPart(p)) return;
+        if (!this.running || !this.insider(p)) return;
         const help = m.help === true;
-        if (!help) host();
+        if (!help && !this.referee(p)) host();
         if (d.pause && (!help || d.pause.help.includes(id))) return;
         d.pause ??= { at: now, by: id, help: [] };
         if (help) d.pause.help.push(id);
@@ -747,7 +749,7 @@ export class Game {
         this.tell({ kind: 'ok', id });
         break;
       case 'carryOn':
-        host();
+        if (!this.referee(p)) host();
         if (!d.pause) return;
         this.unpause(now);
         this.tell({ kind: 'resumed' });
@@ -851,7 +853,7 @@ export class Game {
           this.offFloor(id);
           break;
         }
-        if (d.hostId === id || asking.includes(id) || speakers.includes(id)) return;
+        if (!this.barred(p, 'all') || asking.includes(id)) return;
         asking.push(id);
         if (now - p.askedAt >= ASK_EVERY) {
           p.askedAt = now;
@@ -883,15 +885,15 @@ export class Game {
   /** Why this player may not talk or write there just now, if they may not. */
   barred(p: Player, to: Channel): string | null {
     const { hostId, floor } = this.d;
-    if (to === 'team') return this.running ? null : 'Your team can talk once the game starts.';
-    return hostId === p.id || floor.speakers.includes(p.id) ? null : 'Ask the host first if you want to talk to everyone.';
+    if (to === 'team') return !this.running ? 'Your team can talk once the game starts.' : this.referee(p) ? 'A referee is on no side. Talk to everyone instead.' : null;
+    return hostId === p.id || this.referee(p) || floor.speakers.includes(p.id) ? null : 'Ask the host first if you want to talk to everyone.';
   }
 
   /** The one place that decides whose words reach whom. Asked again for every bit of sound. */
   reaches(from: Player, to: Channel, q: Player): boolean {
     if (from.id === q.id || q.bot) return false;
     // Somebody who only has the code is on nobody's side.
-    return to === 'all' || (this.running && this.together(from, q) && this.tookPart(q) === this.tookPart(from));
+    return to === 'all' || (this.running && !this.referee(from) && !this.referee(q) && this.together(from, q) && this.tookPart(q) === this.tookPart(from));
   }
 
   /** True if they were on it. */
@@ -979,7 +981,7 @@ export class Game {
   }
 
   private members(team: number): Player[] {
-    return this.d.players.filter((p) => p.team === team && !p.left);
+    return this.d.players.filter((p) => p.team === team && !p.left && !this.referee(p));
   }
 
   /** The smallest of these teams, and the first of those that are level. */
@@ -1012,7 +1014,7 @@ export class Game {
   }
 
   private shuffle() {
-    const pool = [...this.d.players];
+    const pool = this.d.players.filter((p) => !this.referee(p));
     for (let i = 0; pool.length; i++) {
       const [p] = pool.splice(Math.floor(this.random() * pool.length), 1);
       p.team = i % this.d.settings.teams;
@@ -1052,21 +1054,22 @@ export class Game {
   startBlocker(): string | null {
     const { d } = this;
     if (!d.zone) return 'Set the zone first.';
-    if (d.players.length < 2) return 'You need at least 2 players.';
+    const playing = d.players.filter((p) => !this.referee(p));
+    if (playing.length < 2) return playing.length < d.players.length ? 'You need at least 2 players besides the referee.' : 'You need at least 2 players.';
     if (d.settings.teams) {
       const team = d.hunting ?? this.nextToHunt();
       const hunters = this.members(team);
       const { name } = d.teams[team];
       if (!hunters.length) return `Nobody is in ${name}. Pick another team to hunt.`;
-      if (hunters.length === d.players.length) return `Everyone is in ${name}. Someone has to run.`;
+      if (hunters.length === playing.length) return `Everyone is in ${name}. Someone has to run.`;
       return null;
     }
     const pinned = d.players.filter((p) => p.pin === 'hunter').length;
     const auto = d.players.filter((p) => p.pin === 'auto').length;
-    const want = huntersFor(d.settings, d.players.length);
+    const want = huntersFor(d.settings, playing.length);
     const hunters = pinned + Math.min(auto, Math.max(0, want - pinned));
     if (!hunters) return 'Everyone is set as a runner. Pick a hunter.';
-    if (hunters === d.players.length) return 'Everyone is set as a hunter. Pick a runner.';
+    if (hunters === playing.length) return 'Everyone is set as a hunter. Pick a runner.';
     return null;
   }
 
@@ -1075,9 +1078,10 @@ export class Game {
     if (!d.zone) throw new Refused('Set the zone first.');
     const blocker = this.startBlocker();
     if (blocker) throw new Refused(blocker);
+    const playing = d.players.filter((p) => !this.referee(p));
 
-    const hunters = d.settings.teams ? this.huntingTeam() : this.pickHunters();
-    if (hunters.size === d.players.length) throw new Refused('Everyone is set as a hunter. Pick a runner.');
+    const hunters = d.settings.teams ? this.huntingTeam(playing.length) : this.pickHunters(playing.length);
+    if (hunters.size === playing.length) throw new Refused('Everyone is set as a hunter. Pick a runner.');
 
     const s = d.settings;
     d.phase = 'hiding';
@@ -1111,12 +1115,12 @@ export class Game {
     d.beacons = crypto.randomUUID().slice(0, -8);
     for (const p of d.players) {
       p.beacon = this.newBeacon(p);
-      p.role = p.startRole = hunters.has(p.id) ? 'hunter' : 'runner';
+      p.role = p.startRole = !playing.includes(p) ? 'out' : hunters.has(p.id) ? 'hunter' : 'runner';
       delete p.late;
       p.powerups =
         p.role === 'hunter'
           ? { ghost: 0, decoy: 0, scan: s.powerups }
-          : { ghost: s.powerups, decoy: s.powerups, scan: 0 };
+          : p.role === 'runner' ? { ghost: s.powerups, decoy: s.powerups, scan: 0 } : { ghost: 0, decoy: 0, scan: 0 };
       p.tag = p.role === 'runner' ? this.freeTag() : '';
       p.fix = p.bot ? { ...this.randomSpot(now), acc: 5, at: now } : null;
     }
@@ -1133,22 +1137,22 @@ export class Game {
     return from[Math.floor(this.random() * from.length)]?.id ?? null;
   }
 
-  private huntingTeam(): Set<string> {
+  private huntingTeam(playing: number): Set<string> {
     const { d } = this;
     const team = d.hunting ?? this.nextToHunt();
     const hunters = this.members(team);
     const { name } = d.teams[team];
     if (!hunters.length) throw new Refused(`Nobody is in ${name}. Pick another team to hunt.`);
-    if (hunters.length === d.players.length) throw new Refused(`Everyone is in ${name}. Someone has to run.`);
+    if (hunters.length === playing) throw new Refused(`Everyone is in ${name}. Someone has to run.`);
     d.hunting = team;
     return new Set(hunters.map((p) => p.id));
   }
 
-  private pickHunters(): Set<string> {
+  private pickHunters(playing: number): Set<string> {
     const { d } = this;
     const hunters = new Set(d.players.filter((p) => p.pin === 'hunter').map((p) => p.id));
     const pool = d.players.filter((p) => p.pin === 'auto');
-    const want = huntersFor(d.settings, d.players.length);
+    const want = huntersFor(d.settings, playing);
     while (hunters.size < want && pool.length) {
       // Nobody can play if the only hunter closed the page before the start.
       const here = pool.filter((p) => p.online);
@@ -1181,7 +1185,7 @@ export class Game {
     for (const p of d.players) if (p.startRole === 'hunter') p.hunts++;
     d.away = [...d.players.filter((p) => !p.online && !p.bot && !p.left), ...d.away]
       .slice(0, MAX_PLAYERS)
-      .map(({ id, token, name, points, hunts, team }) => ({ id, token, name, points, hunts, team }));
+      .map(({ id, token, name, points, hunts, team, pin }) => ({ id, token, name, points, hunts, team, pin }));
     d.phase = 'lobby';
     d.plan = null;
     d.drop = null;
@@ -1694,8 +1698,11 @@ export class Game {
   private judgeFor(c: Claim): Player | null {
     const fair = (p: Player | undefined) => p && p.online && !p.bot && p.id !== c.by && p.id !== c.id;
     const host = this.player(this.d.hostId);
+    const out = this.having('out');
+    const referee = out.find((p) => this.referee(p) && fair(p));
+    if (referee) return referee;
     // Someone waiting to be set free is still a runner.
-    const can = [host, ...this.having('out').filter((p) => this.tookPart(p) && !p.wait)].filter((p) => fair(p)) as Player[];
+    const can = [host, ...out.filter((p) => this.tookPart(p) && !p.wait)].filter((p) => fair(p)) as Player[];
     // Best of all is a team that neither of them is in.
     const theirs = this.d.settings.teams ? [c.by, c.id].map((id) => this.player(id)?.team) : [];
     return can.find((p) => !theirs.includes(p.team)) ?? can[0] ?? null;
@@ -1821,7 +1828,7 @@ export class Game {
       const next = (this.d.vip = this.pickVip());
       if (next) {
         this.note({ kind: 'vip', id: next }, now);
-        this.tell({ kind: 'vip', id: next }, (q) => this.side(q) === 'runner');
+        this.tell({ kind: 'vip', id: next }, (q) => this.side(q) === 'runner' || this.referee(q));
       }
     }
     if (lost) this.end('hunters', now);
@@ -2120,9 +2127,17 @@ export class Game {
     return !!this.d.pause?.help.includes(p.id);
   }
 
-  /** Someone who only has the code learns nothing about where people are, or were. */
   tookPart(p: Player): boolean {
     return p.startRole !== 'out';
+  }
+
+  private referee(p: Player): boolean {
+    return isReferee(p, this.d.phase);
+  }
+
+  /** Anyone else only has the code, and learns nothing about where people are, or were. */
+  insider(p: Player): boolean {
+    return this.tookPart(p) || this.referee(p);
   }
 
   /**
@@ -2131,9 +2146,10 @@ export class Game {
    * Nor does a caught one, even while waiting to be set free: a hunter may be looking at their phone.
    */
   private canSeeLive(viewer: Player, target: Player): boolean {
-    if (!this.running || !this.tookPart(viewer) || viewer.id === target.id) return false;
+    if (!this.running || !this.insider(viewer) || viewer.id === target.id) return false;
     if (this.needsHelp(target)) return true;
     if (target.role === 'out') return false;
+    if (this.referee(viewer)) return true;
     if (target.role === 'hunter') return this.side(viewer) !== 'runner' || this.d.settings.huntersLive;
     if (viewer.role === 'runner') return this.d.settings.runnersTogether && this.mates(viewer, target);
     return target.exposed && !viewer.wait;
@@ -2157,7 +2173,7 @@ export class Game {
 
   private objectivesFor(viewer: Player): Objectives | null {
     const o = this.d.objectives;
-    const runner = viewer.role === 'runner';
+    const runner = viewer.role === 'runner' || this.referee(viewer);
     if (!o || (this.d.phase === 'hiding' && !runner)) return null;
     const open = o.open.map(({ held, ...spot }) => ({ ...spot, held: runner ? share(held, OBJECTIVE_HOLD) : 0 }));
     return { total: o.total, taken: o.taken, open };
@@ -2165,10 +2181,11 @@ export class Game {
 
   /** Hunters caught them there, so they know the spots, but never that anyone has come to help. */
   private waitingFor(viewer: Player): Waiting[] {
-    if (!this.tookPart(viewer) || (this.side(viewer) !== 'runner' && this.d.settings.compassOnly)) return [];
+    const referee = this.referee(viewer);
+    if (!this.insider(viewer) || (!referee && this.side(viewer) !== 'runner' && this.d.settings.compassOnly)) return [];
     return this.d.players.flatMap((p) => {
       if (!p.wait?.spot || (this.side(viewer) === 'runner' && !this.mates(viewer, p))) return [];
-      const told = viewer.role === 'runner' || viewer === p;
+      const told = viewer.role === 'runner' || viewer === p || referee;
       return [{ id: p.id, ...p.wait.spot, held: told ? share(p.wait.held, RESCUE_HOLD) : 0 }];
     });
   }
@@ -2217,7 +2234,7 @@ export class Game {
         waiting: this.waitingFor(viewer),
         floor: this.floorFor(viewer),
         winner: d.winner,
-        vip: d.phase === 'ended' || (this.running && this.side(viewer) === 'runner') ? d.vip : null,
+        vip: d.phase === 'ended' || (this.running && (this.side(viewer) === 'runner' || this.referee(viewer))) ? d.vip : null,
         pause: d.pause,
         claims: this.claimsFor(viewer),
         rounds: d.rounds,
@@ -2259,10 +2276,10 @@ export class Game {
         caughtProof: p.caughtProof,
         points: p.points,
         witness: p.witness,
-        team: d.settings.teams ? p.team : null,
+        team: d.settings.teams && !this.referee(p) ? p.team : null,
         stops: !this.running && !!p.stops,
         archiveConsent: p.archiveConsent !== false,
-        battery: !this.running || p.id === viewer.id || this.together(p, viewer) ? p.battery ?? null : null,
+        battery: !this.running || p.id === viewer.id || this.together(p, viewer) || this.referee(viewer) ? p.battery ?? null : null,
       })),
       pings,
       marks,

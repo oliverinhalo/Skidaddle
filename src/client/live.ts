@@ -5,6 +5,7 @@ import { wayBack } from '../shared/zone';
 import { locator } from './location';
 import { net } from './net';
 import { Live, type LiveView, hasLive, isIOS, store } from './platform';
+import { amReferee } from './referee';
 import { amWaiting } from './rescue';
 import { withMe } from './teams';
 import { metres } from './ui/format';
@@ -94,7 +95,7 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
   }
   // The lock screen is easily read by a hunter, so it does not say how a rescue is going.
   if (amWaiting(s)) return say('Stay where you are', `You are caught. A friend can set you free. ${runners}`);
-  if (you.role === 'out') return say(runners, 'You are out of this one. Watch the hunt');
+  if (you.role === 'out') return say(runners, amReferee(s) ? 'You are the referee' : 'You are out of this one. Watch the hunt');
   if (hiding) {
     return you.role === 'hunter'
       ? say('Stay put', 'Runners are getting away')

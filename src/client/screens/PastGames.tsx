@@ -12,6 +12,7 @@ import './game.css';
 import './history.css';
 
 const mine = (g: PastGame) => g.players.find((p) => p.id === g.me)!;
+const markOf = (p: PastGame['players'][number]) => (p.startRole === 'out' ? 'referee' : p.startRole);
 
 /** Such as "Sat 27 Dec, 14:05". The year only once it is another one. */
 function when(at: number): string {
@@ -51,12 +52,12 @@ export function PastList({ games, onPick }: { games: PastGame[]; onPick: (game: 
       {games.map((g) => (
         <li key={g.id}>
           <button type="button" onClick={() => onPick(g)}>
-            <i className={`mark ${mine(g).startRole}`} />
+            <i className={`mark ${markOf(mine(g))}`} />
             <span>
               <b>{fateOf(mine(g), g)}</b>
               <small>{[when(g.endedAt), g.practice ? 'practice' : g.place].filter(Boolean).join(', ')}</small>
             </span>
-            <span className="count">{won(g) ? 'Won' : 'Lost'}</span>
+            <span className="count">{won(g) === null ? '' : won(g) ? 'Won' : 'Lost'}</span>
             <Icon name="chevron" size={20} turn={-90} />
           </button>
         </li>
@@ -72,12 +73,12 @@ export function PastSheet({ game, onClose, onForget }: { game: PastGame; onClose
   const lines = useMemo(() => logLines(game), [game]);
   const facts = [
     ['Played', clock(game.endedAt - game.startedAt)],
-    ['You went', metres(me.distance)],
+    me.startRole !== 'out' && ['You went', metres(me.distance)],
     game.zone && ['Zone', `${wide(zoneWidth(game.zone))} wide`],
-    ['Players', String(game.players.length)],
-  ].filter((f) => f !== null);
+    ['Players', String(game.players.filter((p) => p.startRole !== 'out').length)],
+  ].filter((f): f is string[] => !!f);
   const order = [...game.players].sort((a, b) =>
-    Number(a.startRole === 'hunter') - Number(b.startRole === 'hunter') || (b.caughtAt ?? Infinity) - (a.caughtAt ?? Infinity) || b.catches - a.catches);
+    Number(a.startRole === 'out') - Number(b.startRole === 'out') || Number(a.startRole === 'hunter') - Number(b.startRole === 'hunter') || (b.caughtAt ?? Infinity) - (a.caughtAt ?? Infinity) || b.catches - a.catches);
   return (
     <Sheet title={game.winner === 'hunters' ? 'Hunters won' : 'Runners won'} onClose={onClose} className="past-sheet">
       <p className="past-when">{[when(game.endedAt), game.practice ? 'practice' : game.place].filter(Boolean).join(', ')}</p>
@@ -92,9 +93,9 @@ export function PastSheet({ game, onClose, onForget }: { game: PastGame; onClose
         <ul className="players">
           {order.map((p) => (
             <li key={p.id}>
-              <i className={`mark ${p.startRole}`} />
+              <i className={`mark ${markOf(p)}`} />
               <span className="who"><b>{p.name}{p.id === game.me && ' (you)'}</b><small>{[game.teams?.[p.team!]?.name, fateOf(p, game)].filter(Boolean).join(', ')}</small></span>
-              <span className="far">{metres(p.distance)}</span>
+              {p.startRole !== 'out' && <span className="far">{metres(p.distance)}</span>}
             </li>
           ))}
         </ul>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
+import { type Pin, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import { SITE_NAME } from '../../shared/vars';
@@ -12,6 +12,7 @@ import { isIOS, joinLink, native, shareGame } from '../platform';
 import { endWords, minutes, onFoot, seconds, wide } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
+import { amReferee } from '../referee';
 import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, loadQr, toast, useClearance } from '../ui/kit';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { roughly } from './Game';
@@ -22,6 +23,7 @@ import { DarkLine } from './DarkLine';
 import { SaveMap } from './SaveMap';
 import { SoundCard } from './Sound';
 import { TalkLine } from './Talk';
+import { PickReferee, refereeLine } from './Referee';
 import { PickTeam, TeamGroups } from './Teams';
 import { WitnessLine } from './Witness';
 import { ZoneEditor } from './ZoneEditor';
@@ -117,18 +119,20 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
     );
   }
 
-  const waiting = players.filter((p) => !p.bot && p.gps !== 'ok');
-  const stopping = players.filter((p) => p.stops);
-  const empty = players.filter((p) => p.battery !== null);
+  const referee = amReferee(state);
+  const playing = players.filter((p) => !isReferee(p, game.phase));
+  const waiting = playing.filter((p) => !p.bot && p.gps !== 'ok');
+  const stopping = playing.filter((p) => p.stops);
+  const empty = playing.filter((p) => p.battery !== null);
   const { teams } = game;
   const hunting = teams && players.filter((p) => p.team === teams.hunting).length;
   const blocker =
     !game.zone ? 'Finding a place to play.'
-      : players.length < 2 ? 'You need at least 2 players.'
+      : playing.length < 2 ? `You need at least 2 players${playing.length < players.length ? ' besides the referee' : ''}.`
       : teams ? (!hunting ? `Nobody is in ${teams.list[teams.hunting].name}. Pick another team to hunt.`
-        : hunting === players.length ? `Everyone is in ${teams.list[teams.hunting].name}. Someone has to run.` : null)
-      : !players.some((p) => p.pin !== 'runner') ? 'Someone has to hunt.'
-      : !players.some((p) => p.pin !== 'hunter') ? 'Someone has to run.'
+        : hunting === playing.length ? `Everyone is in ${teams.list[teams.hunting].name}. Someone has to run.` : null)
+      : !playing.some((p) => p.pin !== 'runner') ? 'Someone has to hunt.'
+      : !playing.some((p) => p.pin !== 'hunter') ? 'Someone has to run.'
       : null;
 
   return (
@@ -152,8 +156,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
           </>}
         </header>
 
-        {!game.practice && gps !== 'ok' && <LocationCard gps={gps} />}
-        <BackgroundCard state={state} />
+        {!game.practice && !referee && gps !== 'ok' && <LocationCard gps={gps} />}
+        {!referee && <BackgroundCard state={state} />}
         <SoundCard state={state} wrong />
 
         {you.host ? (
@@ -194,8 +198,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
 
         <Players state={state} />
         <TalkLine state={state} />
-        {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={players.length} hunting={hunting} talk={!game.practice} />
-          : <RulesSummary s={game.settings} zone={game.zone} hunters={hunting ?? huntersFor(game.settings, players.length)} />}
+        {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={playing.length} hunting={hunting} talk={!game.practice} />
+          : <RulesSummary s={game.settings} zone={game.zone} referee={refereeLine(state)} hunters={hunting ?? huntersFor(game.settings, playing.length)} />}
 
         <section>
           <h2>Your phone</h2>
@@ -215,7 +219,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
             <p>{!game.zone ? 'First, mark where everyone can play.' : blocker ?? (!game.practice && waiting.length
               ? waiting.length > 1 ? `${waiting.length} players need to turn on location.`
                 : waiting[0].id === you.id ? 'You need to turn on location.' : `${waiting[0].name} needs to turn on location.`
-              : me && !game.practice && !inPlay(game.zone, me) ? 'You are outside the zone.'
+              : me && !game.practice && !referee && !inPlay(game.zone, me) ? 'You are outside the zone.'
               : stopping.length > 1 ? `${stopping.length} phones have background use turned off.`
               : stopping.length ? `${stopping[0].id === you.id ? 'Your' : `${stopping[0].name}’s`} phone has background use turned off.`
               : empty.length > 1 ? `${empty.length} phones have little battery left.`
@@ -286,8 +290,8 @@ function LocationCard({ gps }: { gps: string }) {
   );
 }
 
-const PIN_NAMES: Record<Pin, string> = { auto: 'Random', hunter: 'Hunter', runner: 'Runner' };
-const NEXT_PIN: Record<Pin, Pin> = { auto: 'hunter', hunter: 'runner', runner: 'auto' };
+const PIN_NAMES: Record<Pin, string> = { auto: 'Random', hunter: 'Hunter', runner: 'Runner', referee: 'Referee' };
+const NEXT_PIN: Record<Pin, Pin> = { auto: 'hunter', hunter: 'runner', runner: 'auto', referee: 'auto' };
 
 function Players({ state }: { state: StateMsg }) {
   const { game, you, players } = state;
@@ -296,6 +300,8 @@ function Players({ state }: { state: StateMsg }) {
   const [naming, setNaming] = useState(false);
   const [tidying, setTidying] = useState(false);
   const [moving, setMoving] = useState<PublicPlayer | null>(null);
+  const [picking, setPicking] = useState(false);
+  const referees = players.filter((p) => p.pin === 'referee');
   const [s, set] = useSettings(game.settings);
   const { teams } = game;
   const move = (p: PublicPlayer) => (teams?.list.length === 2 ? net.send({ t: 'team', id: p.id, team: 1 - p.team! }) : setMoving(p));
@@ -303,15 +309,15 @@ function Players({ state }: { state: StateMsg }) {
           // Only what is out of the ordinary, so that a problem stands out.
           const notes = [
             p.id === game.hostId && !game.practice && 'Host',
-            p.bot ? 'Bot' : !p.online ? 'Offline' : !game.practice && p.gps !== 'ok' && (p.gps === 'denied' ? 'Location blocked' : 'Location off'),
-            p.stops && 'Background use off',
+            p.bot ? 'Bot' : !p.online ? 'Offline' : !game.practice && p.pin !== 'referee' && p.gps !== 'ok' && (p.gps === 'denied' ? 'Location blocked' : 'Location off'),
+            p.stops && p.pin !== 'referee' && 'Background use off',
             p.battery !== null && `Battery ${p.battery}%`,
-            game.rounds > 0 && !game.practice && `${p.points} point${p.points === 1 ? '' : 's'}`,
+            game.rounds > 0 && !game.practice && (p.points > 0 || p.pin !== 'referee') && `${p.points} point${p.points === 1 ? '' : 's'}`,
           ].filter(Boolean);
           const about = notes.length > 0 && <small>{notes.join(', ')}</small>;
           return (
           <li key={p.id} className={p.online ? '' : 'away'}>
-            <i className={`mark ${!teams ? p.pin : p.team === teams.hunting ? 'hunter' : 'runner'}`} />
+            <i className={`mark ${!teams || p.pin === 'referee' ? p.pin : p.team === teams.hunting ? 'hunter' : 'runner'}`} />
             <span className="who">
               {p.id === you.id
                 ? <button type="button" className="edit" aria-label={`${p.name}, you. Change your name.`} onClick={() => setNaming(true)}><b>{p.name} (you)</b>{about}</button>
@@ -319,7 +325,7 @@ function Players({ state }: { state: StateMsg }) {
             </span>
             {tidying && !p.bot && p.id !== you.id ? (
               <IconButton icon="close" label={`Remove ${p.name}`} className="small" onClick={() => setRemoving(p)} />
-            ) : teams ? (you.host || p.id === you.id) && (
+            ) : teams && p.pin !== 'referee' ? (you.host || p.id === you.id) && (
               <button type="button" className="pin" aria-label={p.id === you.id ? 'Switch to another team' : `Move ${p.name} to another team`} onClick={() => move(p)}>
                 {p.id === you.id ? 'Switch' : 'Move'}
               </button>
@@ -335,20 +341,23 @@ function Players({ state }: { state: StateMsg }) {
   return (
     <section>
       <div className="players-head">
-        <h2>Players <span className="count">{players.length}</span></h2>
+        <h2>Players <span className="count">{players.length - referees.length}</span></h2>
         {you.host && <button type="button" className="text-button" onClick={() => set({ teams: s.teams ? 0 : 2 })}>{s.teams ? 'No teams' : 'Make teams'}</button>}
       </div>
       {you.host && game.rounds > 0 && !teams && <p className="hint">Random picks whoever has hunted least.</p>}
       {teams ? <>
         {you.host && <Stepper label="Teams" value={s.teams} shown={String(s.teams)} steps={upTo(2, RANGES.teams[1])} onChange={(teams) => set({ teams })} />}
         <TeamGroups state={state} row={row} />
+        {referees.length > 0 && <ul className="players">{referees.map(row)}</ul>}
       </> : <ul className="players">{players.map(row)}</ul>}
       <div className="player-tools">
-        {you.host && teams && players.length > 2 && <button type="button" className="text-button more" onClick={() => net.send({ t: 'shuffle' })}>Shuffle the teams</button>}
+        {you.host && teams && players.length - referees.length > 2 && <button type="button" className="text-button more" onClick={() => net.send({ t: 'shuffle' })}>Shuffle the teams</button>}
+        {you.host && !game.practice && <button type="button" className="text-button more" onClick={() => setPicking(true)}>{referees.length ? 'Change the referee' : 'Add a referee'}</button>}
         {you.host && players.some((p) => !p.bot && p.id !== you.id) && (
           <button type="button" className="text-button more" aria-pressed={tidying} onClick={() => setTidying(!tidying)}>{tidying ? 'Done' : 'Remove someone'}</button>
         )}
       </div>
+      {picking && <PickReferee state={state} onClose={() => setPicking(false)} />}
       {moving && <PickTeam state={state} player={moving} onClose={() => setMoving(null)} />}
       {you.host && game.practice && (
         <Stepper label="Bots" value={bots} shown={String(bots)} steps={upTo(1, 8)} onChange={(n) => net.send({ t: 'bots', n })} />
@@ -431,7 +440,7 @@ function Rules({ settings, zone, playerCount, hunting, talk }: { settings: Setti
   );
 }
 
-function RulesSummary({ s, zone, hunters }: { s: Settings; zone: Zone | null; hunters: number }) {
+function RulesSummary({ s, zone, hunters, referee }: { s: Settings; zone: Zone | null; hunters: number; referee: string | null }) {
   return (
     <section>
       <h2>Rules</h2>
@@ -447,6 +456,7 @@ function RulesSummary({ s, zone, hunters }: { s: Settings; zone: Zone | null; hu
         {zone?.off && <li>{zone.off.length === 1 ? 'One area is off limits, hatched on the map. Being in it' : `${zone.off.length} areas are off limits, hatched on the map. Being in one`} counts as being outside.</li>}
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
         <li>{whoSees(s)}</li>
+        {referee && <li>{referee}</li>}
         {s.objectives > 0 && <li>{mustReach(objectivesFor(s))}</li>}
         {s.compassOnly && <li>Compass only. {COMPASS_ONLY}</li>}
         {vipOn(s) && <li>{VIP}</li>}

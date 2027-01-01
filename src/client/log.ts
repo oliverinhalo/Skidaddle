@@ -18,6 +18,7 @@ export const SIDES: Record<Role, string> = { hunter: 'made a hunter by the host'
 
 /** How the round went for one player, such as "Caught at 3:20 by Ada". */
 export function fateOf(p: LoggedPlayer, round: { players: LoggedPlayer[]; startedAt: number; winner: string | null; practice: boolean }): string {
+  if (p.startRole === 'out') return 'Referee';
   if (p.startRole === 'hunter') return `${p.catches} caught`;
   if (p.caughtAt === null) return round.winner === 'runners' ? 'Got away' : 'Not caught';
   const at = clock(p.caughtAt - round.startedAt);

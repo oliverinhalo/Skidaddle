@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
-import { type ClientMsg, type GameEvent, SAYINGS, type StateMsg } from '../src/shared/protocol';
+import { type ClientMsg, type GameEvent, SAYINGS, type StateMsg, isReferee } from '../src/shared/protocol';
 import { DEFAULTS, RANGES, type Settings, infectionOn, rescueOn, vipOn } from '../src/shared/settings';
 
 /**
@@ -104,6 +104,8 @@ function find(what: unknown, at: LatLng, path = ''): string | null {
 function secrets(game: Game, p: Player, view: StateMsg) {
   const { d } = game;
   const said = JSON.stringify(view);
+  // Sees everyone who plays.
+  const referee = isReferee(p, d.phase);
   for (const q of d.players) {
     if (q.token && said.includes(q.token)) throw new Error(`${p.name} has the key of ${q.name}`);
     if (q !== p && q.fix && game.running) {
@@ -114,9 +116,10 @@ function secrets(game: Game, p: Player, view: StateMsg) {
       const seen = find({ ...view, live: { ...view.live, ...others }, pings: { ...view.pings, ...others }, marks: {}, game: { claims: view.game.claims }, you: { ...view.you, lastPing: null } }, at);
       const help = !!d.pause?.help.includes(q.id);
       if (!seen || q.wait) continue;
-      if (!game.tookPart(p)) throw new Error(`${p.name} only watches, and sees ${q.name} in ${seen}`);
+      if (!game.insider(p)) throw new Error(`${p.name} only watches, and sees ${q.name} in ${seen}`);
       if (help) continue;
       const mine = game.side(p), theirs = game.side(q);
+      if (referee && theirs !== 'out') continue;
       if (mine === 'runner' && theirs === 'runner' && (!d.settings.teams || p.team === q.team) && d.settings.runnersTogether) continue;
       if (theirs === 'runner' && !q.exposed && !(old && mine !== 'runner' && !d.settings.compassOnly)) throw new Error(`${p.name}, a ${mine}, sees the runner ${q.name} in ${seen}`);
       if (theirs === 'hunter' && mine === 'runner' && !d.settings.huntersLive && !old) throw new Error(`${p.name}, a runner, sees the hunter ${q.name} in ${seen}`);
@@ -125,7 +128,7 @@ function secrets(game: Game, p: Player, view: StateMsg) {
   }
   if (said.includes(d.hostKey)) throw new Error('the host key went out');
   if (view.you.tag !== p.tag || said.split('"tag":').length !== 2) throw new Error('a code went to someone else');
-  if (game.running && game.side(p) !== 'runner') {
+  if (game.running && game.side(p) !== 'runner' && !referee) {
     if (view.game.vip) throw new Error(`${p.name} knows the VIP`);
     if (view.game.objectives?.open.some((o) => o.held)) throw new Error('a hunter sees an objective being taken');
     if (view.game.waiting.some((w) => w.held && w.id !== p.id)) throw new Error('a hunter sees a rescue');
@@ -140,7 +143,7 @@ function overhears(game: Game, p: Player, e: GameEvent) {
   const wrong = () => { throw new Error(`${p.name}, a ${mine}, hears ${JSON.stringify(e)}`); };
   if (e.kind === 'said' || e.kind === 'marked') if (from && (game.side(from) !== mine || (game.d.settings.teams && from.team !== p.team))) wrong();
   if (e.kind === 'looted' && (e.side === 'runners') !== runner && (e.id || e.what)) wrong();
-  if ((e.kind === 'taken' && e.id && !runner) || (e.kind === 'vip' && !runner)) wrong();
+  if ((e.kind === 'taken' && e.id && !runner) || (e.kind === 'vip' && !runner && !isReferee(p, game.d.phase))) wrong();
   if (e.kind === 'freed' && e.by && !runner) wrong();
   if (e.kind === 'freeing' && (!runner || (e.by && e.id === p.id))) wrong();
   if ((e.kind === 'claimed' && e.id !== p.id) || (e.kind === 'asks' && game.d.hostId !== p.id)) wrong();
@@ -166,7 +169,7 @@ function sense(game: Game, now: number) {
   const { d } = game;
   numbers(d);
   // With every phone off nobody can be, and a latecomer never is while the game is on.
-  const here = d.players.filter((p) => p.online && !p.bot && (!game.running || game.tookPart(p)));
+  const here = d.players.filter((p) => p.online && !p.bot && (!game.running || game.insider(p)));
   const host = game.player(d.hostId);
   if (here.length && (!host || host.left || host.bot)) throw new Error('nobody is the host');
   if (new Set(d.players.filter((p) => !p.left).map((p) => p.name.toLowerCase())).size < d.players.filter((p) => !p.left).length) throw new Error('two people with one name');
@@ -212,6 +215,7 @@ function play(seed: number) {
     for (const { to, line } of game.post.splice(0)) {
       const from = game.player(line.from), q = game.player(to);
       if (line.to === 'team' && from && q && game.running && game.side(from) !== game.side(q)) throw new Error(`${q.name} reads what ${from.name} wrote to the other side`);
+      if (line.to === 'team' && q && game.running && isReferee(q, game.d.phase)) throw new Error(`the referee ${q.name} reads what was written to one side`);
     }
   };
   /** Checked at once, because a moment later somebody may have changed sides. */
@@ -253,7 +257,7 @@ function play(seed: number) {
       act(host(), { t: 'zone', zone: { type: 'circle', center: CENTER, radius: far } });
       act(host(), { t: 'settings', patch: rules(d) });
       for (const p of people()) {
-        if (d.chance(0.3)) act(host(), { t: 'pin', id: p.id, pin: d.pick(['auto', 'hunter', 'runner']) });
+        if (d.chance(0.3)) act(host(), { t: 'pin', id: p.id, pin: d.pick(['auto', 'hunter', 'runner', 'referee']) });
         if (d.chance(0.5)) act(p, { t: 'team', id: p.id, team: d.upTo(4) });
         if (d.chance(0.6)) act(p, { t: 'witness', on: true });
       }

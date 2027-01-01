@@ -116,6 +116,7 @@ input[type='range']::-moz-range-thumb { width: 28px; height: 28px; border: 0; bo
 .mark { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--soft); }
 .mark.hunter { border: 0; border-radius: 3px; background: var(--hunter); }
 .mark.runner { border-color: var(--runner); background: var(--runner); }
+.mark.referee { border: 0; border-radius: 3px; background: var(--sun); transform: rotate(45deg) scale(0.86); }
 .mark.out { border: 0; height: 3px; border-radius: 2px; background: var(--soft); }
 
 .field { display: block; min-width: 0; }

@@ -21,6 +21,7 @@ vi.mock('../../src/client/platform', () => ({
 }));
 const { forgetGame, forgetGames, keepGame, pastCount, pastGames, won } = await import('../../src/client/history');
 const { fateOf, logLines } = await import('../../src/client/log');
+const { rivals } = await import('../../src/client/rivals');
 
 const MIN = 60_000;
 const player = (id: string, startRole: string, more: Partial<PublicPlayer> = {}) =>
@@ -52,6 +53,16 @@ describe('past games', () => {
     expect(pastGames()).toMatchObject([{ log, route: [[51.5, -0.16], [51.5, -0.16], [51.5, -0.16]] }]);
     keepGame(game(2), null);
     expect(pastGames().map((g) => g.endedAt)).toEqual([210 * MIN, 110 * MIN]);
+  });
+
+  it('keeps what a referee saw as no win and no loss, and nothing for whoever came late', () => {
+    keepGame(game(1, { me: { startRole: 'out', pin: 'referee' } }), null);
+    const [past] = pastGames();
+    expect(won(past)).toBeNull();
+    expect(fateOf(past.players.find((p) => p.id === 'Me')!, past)).toBe('Referee');
+    expect(rivals([past])).toEqual([]);
+    keepGame(game(2, { me: { startRole: 'out', pin: 'auto' } }), null);
+    expect(pastCount()).toBe(1);
   });
 
   it('never keeps where anybody else was', () => {

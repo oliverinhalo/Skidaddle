@@ -980,7 +980,7 @@ export class GameRoom extends DurableObject<Env> {
 
     if (m.t === 'replay') {
       const p = this.game.player(id);
-      const replay = p && this.game.tookPart(p) && this.replay();
+      const replay = p && this.game.insider(p) && this.replay();
       if (replay) this.send(ws, { t: 'replay', replay });
       return;
     }
@@ -1014,7 +1014,7 @@ export class GameRoom extends DurableObject<Env> {
     const raw = JSON.stringify({ t: 'replay', replay } satisfies ServerMsg);
     for (const [socket, owner] of this.sockets()) {
       const p = this.game!.player(owner);
-      if (p && this.game!.tookPart(p)) this.push(socket, raw);
+      if (p && this.game!.insider(p)) this.push(socket, raw);
     }
   }
 

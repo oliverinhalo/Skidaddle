@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { type Channel, LINES_KEPT, LINE_LENGTH, type Line, type Role, SAYINGS, type StateMsg } from '../../shared/protocol';
+import { type Channel, LINES_KEPT, LINE_LENGTH, type Line, type Role, SAYINGS, type StateMsg, isReferee } from '../../shared/protocol';
 import { SITE_NAME } from '../../shared/vars';
 import { useBack } from '../back';
 import { notify, play } from '../fx';
@@ -8,6 +8,7 @@ import { locator } from '../location';
 import { net, useNet } from '../net';
 import { LATEST_APK, isIOS, native, store } from '../platform';
 import { type Cut, type Talker, type Trouble, radio, useRadio } from '../radio';
+import { amReferee } from '../referee';
 import { mySide, sideOf } from '../rescue';
 import { Said, readingTime } from '../said';
 import { hush } from '../sound';
@@ -36,14 +37,15 @@ const NO_SIGNAL = 'No signal. Try again in a moment.';
 const nameOf = (state: StateMsg, id: string) => state.players.find((p) => p.id === id)?.name ?? 'Someone';
 const playing = ({ game }: StateMsg) => game.phase === 'hiding' || game.phase === 'active';
 /** Whether I may talk to everyone. */
-export const mayAll = ({ you, game }: StateMsg) => you.host || game.floor.speakers.includes(you.id);
+export const mayAll = (state: StateMsg) => state.you.host || amReferee(state) || state.game.floor.speakers.includes(state.you.id);
 
 /** Everyone my team button reaches. The server has the last word: see `reaches` there. */
 function mates(state: StateMsg) {
-  const { you, players } = state;
+  const { game, you, players } = state;
+  if (amReferee(state)) return [];
   const mine = mySide(state);
   const watching = (id: string) => players.find((p) => p.id === id)?.startRole === 'out';
-  return players.filter((p) => !p.bot && p.id !== you.id && sideOf(p) === mine && withMe(state, p) && watching(p.id) === watching(you.id));
+  return players.filter((p) => !p.bot && p.id !== you.id && !isReferee(p, game.phase) && sideOf(p) === mine && withMe(state, p) && watching(p.id) === watching(you.id));
 }
 
 // ---- what has been read ----------------------------------------------------------
@@ -372,7 +374,11 @@ export function TalkKey({ state, small }: { state: StateMsg; small?: boolean }) 
   const role = mySide(state);
   // What was meant for one side must not go on to the other.
   useEffect(() => () => radio.stop(), [role]);
-  if (state.game.practice || !mates(state).length) return null;
+  if (state.game.practice) return null;
+  if (amReferee(state)) {
+    return <div className="talk-key side-all"><TalkButton to="all" className="all" label="Hold to talk to everyone" heard="Everyone can hear you" small={small} /></div>;
+  }
+  if (!mates(state).length) return null;
   const side = sideFor(state);
   return (
     // It keeps its place in the row when it is pressed and covers the rest of it.
