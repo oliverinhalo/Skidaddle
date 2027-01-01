@@ -236,7 +236,7 @@ export function useDialog(ref: RefObject<HTMLDialogElement | null>) {
   }, []);
 }
 
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
+export const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 let roomy = 0;
 /** Lifts sheets clear of the keyboard on iPhones, which lay it over the page, and keeps what is typed in sight. */

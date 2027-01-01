@@ -192,6 +192,8 @@ async function door() {
 
   await ada.locator('.big-code').click();
   await ada.locator('.qr path[d^="M"]').waitFor();
+  // On a busy computer the sheet is still on its way up, and the picture would have only part of the code.
+  await ada.locator('.qr').evaluate((qr) => Promise.allSettled(qr.closest('dialog').getAnimations({ subtree: true }).map((a) => a.effect.getTiming().iterations !== Infinity && a.finished)));
   const shown = `data:image/png;base64,${(await ada.locator('.qr').screenshot()).toString('base64')}`;
 
   // Bob points a camera at it, first at something else, and not quite straight.
@@ -1939,6 +1941,10 @@ async function layouts() {
     await page.getByRole('button', { name: 'Past games 104 played, 212 caught, 418 km' }).waitFor();
     await fits('home');
     assert.ok(await page.evaluate(() => document.querySelector('.home').scrollHeight <= innerHeight), `home has to scroll at ${viewport.width}px`);
+    // Everyone in the chase is to be seen, whatever the styles of other screens call their own parts.
+    await page.locator('.cast-pin').waitFor();
+    const seen = await page.evaluate(() => [...document.querySelectorAll('.cast')].map((one) => Math.round(one.querySelector('img').offsetWidth)));
+    assert.ok(seen.length === 3 && seen.every((width) => width > 60), `the chase is missing someone at ${viewport.width}px: ${seen}`);
     await page.screenshot({ path: `${SHOTS}/home-${viewport.width}.png` });
     // Back closes what is open here too, and does not leave the site.
     await page.press('More');

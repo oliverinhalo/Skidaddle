@@ -9,19 +9,14 @@ import { APK_URL, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan,
 import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { Colours, IconButton, QrCode, Sheet, toast, wide } from '../ui/kit';
-import { useTheme } from '../ui/theme';
-import { pastCount } from '../history';
-import { readTally } from '../record';
-import { type Scene, startChase } from './chase';
+import { Colours, IconButton, QrCode, Sheet, toast } from '../ui/kit';
+import { Chase } from './Chase';
 import { NoMap } from './NoMap';
 import { PastGames } from './Record';
 import { Scanner } from './Scan';
 import { AccountSheet } from './Account';
 import './home.css';
 
-/** What the little game on the map is showing, for someone who has never played. */
-const SCENES = ['Runners scatter. Hunters wait.', 'Pings show hunters where the runners are.', 'Then the zone closes in on everyone.'];
 /** At a computer, where nobody can play. */
 const desk = matchMedia('(min-width: 900px) and (min-height: 700px) and (hover: hover) and (pointer: fine)');
 const useDesk = () => useSyncExternalStore((fn) => {
@@ -32,11 +27,7 @@ const useDesk = () => useSyncExternalStore((fn) => {
 export function Home() {
   const { code, link, bye } = useNet();
   const { account } = useAccount();
-  const theme = useTheme();
-  const canvas = useRef<HTMLCanvasElement>(null);
   const update = useAppUpdate();
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
   const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'more' | null>(
     () => (new URLSearchParams(location.search).has('payment') ? 'account' : null),
   );
@@ -44,16 +35,7 @@ export function Home() {
   const [busy, setBusy] = useState(false);
   /** Whoever wanted to start a game and first needs an account or a pass. It is made as soon as they have one. */
   const [wanted, setWanted] = useState<string | null>(null);
-  const head = useRef<HTMLElement>(null);
-  const card = useRef<HTMLElement>(null);
-  const [scene, setScene] = useState<Scene>(0);
-  const [isNew] = useState(() => !pastCount() && !readTally().games);
   const atDesk = useDesk();
-
-  useEffect(() => startChase(canvas.current!, () => themeRef.current, () => {
-    const [top, below] = [head.current!.getBoundingClientRect(), card.current!.getBoundingClientRect()];
-    return wide.matches ? { left: below.right, top: 0, right: innerWidth, bottom: innerHeight } : { left: 0, top: top.bottom, right: innerWidth, bottom: below.top };
-  }, [head.current!, card.current!], setScene), []);
 
   useEffect(() => {
     void refreshAccount().catch(() => {});
@@ -97,48 +79,57 @@ export function Home() {
     setWanted(null);
   };
 
+  /** Something to sort out first, in a card of its own. */
+  const card = blind || !!code;
+  const notice = (bye || problem) && (
+    <div className="notice"><p role="alert">{problem || bye}</p>
+      {bye && !problem && <IconButton icon="close" label="Dismiss" className="small" onClick={() => net.dismissBye()} />}
+    </div>
+  );
+
   return (
     <main className="home">
-      <div className="chase-box"><canvas ref={canvas} className="chase" aria-hidden="true" /></div>
-      <div className="home-side">
-        <header ref={head} className="home-head">
-          <Wordmark />
-          <p className="lede">Hide and seek, all over town.</p>
-        </header>
-        <section ref={card} className="home-card">
-          {(bye || problem) && <div className="notice"><p role="alert">{problem || bye}</p>
-            {bye && !problem && <IconButton icon="close" label="Dismiss" className="small" onClick={() => net.dismissBye()} />}
-          </div>}
+      <header className="home-head">
+        <Wordmark />
+        {!card && <nav className="home-links">
+          <IconButton icon="person" label={account ? `Signed in as ${account.name}` : ACCOUNT_TITLE} onClick={() => setOpen('account')} />
+          <IconButton icon="more" label="More" onClick={() => setOpen('more')} />
+        </nav>}
+      </header>
+      <Chase gone={busy} />
+      {card ? (
+        <section className="home-card">
+          {notice}
           {blind ? <NoMap /> : returning ? (
             <div className="rejoin">
               <p role="status">Getting you back into <b className="code">{code}</b></p>
               <button type="button" className="button" onClick={() => net.visit(null)}>Cancel</button>
             </div>
-          ) : code ? <JoinForm key={code} code={code} /> : <>
-            {update ? <UpdateLine update={update} /> : <LinksLine />}
-            {isNew ? <p key={scene} className="home-scene" aria-hidden="true">{SCENES[scene]}</p> : <PastGames />}
-            <div className="home-main">
-              {unfinished && <button type="button" className="slab go back" onClick={() => net.visit(unfinished)}>Back to game {unfinished}</button>}
-              <button type="button" className={`slab ${unfinished ? '' : 'go'}`} disabled={busy}
-                onClick={() => (savedName() ? void make(savedName(), false) : setOpen('start'))}>
-                {busy ? 'Making your game' : 'Start a game'}
-              </button>
-              <button type="button" className="slab" disabled={busy} onClick={() => setOpen('join')}>Join a game</button>
-            </div>
-            <nav className="home-links">
-              <button type="button" className="text-button" disabled={busy} onClick={() => void make(savedName() || 'Player 1', true)}>Play against bots</button>
-              <IconButton icon="person" label={account ? `Signed in as ${account.name}` : ACCOUNT_TITLE} onClick={() => setOpen('account')} />
-              <IconButton icon="more" label="More" onClick={() => setOpen('more')} />
-            </nav>
-          </>}
+          ) : code && <JoinForm key={code} code={code} />}
         </section>
-        {atDesk && !native && !code && (
-          <aside className="home-phone">
-            <QrCode text={location.origin} label={`QR code to open ${SITE_NAME} on your phone`} />
-            <p><b>You play it on your phone</b> Scan this with the camera, and go outside.</p>
-          </aside>
-        )}
-      </div>
+      ) : (
+        <section className="home-foot">
+          <p className="headline"><span>Hide and seek, </span><span>all over town</span></p>
+          {notice}
+          {update ? <UpdateLine update={update} /> : <LinksLine />}
+          <div className="home-main">
+            {unfinished && <button type="button" className="slab go wide" onClick={() => net.visit(unfinished)}>Back to game {unfinished}</button>}
+            <button type="button" className={`slab ${unfinished ? '' : 'go'}`} disabled={busy}
+              onClick={() => (savedName() ? void make(savedName(), false) : setOpen('start'))}>
+              {busy ? 'Making your game' : 'Start a game'}
+            </button>
+            <button type="button" className="slab" disabled={busy} onClick={() => setOpen('join')}>Join a game</button>
+            <button type="button" className="slab ink wide" disabled={busy} onClick={() => void make(savedName() || 'Player 1', true)}>Play against bots</button>
+          </div>
+          <PastGames />
+        </section>
+      )}
+      {atDesk && !native && !code && (
+        <aside className="home-phone">
+          <QrCode text={location.origin} label={`QR code to open ${SITE_NAME} on your phone`} />
+          <p><b>Scan to play</b> It’s a phone game. Point your camera here, then go outside.</p>
+        </aside>
+      )}
       {open === 'help' && <Help onClose={() => setOpen(null)} />}
       {open === 'more' && <Sheet title="More" onClose={() => setOpen(null)}>
         <button type="button" className="menu-row" onClick={() => setOpen('help')}>How to play <Icon name="chevron" turn={-90} /></button>

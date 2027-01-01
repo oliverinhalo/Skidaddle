@@ -1,24 +1,34 @@
-/* ---- the first screen: a little game plays itself all over it, with one card on top ---- */
-.home { position: relative; height: 100dvh; overflow: clip auto; background: var(--ground); }
-.chase-box { position: fixed; inset: 0; }
-.chase { display: block; width: 100%; height: 100%; }
-.home-side { position: relative; display: flex; flex-direction: column; justify-content: space-between; min-height: 100%; pointer-events: none; }
-.home-head { padding: calc(var(--top) + var(--gap)) var(--gap) var(--s6); background: linear-gradient(var(--ground) 62%, transparent); }
-.wordmark { display: flex; font-family: var(--wide); font-size: min(2.5rem, 11.6vw); font-weight: 900; letter-spacing: 0; line-height: 0.95; white-space: nowrap; margin-left: -0.03em; text-size-adjust: none; }
+/* ---- the first screen: a chase through town, and under it what to do. At its side where the screen is wide ---- */
+.home { position: relative; display: flex; flex-direction: column; height: 100dvh; overflow: clip auto; background: var(--ground); }
+.home > * { flex: none; }
+.home > .chase-room { flex: 1 1 0; min-height: min(132px, 22dvh); }
+.home-head, .home-foot, .home-card, .home-phone { position: relative; z-index: 1; }
+.home-head { display: flex; align-items: center; justify-content: space-between; min-height: calc(var(--top) + 56px); padding: calc(var(--top) + var(--s2)) calc(var(--s3) + var(--right)) 0 calc(var(--gap) + var(--left)); }
+.home-links { display: flex; }
+.wordmark { display: flex; font-family: var(--wide); font-size: 1.75rem; font-weight: 900; letter-spacing: 0; line-height: 0.95; white-space: nowrap; text-size-adjust: none; }
 .wordmark span { animation: skid 0.75s var(--out) both; animation-delay: calc(var(--i) * 28ms); }
 @keyframes skid { from { transform: translateX(100vw) skewX(-20deg); } }
-.lede { margin-top: var(--s2); font-size: var(--t-body); line-height: 1.25; }
 
-.home-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); margin: 0 calc(var(--edge) + var(--right)) var(--under) calc(var(--edge) + var(--left)); padding: 10px; border-radius: var(--r-sheet); background: var(--paper); box-shadow: var(--lift); pointer-events: auto; }
-.notice .icon-button { margin-block: calc(var(--s2) * -1); color: inherit; }
-.home-card .slab, .home-card .notice, .update-line { border-radius: var(--r-card); }
-.home-card .slab { min-height: 58px; }
+.home-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); width: 100%; max-width: calc(520px + 2 * var(--s4)); margin: 0 auto; padding: 0 var(--s4) max(var(--s4), calc(var(--bottom) - 4px)); }
+.headline { margin-bottom: var(--s2); font: 900 min((100vw - 38px) / 5.72, 10.4svh, 76px)/0.86 var(--wide); font-stretch: 62%; letter-spacing: -0.012em; text-align: center; text-transform: uppercase; white-space: nowrap; }
+.headline span { display: block; animation: slide-in 0.8s 0.45s var(--out) both; }
+.headline span + span { animation-delay: 0.55s; }
+@keyframes slide-in { from { transform: translateX(-110vw) skewX(12deg); } }
 .home-main { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
-.home-main .back { grid-column: 1 / -1; }
-.home-scene { padding: var(--s2) var(--s2) var(--s1); color: var(--soft); font-size: var(--t-note); line-height: 1.3; animation: fade 0.5s; }
-.home-card > .menu-row { min-height: 48px; padding: 0 var(--s2); border-radius: var(--r-card); }
-.home-links { display: flex; align-items: center; margin-bottom: calc(var(--s1) * -1); }
-.home-links .text-button { flex: 1; padding: 0 var(--s2); }
+.home-main .wide { grid-column: 1 / -1; }
+.home-main .slab { padding-inline: var(--s2); animation: step-up 0.6s 0.72s var(--out) backwards; }
+.home-main .slab ~ .slab { animation-delay: 0.78s; }
+.home-main .wide:last-child { animation-delay: 0.84s; }
+@keyframes step-up { from { transform: translateY(60px); opacity: 0; } }
+/* Nothing of the chase shows through. */
+.home-main .slab:not(.go, .ink) { background-color: color-mix(in srgb, var(--ink) 7%, var(--ground)); }
+:root[data-theme='night'] .home-main .slab:not(.go, .ink) { background-color: color-mix(in srgb, var(--ink) 13%, var(--ground)); }
+.home-foot > .menu-row { min-height: 48px; font-size: var(--t-note); line-height: 1.25; margin-bottom: calc(var(--s2) * -1); padding: 0 var(--s1); }
+
+.home-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); margin: 0 calc(var(--edge) + var(--right)) var(--under) calc(var(--edge) + var(--left)); padding: 10px; border-radius: var(--r-sheet); background: var(--paper); box-shadow: var(--lift); }
+.notice .icon-button { margin-block: calc(var(--s2) * -1); color: inherit; }
+.home .slab, .home .notice, .update-line { border-radius: var(--r-card); }
+.home .slab { min-height: 58px; }
 .notice { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s3) var(--s4); background: var(--sun); color: var(--on-sun); font-size: var(--t-note); font-weight: 600; text-wrap: pretty; }
 .update-line { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--s4); width: 100%; min-height: 60px; padding: var(--s2) var(--s4); overflow: hidden; background: var(--sun); color: var(--on-sun); text-align: left; text-decoration: none; }
 .update-line b { display: block; line-height: 1.2; }
@@ -63,36 +73,33 @@
 .steps .icon { display: inline-block; vertical-align: -3px; }
 
 /* Where nothing that can be pressed lies under it. */
-.cookie-consent { position: fixed; z-index: 45; top: calc(var(--top) + var(--edge)); left: var(--edge); right: var(--edge); display: grid; gap: var(--s3); max-width: 420px; margin: 0 auto; padding: var(--s4) 10px 10px; border-radius: var(--r-sheet); background: var(--paper); box-shadow: var(--lift); font-size: var(--t-note); }
+.cookie-consent { position: fixed; z-index: 45; top: calc(var(--top) + 60px); left: var(--edge); right: var(--edge); display: grid; gap: var(--s3); max-width: 420px; margin: 0 auto; padding: var(--s4) 10px 10px; border-radius: var(--r-sheet); background: var(--paper); box-shadow: var(--lift); font-size: var(--t-note); }
 .cookie-consent p { padding: 0 10px; }
 .cookie-consent-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .cookie-consent .button { border-radius: var(--r-card); }
 
-@media (max-width: 359px) {
-  .home-card .slab { padding-inline: var(--s2); }
-}
 @media (max-height: 600px) {
-  .home-head { padding-bottom: var(--s4); }
-  .home-card .slab { min-height: 52px; }
+  .home .slab { min-height: 52px; }
 }
-@media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {
-  /* Everything to read in one card beside the city, as the game itself does it. */
-  .home { display: grid; }
-  .home-side { width: calc(408px + var(--left)); min-height: 0; margin: var(--edge) 0 var(--edge) calc(var(--edge) + var(--left)); overflow-y: auto; scrollbar-width: none; border-radius: var(--r-sheet); background: var(--paper); box-shadow: var(--lift); pointer-events: auto; }
-  .home-head { padding: calc(var(--s6) - 4px) calc(var(--s5) + 4px) var(--s4); background: none; }
-  .wordmark { font-size: 3.5rem; }
-  .lede { font-size: var(--t-head); }
-  .home-card { margin: 0; padding: var(--s3) var(--s4) var(--s4); border-radius: 0; background: none; box-shadow: none; }
+@media (orientation: portrait) and (min-width: 600px) {
+  .home-card { width: 440px; margin-inline: auto; }
 }
-@media (min-width: 900px) and (min-height: 700px) {
-  .home-side { align-self: center; justify-content: flex-start; width: 440px; margin-left: calc(var(--s6) + var(--left)); }
-  .home-card { padding: var(--s4) calc(var(--s5) + 4px) var(--s5); }
-  .home-scene { padding-inline: 0; font-size: var(--t-body); }
-  .home-links .text-button { padding: 0; }
-  .home-card > .menu-row { padding: 0; }
+@media (orientation: landscape) and (min-width: 560px) {
+  .home { --start: calc(max(4vw, var(--gap)) + var(--left)); }
+  .home > .chase-room { position: fixed; inset: 0; }
+  .home-head { padding-left: var(--start); }
+  .home-foot, .home-card { width: clamp(264px, 30vw, 440px); max-width: none; margin: auto 0 0 var(--start); padding-inline: 0; }
+  .home-card { width: clamp(320px, 34vw, 420px); margin-block: auto; padding: 10px; }
+  .headline { margin-bottom: var(--s3); font-size: min(5.2vw, 15svh, 112px); text-align: left; }
+}
+@media (orientation: landscape) and (min-width: 560px) and (min-height: 700px) {
+  .home-head { padding-top: var(--s5); padding-right: var(--s5); }
+  .wordmark { font-size: 2.25rem; }
+  .headline { margin-bottom: var(--gap); }
+  .home-foot { padding-bottom: var(--s6); }
 }
 /* Nobody can play at a desk, so this is how they get it onto their phone. */
-.home-phone { display: flex; align-items: center; gap: var(--s4); margin: 0 calc(var(--s5) + 4px) calc(var(--s5) + 4px); padding-top: var(--s5); border-top: 1px solid var(--line); }
-.home-phone .qr { flex: none; width: 128px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+.home-phone { display: flex; align-items: center; gap: var(--s4); width: clamp(264px, 30vw, 440px); margin: calc(var(--s3) * -1) 0 var(--s6) var(--start); }
+.home-phone .qr { flex: none; width: 136px; border-radius: var(--r-card); }
 .home-phone p { color: var(--soft); font-size: var(--t-note); text-wrap: pretty; }
-.home-phone b { display: block; margin-bottom: var(--s1); color: var(--ink); font-size: var(--t-body); }
+.home-phone b { display: block; margin-bottom: var(--s1); color: var(--ink); font-size: var(--t-head); }
