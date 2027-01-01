@@ -228,7 +228,7 @@ extension ActivityViewContext<LiveAttributes> {
         guard isStale else { return state }
         var old = state
         old.title = "No news for a while"
-        old.detail = "Open Skiddadle to catch up"
+        old.detail = "Open Skidaddle to catch up"
         old.pingAt = nil
         old.urgent = false
         return old

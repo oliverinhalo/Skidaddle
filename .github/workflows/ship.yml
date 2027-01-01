@@ -60,7 +60,7 @@ jobs:
           URL="${CUSTOM:-$(jq -rs '[.[] | select(.type == "deploy") | .targets[]? | select(startswith("https://"))][0] // empty' "$RUNNER_TEMP/deploy.ndjson")}"
           [ -n "$URL" ] || { echo "::error::Deployed, but found no address. Turn on workers.dev for this Worker, or set the SERVER_URL variable."; exit 1; }
           echo "url=$URL" >> "$GITHUB_OUTPUT"
-          echo "### Skiddadle is live at $URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Skidaddle is live at $URL" >> "$GITHUB_STEP_SUMMARY"
       - name: Check it works
         if: steps.ready.outputs.yes
         run: node scripts/smoke.mjs "${{ steps.address.outputs.url }}" "${GITHUB_SHA::12}"
@@ -105,6 +105,6 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" files/*.apk files/*.ipa --clobber
           else
-            gh release create "$TAG" files/*.apk files/*.ipa --title "Skiddadle ${TAG#v}" --notes-file notes.md --generate-notes --latest --target "$GITHUB_SHA"
+            gh release create "$TAG" files/*.apk files/*.ipa --title "Skidaddle ${TAG#v}" --notes-file notes.md --generate-notes --latest --target "$GITHUB_SHA"
           fi
           echo "### Downloads: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest" >> "$GITHUB_STEP_SUMMARY"

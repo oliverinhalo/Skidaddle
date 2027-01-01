@@ -157,7 +157,7 @@ public class LivePlugin extends Plugin {
             if (n.getId() == SLOT && (n.getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) {
                 notifications.notify(
                     SLOT,
-                    start("Skiddadle is open", "No game is running, so your location is not being shared.").setShowWhen(false).build()
+                    start("Skidaddle is open", "No game is running, so your location is not being shared.").setShowWhen(false).build()
                 );
             }
         }

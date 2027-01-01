@@ -1,5 +1,5 @@
 /** Shared product values. Edit names, prices and legal wording here. */
-export const SITE_NAME = 'Skiddadle';
+export const SITE_NAME = 'Skidaddle';
 export const CONTACT_EMAIL = 'jacob@jacoblevy.co.uk';
 export const ACCOUNT_TITLE = 'Accounts & scores';
 

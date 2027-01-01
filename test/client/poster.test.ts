@@ -47,7 +47,7 @@ beforeEach(() => {
 it('ends with who won', async () => {
   (await posterOn(g, state(true), replay)).poster();
   expect(said.slice(0, 2)).toEqual(['Runners win', '1 of 2 got away']);
-  expect(said.slice(-2)).toEqual(['Skiddadle', 'example.com']);
+  expect(said.slice(-2)).toEqual(['Skidaddle', 'example.com']);
 });
 
 it('says at every moment how it stands, and who was just caught', async () => {
