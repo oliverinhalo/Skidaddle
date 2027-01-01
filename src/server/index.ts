@@ -400,6 +400,9 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     return json({ state: JSON.parse(run.state), replay: run.replay });
   }
   if (path === '/api/leaderboard' && request.method === 'GET') return json({ leaders: await accounts.leaderboard() });
+  if (path === '/api/payments/prices' && request.method === 'GET') {
+    return json(await accounts.getPrices());
+  }
   if (path === '/api/payments/checkout' && request.method === 'POST') {
     const account = await currentAccount(request, env);
     if (!account) return json({ error: 'Sign in to buy a hosting pass.' }, 401);

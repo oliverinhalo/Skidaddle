@@ -108,6 +108,7 @@ export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = f
   const [searchingAccounts, setSearchingAccounts] = useState(false);
   const [revokingEmail, setRevokingEmail] = useState<string | null>(null);
   const [buyingPass, setBuyingPass] = useState<'game' | 'lifetime' | null>(null);
+  const [publicPrices, setPublicPrices] = useState<{ game: number; lifetime: number } | null>(null);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -134,6 +135,9 @@ export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = f
 
   useEffect(() => {
     let here = true;
+    void request<{ game: number; lifetime: number }>('/api/payments/prices')
+      .then((next) => { if (here) setPublicPrices(next); })
+      .catch(() => {});
     void refreshAccount()
       .catch((e: Error) => { if (here) setProblem(e.message); })
       .finally(() => { if (here) setChecking(false); });
@@ -484,7 +488,7 @@ export function AccountSheet({ onClose, onReady: _onReady, hosting: _hosting = f
               {(['game', 'lifetime'] as const).map((pass) => (
                 <button key={pass} type="button" className="button pass-choice" disabled={!!buyingPass || !payAgree} onClick={() => void buyPass(pass)}>
                   <b>{pass === 'game' ? 'One game' : 'Lifetime hosting'}</b>
-                  <strong>{buyingPass === pass ? 'Opening checkout…' : formatPrice(HOST_PASSES[pass].amount)}</strong>
+                  <strong>{buyingPass === pass ? 'Opening checkout…' : formatPrice(publicPrices?.[pass] ?? HOST_PASSES[pass].amount)}</strong>
                   <small>{pass === 'game' ? 'Used when that game starts' : 'Host as many games as you like'}</small>
                 </button>
               ))}
