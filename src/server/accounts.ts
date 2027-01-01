@@ -9,6 +9,15 @@ export interface Account extends Record<string, string | number> {
 }
 
 const ARCHIVE_TRACK_LIMIT = 300;
+/** A payment page that is still open is used again, and SumUp closes it after half an hour. */
+const REUSE_FOR = 25 * 60_000;
+/** Longer than it takes SumUp to answer. After that, whoever asked for the page is not going to get it. */
+const OPENING_FOR = 20_000;
+/** How long to go on asking about a payment that SumUp never called back about. */
+const CHASE_FOR = 2 * 60 * 60_000;
+/** Somebody whose signal went just as the code was right can send it once more. */
+const SPENT_FOR = 2 * 60_000;
+const DAY = 24 * 60 * 60_000;
 
 export function prepareArchivedRun(state: StateMsg, replay: Replay, anonymousIds: Set<string>) {
   const tracks = Object.fromEntries(Object.entries(replay.tracks)
@@ -89,6 +98,22 @@ async function expandReplay(compressed: string): Promise<Replay> {
   return JSON.parse(await new Response(stream).text()) as Replay;
 }
 
+const sha256 = async (value: string) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), (b) => b.toString(16).padStart(2, '0')).join('');
+
+export interface OpenPayment extends Record<string, string | number | null> {
+  id: string;
+  accountId: string;
+  email: string;
+  kind: string;
+  amount: number;
+  currency: string;
+  status: string;
+  providerRef: string | null;
+  url: string | null;
+}
+const OPEN_PAYMENT = `id, account_id AS accountId, email, kind, amount, currency, status, provider_ref AS providerRef, checkout_url AS url`;
+
 interface Env {
   ADMIN_EMAIL?: string;
   /** Comma-separated addresses allowed to use the admin panel. */
@@ -97,6 +122,13 @@ interface Env {
 
 /** Persistent account, replay, payment and aggregate-stat storage. */
 export class AccountStore extends DurableObject<Env> {
+  /** Visits since the last write. Thousands can come at once, and a write for each is more than one place can do. */
+  private visits = new Map<string, number>();
+  /** Adding up everybody's games is a lot of reading, and a minute old is new enough. */
+  private board: { at: number; rows: ReturnType<AccountStore['addUp']> } | null = null;
+  /** When each open payment was last looked into. */
+  private chased = new Map<string, number>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
@@ -140,6 +172,11 @@ export class AccountStore extends DurableObject<Env> {
       } catch (error) {
         if (!(error instanceof Error) || !/duplicate column name/i.test(error.message)) throw error;
       }
+      try {
+        sql.exec('ALTER TABLE payments ADD COLUMN checkout_url TEXT');
+      } catch (error) {
+        if (!(error instanceof Error) || !/duplicate column name/i.test(error.message)) throw error;
+      }
       sql.exec(`CREATE TABLE IF NOT EXISTS entitlements (
         id TEXT PRIMARY KEY, account_id TEXT, email TEXT NOT NULL, kind TEXT NOT NULL,
         source TEXT NOT NULL, payment_id TEXT, created_at INTEGER NOT NULL
@@ -150,16 +187,23 @@ export class AccountStore extends DurableObject<Env> {
       )`);
       sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS host_pass_payment ON host_passes (payment_id) WHERE payment_id IS NOT NULL');
       sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS entitlement_payment ON entitlements (payment_id) WHERE payment_id IS NOT NULL');
+      // Without these, each of these questions reads the whole table.
+      sql.exec('CREATE INDEX IF NOT EXISTS runs_by_account ON runs (account_id, created_at)');
+      sql.exec('CREATE INDEX IF NOT EXISTS passes_by_account ON host_passes (account_id)');
+      sql.exec('CREATE INDEX IF NOT EXISTS entitlements_by_account ON entitlements (account_id)');
+      sql.exec('CREATE INDEX IF NOT EXISTS entitlements_by_email ON entitlements (email)');
+      sql.exec('CREATE INDEX IF NOT EXISTS payments_by_account ON payments (account_id, created_at)');
+      sql.exec('CREATE INDEX IF NOT EXISTS sessions_by_account ON sessions (user_id)');
+      sql.exec('CREATE INDEX IF NOT EXISTS challenges_by_account ON challenges (user_id)');
+      // Whoever used their free game, deleted the account and came back. Only a fingerprint of the address is kept.
+      sql.exec('CREATE TABLE IF NOT EXISTS welcomed (email_hash TEXT PRIMARY KEY)');
       sql.exec('UPDATE accounts SET created_at = ? WHERE created_at = 0', Date.now());
       // A signup that was never verified must not reserve an email forever.
-      const stale = Date.now() - 24 * 60 * 60_000;
+      const stale = Date.now() - DAY;
       sql.exec('DELETE FROM challenges WHERE user_id IN (SELECT id FROM accounts WHERE verified = 0 AND created_at < ?)', stale);
       sql.exec('DELETE FROM accounts WHERE verified = 0 AND created_at < ?', stale);
-      sql.exec(
-        `INSERT OR IGNORE INTO host_passes (id, account_id, source, created_at)
-         SELECT 'welcome:' || id, id, 'signup', ? FROM accounts WHERE verified = 1`,
-        Date.now(),
-      );
+      sql.exec('DELETE FROM challenges WHERE expires_at < ?', stale);
+      sql.exec('DELETE FROM sessions WHERE expires_at < ?', Date.now());
       sql.exec(`CREATE TABLE IF NOT EXISTS access_daily (
         day TEXT NOT NULL, source TEXT NOT NULL, device TEXT NOT NULL, count INTEGER NOT NULL,
         PRIMARY KEY (day, source, device)
@@ -171,6 +215,15 @@ export class AccountStore extends DurableObject<Env> {
         key TEXT PRIMARY KEY, value TEXT NOT NULL
       )`);
       sql.exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('price.game', '100'), ('price.lifetime', '1000')");
+      // Accounts from before there were passes got a free one, once. Doing it at every start gave it back to whoever had it taken away.
+      if (!sql.exec("SELECT value FROM settings WHERE key = 'welcomed'").toArray().length) {
+        sql.exec(
+          `INSERT OR IGNORE INTO host_passes (id, account_id, source, created_at)
+           SELECT 'welcome:' || id, id, 'signup', ? FROM accounts WHERE verified = 1`,
+          Date.now(),
+        );
+        sql.exec("INSERT INTO settings (key, value) VALUES ('welcomed', '1')");
+      }
     });
   }
 
@@ -193,7 +246,14 @@ export class AccountStore extends DurableObject<Env> {
     return row ?? null;
   }
 
+  /** False if somebody has an account with that address. One that never got its code makes way, or a lost email would block the address. */
   createAccount(email: string, name: string, salt: string, password: string, userId: string): boolean {
+    const before = this.accountByEmail(email);
+    if (before && before.verified !== 1) {
+      this.ctx.storage.sql.exec('DELETE FROM challenges WHERE user_id = ?', before.id);
+      this.ctx.storage.sql.exec('UPDATE entitlements SET account_id = NULL WHERE account_id = ?', before.id);
+      this.ctx.storage.sql.exec('DELETE FROM accounts WHERE id = ?', before.id);
+    }
     try {
       this.ctx.storage.sql.exec(
         'INSERT INTO accounts (id, email, name, salt, password, created_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -219,6 +279,18 @@ export class AccountStore extends DurableObject<Env> {
     );
   }
 
+  /** A new code in place of an old one, for whoever still waits for it. Gives the address to send it to. */
+  renewChallenge(oldId: string, id: string, codeHash: string, expiresAt: number): string | null {
+    const account = this.ctx.storage.sql.exec<{ id: string; email: string }>(
+      `SELECT a.id, a.email FROM challenges c JOIN accounts a ON a.id = c.user_id
+       WHERE c.id = ? AND c.kind = 'verify' AND a.verified = 0`,
+      oldId,
+    ).toArray()[0];
+    if (!account) return null;
+    this.createChallenge(id, account.id, codeHash, expiresAt);
+    return account.email;
+  }
+
   async verifyChallenge(id: string, codeHash: string, tokenHash: string, sessionExpires: number): Promise<Account | null> {
     const sql = this.ctx.storage.sql;
     const challenge = sql.exec<Challenge>(
@@ -226,10 +298,8 @@ export class AccountStore extends DurableObject<Env> {
        FROM challenges WHERE id = ? AND kind = 'verify'`,
       id,
     ).toArray()[0];
-    if (!challenge || challenge.expiresAt < Date.now() || challenge.attempts >= 5) {
-      sql.exec("DELETE FROM challenges WHERE id = ? AND kind = 'verify'", id);
-      return null;
-    }
+    // It stays, so that a new code can be asked for in its place.
+    if (!challenge || challenge.expiresAt < Date.now() || challenge.attempts >= 5) return null;
     if (!same(challenge.codeHash, codeHash)) {
       sql.exec("UPDATE challenges SET attempts = attempts + 1 WHERE id = ? AND kind = 'verify'", id);
       return null;
@@ -241,14 +311,16 @@ export class AccountStore extends DurableObject<Env> {
     sql.exec('UPDATE accounts SET verified = 1 WHERE id = ?', challenge.userId);
     const account = this.accountById(challenge.userId);
     if (!account) return null;
-    if (!wasVerified) {
+    // Before anything is awaited, so that the same code twice at once cannot do any of this twice.
+    sql.exec("UPDATE challenges SET expires_at = MIN(expires_at, ?) WHERE id = ? AND kind = 'verify'", Date.now() + SPENT_FOR, id);
+    const before = !wasVerified && sql.exec('SELECT email_hash FROM welcomed WHERE email_hash = ?', await sha256(account.email)).toArray().length;
+    if (!wasVerified && !before) {
       sql.exec(
         `INSERT OR IGNORE INTO host_passes (id, account_id, source, created_at)
          VALUES (?, ?, 'signup', ?)`,
         `welcome:${account.id}`, account.id, Date.now(),
       );
     }
-    sql.exec("DELETE FROM challenges WHERE id = ? AND kind = 'verify'", id);
     sql.exec('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', tokenHash, account.id, sessionExpires);
     return account;
   }
@@ -330,6 +402,8 @@ export class AccountStore extends DurableObject<Env> {
   async recordRun(id: string, accountId: string, state: StateMsg, replay: Replay) {
     const mine = state.players.find((p) => p.id === state.you.id);
     if (!mine) return;
+    // Somebody may delete their account during a game.
+    if (!this.ctx.storage.sql.exec('SELECT id FROM accounts WHERE id = ?', accountId).toArray().length) return;
     const won = state.game.winner === (mine.startRole === 'hunter' ? 'hunters' : 'runners');
     const storedReplay = await compressReplay(replay);
     this.ctx.storage.sql.exec(
@@ -356,6 +430,42 @@ export class AccountStore extends DurableObject<Env> {
 
   deleteRun(id: string, accountId: string) {
     this.ctx.storage.sql.exec('DELETE FROM runs WHERE id = ? AND account_id = ?', id, accountId);
+    this.board = null;
+  }
+
+  /**
+   * Everything about somebody, for good. In the games that others saved they become Anonymous, and their route goes.
+   * Payments stay in the books, with nothing in them that says whose they were.
+   */
+  async deleteAccount(accountId: string): Promise<boolean> {
+    const sql = this.ctx.storage.sql;
+    const account = this.accountById(accountId);
+    if (!account) return false;
+    for (const { id } of sql.exec<{ id: string }>('SELECT id FROM runs WHERE account_id = ?', accountId).toArray()) {
+      const own = sql.exec<{ state: string }>('SELECT state FROM runs WHERE id = ? AND account_id = ?', id, accountId).toArray()[0];
+      if (!own) continue;
+      const them = new Set([(JSON.parse(own.state) as StateMsg).you.id]);
+      const others = sql.exec<{ owner: string; state: string; replay: string }>(
+        'SELECT account_id AS owner, state, replay FROM runs WHERE id = ? AND account_id != ?', id, accountId,
+      ).toArray();
+      for (const run of others) {
+        const without = prepareArchivedRun(JSON.parse(run.state) as StateMsg, await expandReplay(run.replay), them);
+        sql.exec('UPDATE runs SET state = ?, replay = ? WHERE id = ? AND account_id = ?',
+          JSON.stringify(without.state), await compressReplay(without.replay), id, run.owner);
+      }
+    }
+    const fingerprint = await sha256(account.email);
+    const unused = sql.exec('SELECT id FROM host_passes WHERE id = ? AND used_game_id IS NULL', `welcome:${accountId}`).toArray().length;
+    if (!unused) sql.exec('INSERT OR IGNORE INTO welcomed (email_hash) VALUES (?)', fingerprint);
+    sql.exec('DELETE FROM sessions WHERE user_id = ?', accountId);
+    sql.exec('DELETE FROM challenges WHERE user_id = ?', accountId);
+    sql.exec('DELETE FROM runs WHERE account_id = ?', accountId);
+    sql.exec('DELETE FROM host_passes WHERE account_id = ?', accountId);
+    sql.exec('DELETE FROM entitlements WHERE account_id = ? OR email = ?', accountId, account.email);
+    sql.exec("UPDATE payments SET account_id = NULL, email = '' WHERE account_id = ?", accountId);
+    sql.exec('DELETE FROM accounts WHERE id = ?', accountId);
+    this.board = null;
+    return true;
   }
 
   hasLifetimePass(accountId: string, email: string) {
@@ -408,6 +518,21 @@ export class AccountStore extends DurableObject<Env> {
     this.ctx.storage.sql.exec('UPDATE settings SET value = ? WHERE key = ?', String(amount), `price.${kind}`);
   }
 
+  /** Starts a payment, or gives the one that is open already: asking twice must never end in paying twice. */
+  beginPayment(id: string, accountId: string, email: string, kind: 'lifetime' | 'game', amount: number): { fresh: boolean; payment: OpenPayment } {
+    const sql = this.ctx.storage.sql;
+    const now = Date.now();
+    const open = sql.exec<OpenPayment>(
+      `SELECT ${OPEN_PAYMENT} FROM payments
+       WHERE account_id = ? AND kind = ? AND amount = ? AND status = 'pending' AND created_at > ? AND (checkout_url IS NOT NULL OR created_at > ?)
+       ORDER BY created_at DESC LIMIT 1`,
+      accountId, kind, amount, now - REUSE_FOR, now - OPENING_FOR,
+    ).toArray()[0];
+    if (open) return { fresh: false, payment: open };
+    this.createPayment(id, accountId, email, kind, amount);
+    return { fresh: true, payment: { id, accountId, email, kind, amount, currency: 'GBP', status: 'pending', providerRef: null, url: null } };
+  }
+
   createPayment(id: string, accountId: string, email: string, kind: 'lifetime' | 'game', amount: number) {
     this.ctx.storage.sql.exec(
       `INSERT INTO payments (id, account_id, email, kind, status, amount, currency, provider, created_at)
@@ -416,11 +541,29 @@ export class AccountStore extends DurableObject<Env> {
     );
   }
 
-  setPaymentReference(id: string, providerReference: string) {
+  setPaymentReference(id: string, providerReference: string, url: string | null = null) {
     this.ctx.storage.sql.exec(
-      'UPDATE payments SET provider_ref = ? WHERE id = ? AND status = ?',
-      providerReference, id, 'pending',
+      'UPDATE payments SET provider_ref = ?, checkout_url = ? WHERE id = ? AND status = ?',
+      providerReference, url, id, 'pending',
     );
+  }
+
+  /** It came to nothing, as far as anyone can tell. SumUp may still say otherwise later, and then it counts. */
+  closePayment(id: string) {
+    this.ctx.storage.sql.exec("UPDATE payments SET status = 'failed' WHERE id = ? AND status = 'pending'", id);
+  }
+
+  /** Payments nobody has heard the end of, each at most every 15 seconds. */
+  openPayments(accountId: string): OpenPayment[] {
+    const now = Date.now();
+    for (const [id, at] of this.chased) if (at < now - CHASE_FOR) this.chased.delete(id);
+    const due = this.ctx.storage.sql.exec<OpenPayment>(
+      `SELECT ${OPEN_PAYMENT} FROM payments
+       WHERE account_id = ? AND status = 'pending' AND provider_ref IS NOT NULL AND created_at > ? ORDER BY created_at DESC LIMIT 3`,
+      accountId, now - CHASE_FOR,
+    ).toArray().filter(({ id }) => (this.chased.get(id) ?? 0) < now - 15_000);
+    for (const { id } of due) this.chased.set(id, now);
+    return due;
   }
 
   paymentForReference(providerReference: string) {
@@ -445,7 +588,8 @@ export class AccountStore extends DurableObject<Env> {
 
   completePayment(providerReference: string, amount: number, currency: string) {
     const payment = this.paymentForReference(providerReference);
-    if (!payment || !['pending', 'paid'].includes(payment.status)
+    // One that failed can still be paid: SumUp's page lets people try another card.
+    if (!payment || !['pending', 'failed', 'paid'].includes(payment.status)
       || payment.amount !== amount || payment.currency !== currency || currency !== 'GBP') return false;
 
     if (payment.kind === 'lifetime') {
@@ -506,11 +650,21 @@ export class AccountStore extends DurableObject<Env> {
   }
 
   recordAccess(day: string, source: string, device: string) {
-    this.ctx.storage.sql.exec(
-      `INSERT INTO access_daily (day, source, device, count) VALUES (?, ?, ?, 1)
-       ON CONFLICT(day, source, device) DO UPDATE SET count = count + 1`,
-      day, source, device,
-    );
+    const key = JSON.stringify([day, source, device]);
+    if (!this.visits.size) setTimeout(() => this.writeVisits(), 5000);
+    this.visits.set(key, (this.visits.get(key) ?? 0) + 1);
+  }
+
+  private writeVisits() {
+    for (const [key, count] of this.visits) {
+      const [day, source, device] = JSON.parse(key) as string[];
+      this.ctx.storage.sql.exec(
+        `INSERT INTO access_daily (day, source, device, count) VALUES (?, ?, ?, ?)
+         ON CONFLICT(day, source, device) DO UPDATE SET count = count + excluded.count`,
+        day, source, device, count,
+      );
+    }
+    this.visits.clear();
   }
 
   recordModes(runId: string, day: string, modes: string[]) {
@@ -554,6 +708,7 @@ export class AccountStore extends DurableObject<Env> {
   }
 
   adminStats() {
+    this.writeVisits();
     const sql = this.ctx.storage.sql;
     return {
       access: this.ctx.storage.sql.exec<{ day: string; source: string; device: string; count: number }>(
@@ -617,6 +772,11 @@ export class AccountStore extends DurableObject<Env> {
   }
 
   leaderboard() {
+    if (!this.board || this.board.at < Date.now() - 60_000) this.board = { at: Date.now(), rows: this.addUp() };
+    return this.board.rows;
+  }
+
+  private addUp() {
     return this.ctx.storage.sql.exec<{ name: string; games: number; wins: number; score: number; catches: number; distance: number }>(
       `SELECT a.name, COUNT(r.id) AS games, SUM(r.won) AS wins, SUM(r.score) AS score,
        SUM(r.catches) AS catches, SUM(r.distance) AS distance FROM accounts a

@@ -2294,7 +2294,10 @@ const secondsTo = (at: number, now: number) => {
   return s === 1 ? '1 second' : `${s} seconds`;
 };
 
-export function cleanName(name: unknown): string {
+export const cleanName = (name: unknown): string => tidyName(name, NAME_LENGTH) || 'Player';
+
+/** Empty if there is nothing in it that anyone could see. */
+export function tidyName(name: unknown, length: number): string {
   const s = typeof name === 'string' ? name : '';
   // The odd ones out are letters that draw nothing, so they make names nobody can see. The joiners in a Persian name or
   // in a family of emoji draw nothing either, but without them it falls apart.
@@ -2302,7 +2305,7 @@ export function cleanName(name: unknown): string {
     /((?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{M}\p{Script=Arabic}])[\u200C\u200D](?=[\p{Extended_Pictographic}\p{L}]))|[\p{C}\s\u115F\u1160\u2800\u3164\uFFA0]+/gu,
     (_, joiner?: string) => joiner ?? ' ',
   ).trim();
-  return cut(clean, NAME_LENGTH) || 'Player';
+  return cut(clean, length);
 }
 
 /** Never through the middle of what people see as one character. */

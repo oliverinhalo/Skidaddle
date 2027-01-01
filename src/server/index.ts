@@ -16,10 +16,10 @@ import {
 } from '../shared/protocol';
 import { HOST_PASSES, SITE_NAME } from '../shared/vars';
 import { findPlaces } from './places';
-import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
+import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId, tidyName } from './game';
 import { passwordHash, same } from './password';
 import { Scribe, type Speaker } from './scribe';
-import { AccountStore, prepareArchivedRun } from './accounts';
+import { AccountStore, type OpenPayment, prepareArchivedRun } from './accounts';
 export { AccountStore };
 
 interface Env {
@@ -84,6 +84,13 @@ async function tooMany(request: Request, limiter: RateLimit, what: string): Prom
   return !!from && !(await limiter.limit({ key: `${what}:${caller(from)}` })).success;
 }
 
+/**
+ * A class on one wifi, or half a town on one phone network, comes from a single address. So what is counted tightly is
+ * tries at one account, or emails to one address, and not people.
+ */
+const wornOut = async (env: Env, what: string) => !(await env.AUTH.limit({ key: what })).success;
+const WAIT = 'Too many attempts. Wait a minute.';
+
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
@@ -94,7 +101,11 @@ const encoder = new TextEncoder();
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 const randomHex = (length: number) => hex(crypto.getRandomValues(new Uint8Array(length)));
 const sha256 = async (value: string) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value))));
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const emailPattern = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+const ACCOUNT_NAME = 40;
+/** How long somebody else's service gets to answer. */
+const PATIENCE = 10_000;
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const validPassword = (password: string) => password.length >= 12 && password.length <= 128;
 const sixDigitCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
 
@@ -114,7 +125,7 @@ async function currentAccount(request: Request, env: Env) {
 }
 
 async function verifySumupCheckout(
-  payment: NonNullable<ReturnType<AccountStore['paymentForReference']>>,
+  payment: Pick<OpenPayment, 'id' | 'amount' | 'currency'>,
   checkoutId: string,
   env: Env,
 ): Promise<'paid' | 'pending' | 'failed' | 'invalid' | null> {
@@ -122,6 +133,7 @@ async function verifySumupCheckout(
   try {
     checked = await fetch(`https://api.sumup.com/v0.1/checkouts/${encodeURIComponent(checkoutId)}`, {
       headers: { authorization: `Bearer ${env.SUMUP_API_KEY}` },
+      signal: AbortSignal.timeout(PATIENCE),
     });
   } catch {
     return null;
@@ -185,12 +197,13 @@ async function notifyPaid(
   if (!claimed) return;
   const kind = claimed.kind === 'lifetime' ? 'Lifetime hosting pass' : 'Single-game hosting pass';
   const amount = `£${(claimed.amount / 100).toFixed(2)}`;
+  const payer = claimed.email || 'somebody who has deleted their account';
   const sent = await sendEmail(
     env,
     env.ADMIN_EMAIL,
     `${SITE_NAME}: payment received (${amount})`,
-    `A ${kind.toLowerCase()} was paid for by ${claimed.email}. Amount: ${amount}. Payment ID: ${payment.id}.`,
-    `<p>A <strong>${kind.toLowerCase()}</strong> was paid for by <strong>${claimed.email}</strong>.</p><p>Amount: <strong>${amount}</strong><br>Payment ID: <code>${payment.id}</code></p>`,
+    `A ${kind.toLowerCase()} was paid for by ${payer}. Amount: ${amount}. Payment ID: ${payment.id}.`,
+    `<p>A <strong>${kind.toLowerCase()}</strong> was paid for by <strong>${escapeHtml(payer)}</strong>.</p><p>Amount: <strong>${amount}</strong><br>Payment ID: <code>${payment.id}</code></p>`,
   );
   if (!sent) await accounts.releasePaymentNotification(payment.id);
 }
@@ -202,9 +215,13 @@ async function sendEmail(env: Env, to: string, subject: string, text: string, ht
       method: 'POST',
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
       body: JSON.stringify({ from: env.EMAIL_FROM ?? `${SITE_NAME} <onboarding@resend.dev>`, to: [to], subject, text, html }),
+      signal: AbortSignal.timeout(PATIENCE),
     });
+    // The person is told to try again. Why it happened, such as a used up daily number of emails, is for whoever runs the site.
+    if (!response.ok) console.error('Resend refused an email', response.status, (await response.text()).slice(0, 300));
     return response.ok;
-  } catch {
+  } catch (e) {
+    console.error('Resend did not answer', e);
     return false;
   }
 }
@@ -239,11 +256,34 @@ function accountJson(payload: unknown, token: string): Response {
   });
 }
 
+/** Finds out how an open payment ended, and hands over the pass if it was paid. */
+async function settle(payment: OpenPayment, env: Env) {
+  const accounts = env.ACCOUNTS.getByName('global');
+  const how = await verifySumupCheckout(payment, payment.providerRef!, env);
+  if (how === 'paid') await notifyPaid(env, accounts, payment.providerRef!);
+  if (how === 'failed' || how === 'invalid') await accounts.closePayment(payment.id);
+  return how;
+}
+
+const NO_MAIL = 'The email did not go out. Try again in a few minutes.';
+async function mailCode(env: Env, email: string, save: (challenge: string, codeHash: string) => Promise<unknown>): Promise<Response> {
+  const code = sixDigitCode();
+  const challenge = randomHex(16);
+  await save(challenge, await sha256(`${challenge}:${code}`));
+  if (!(await sendCode(env, email, code))) return json({ error: NO_MAIL }, 502);
+  return json({ challenge, message: 'Check your email for a six-digit verification code.' });
+}
+
 async function authApi(request: Request, env: Env, path: string): Promise<Response | null> {
   const accounts = env.ACCOUNTS.getByName('global');
   if (path === '/api/auth/me' && request.method === 'GET') {
     const account = await currentAccount(request, env);
-    return json(account ? await accountPayload(account, accounts) : null);
+    if (!account) return json(null);
+    // Somebody whose signal went while paying, and SumUp never called back. Nearly always there is nothing to look into.
+    if (env.SUMUP_API_KEY) {
+      for (const payment of await accounts.openPayments(account.id)) await settle(payment, env);
+    }
+    return json(await accountPayload(account, accounts));
   }
   if (path === '/api/auth/logout' && request.method === 'POST') {
     const token = sessionToken(request);
@@ -255,10 +295,11 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body?.password === 'string' ? body.password : '';
     const create = body?.create === true;
-    const name = typeof body?.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
+    const name = tidyName(body?.name, ACCOUNT_NAME);
     if (!emailPattern.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
     if (!validPassword(password)) return json({ error: 'Use a password between 12 and 128 characters.' }, 400);
     if (create && !name) return json({ error: 'Add your name.' }, 400);
+    if (await wornOut(env, create ? `mail:${email}` : `in:${email}:${caller(request.headers.get('cf-connecting-ip') ?? '')}`)) return json({ error: WAIT }, 429);
     let userId: string;
     if (create) {
       if (!env.RESEND_API_KEY) return json({ error: 'Email verification is not configured yet.' }, 503);
@@ -281,11 +322,17 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
       if (!env.RESEND_API_KEY) return json({ error: 'Email verification is not configured yet.' }, 503);
       userId = stored.id;
     }
+    return mailCode(env, email, (challenge, hash) => accounts.createChallenge(challenge, userId, hash, Date.now() + CODE_FOR));
+  }
+  if (path === '/api/auth/resend' && request.method === 'POST') {
+    const body = await request.json().catch(() => null) as { challenge?: unknown } | null;
+    const old = typeof body?.challenge === 'string' ? body.challenge : '';
+    if (await wornOut(env, `again:${old}`)) return json({ error: WAIT }, 429);
     const code = sixDigitCode();
     const challenge = randomHex(16);
-    await accounts.createChallenge(challenge, userId, await sha256(`${challenge}:${code}`), Date.now() + CODE_FOR);
-    if (!(await sendCode(env, email, code))) return json({ error: 'Could not send the verification email. Check the email service configuration.' }, 502);
-    return json({ challenge, message: 'Check your email for a six-digit verification code.' });
+    const email = await accounts.renewChallenge(old, challenge, await sha256(`${challenge}:${code}`), Date.now() + CODE_FOR);
+    if (!email) return json({ error: 'That took too long. Go back and sign in with your email and password.' }, 410);
+    return json({ challenge, sent: await sendCode(env, email, code) });
   }
   if (path === '/api/auth/verify' && request.method === 'POST') {
     const body = await request.json().catch(() => null) as { challenge?: unknown; code?: unknown } | null;
@@ -307,6 +354,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     if (!emailPattern.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
     if (!env.RESEND_API_KEY) return json({ error: 'Password reset emails are not configured yet.' }, 503);
+    if (await wornOut(env, `mail:${email}`)) return json({ error: WAIT }, 429);
     const stored = await accounts.loginAccount(email);
     const challenge = randomHex(16);
     if (stored && stored.verified === 1) {
@@ -344,6 +392,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     const current = typeof body?.current === 'string' ? body.current : '';
     const password = typeof body?.password === 'string' ? body.password : '';
     if (!current) return json({ error: 'Enter your current password.' }, 400);
+    if (await wornOut(env, `password:${account.id}`)) return json({ error: WAIT }, 429);
     if (!validPassword(password)) return json({ error: 'Use a password between 12 and 128 characters.' }, 400);
     const stored = await accounts.loginAccount(account.email);
     if (!stored || !same(await passwordHash(current, stored.salt), stored.password)) {
@@ -360,6 +409,21 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     );
     if (!changed) return json({ error: 'Your current password is not correct.' }, 401);
     return json({ ok: true });
+  }
+  if (path === '/api/account/delete' && request.method === 'POST') {
+    const account = await currentAccount(request, env);
+    if (!account) return json({ error: 'Sign in to delete your account.' }, 401);
+    const body = await request.json().catch(() => null) as { password?: unknown } | null;
+    const password = typeof body?.password === 'string' ? body.password : '';
+    if (await wornOut(env, `password:${account.id}`)) return json({ error: WAIT }, 429);
+    const stored = await accounts.loginAccount(account.email);
+    if (!stored || !password || password.length > 128 || !same(await passwordHash(password, stored.salt), stored.password)) {
+      return json({ error: 'That password is not correct.' }, 401);
+    }
+    await accounts.deleteAccount(account.id);
+    return new Response(JSON.stringify({ ok: true }), {
+      headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': sessionCookie('', 0) },
+    });
   }
   if (path === '/api/account/runs' && request.method === 'GET') {
     const account = await currentAccount(request, env);
@@ -411,33 +475,53 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     if (body?.pass !== 'game' && body?.pass !== 'lifetime') return json({ error: 'Choose a valid hosting pass.' }, 400);
     const accounts = env.ACCOUNTS.getByName('global');
     const prices = await accounts.getPrices();
-    const pass = { ...HOST_PASSES[body.pass], amount: prices[body.pass] };
-    const id = randomHex(16);
-    await accounts.createPayment(id, account.id, account.email, body.pass, pass.amount);
-    const origin = new URL(request.url).origin;
-    const response = await fetch('https://api.sumup.com/v0.1/checkouts', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${env.SUMUP_API_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        checkout_reference: id,
-        amount: pass.amount / 100,
-        currency: 'GBP',
-        merchant_code: env.SUMUP_MERCHANT_CODE,
-        description: pass.description,
-        valid_until: new Date(Date.now() + 30 * 60_000).toISOString(),
-        redirect_url: `${origin}/?payment=complete&reference=${encodeURIComponent(id)}`,
-        return_url: `${origin}/api/payments/sumup-notify`,
-        hosted_checkout: { enabled: true },
-      }),
-    });
-    if (!response.ok) return json({
-      error: 'SumUp could not start checkout. Confirm your merchant identity is verified and online payments are enabled, then try again.',
-    }, 502);
-    const checkout = await response.json() as { id?: string; hosted_checkout_url?: string };
-    if (!checkout.id || !checkout.hosted_checkout_url || !checkout.hosted_checkout_url.startsWith('https://checkout.sumup.com/')) {
-      return json({ error: 'SumUp returned an invalid checkout. Try again shortly.' }, 502);
+    const kind = body.pass;
+    const pass = { ...HOST_PASSES[kind], amount: prices[kind] };
+    if (await wornOut(env, `pay:${account.id}`)) return json({ error: WAIT }, 429);
+    if (await accounts.hasLifetimePass(account.id, account.email)) return json({ error: 'You already have a lifetime pass.' }, 409);
+    const begin = () => accounts.beginPayment(randomHex(16), account.id, account.email, kind, pass.amount);
+    let { fresh, payment } = await begin();
+    if (!fresh) {
+      // Tapped twice, or back from the payment page. One page for both, so that nobody can pay twice.
+      if (!payment.url) return json({ error: 'The payment page is already opening. Give it a few seconds.' }, 409);
+      const how = await settle(payment, env);
+      if (how === 'paid') return json({ paid: true });
+      if (how !== 'failed' && how !== 'invalid') return json({ url: payment.url });
+      ({ fresh, payment } = await begin());
+      if (!fresh) return json({ error: 'The payment page is already opening. Give it a few seconds.' }, 409);
     }
-    await accounts.setPaymentReference(id, checkout.id);
+    const { id } = payment;
+    const origin = new URL(request.url).origin;
+    let checkout: { id?: string; hosted_checkout_url?: string } | null = null;
+    try {
+      const response = await fetch('https://api.sumup.com/v0.1/checkouts', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${env.SUMUP_API_KEY}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          checkout_reference: id,
+          amount: pass.amount / 100,
+          currency: 'GBP',
+          merchant_code: env.SUMUP_MERCHANT_CODE,
+          description: pass.description,
+          valid_until: new Date(Date.now() + 30 * 60_000).toISOString(),
+          redirect_url: `${origin}/?payment=complete&reference=${encodeURIComponent(id)}`,
+          return_url: `${origin}/api/payments/sumup-notify`,
+          hosted_checkout: { enabled: true },
+        }),
+        signal: AbortSignal.timeout(PATIENCE),
+      });
+      if (response.ok) checkout = await response.json();
+      else console.error('SumUp refused a checkout', response.status, (await response.text()).slice(0, 300));
+    } catch (e) {
+      console.error('SumUp did not answer', e);
+    }
+    if (!checkout?.id || !checkout.hosted_checkout_url?.startsWith('https://checkout.sumup.com/')) {
+      await accounts.closePayment(id);
+      return json({
+        error: 'SumUp could not start checkout. Confirm your merchant identity is verified and online payments are enabled, then try again.',
+      }, 502);
+    }
+    await accounts.setPaymentReference(id, checkout.id, checkout.hosted_checkout_url);
     return json({ url: checkout.hosted_checkout_url });
   }
   if (path === '/api/admin/weekly-report' && request.method === 'GET') {
@@ -503,7 +587,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
     const body = await request.json().catch(() => null) as { email?: unknown } | null;
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    if (!emailPattern.test(email) || email.length > 254) {
       return json({ error: 'Enter a valid email address.' }, 400);
     }
     if (!(await accounts.revokeHostingAccess(email))) return json({ error: 'Verified account not found.' }, 404);
@@ -526,7 +610,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
     if (!token || !(await accounts.adminForSession(await sha256(token)))) return json({ error: 'Not allowed.' }, 403);
     const body = await request.json().catch(() => null) as { email?: unknown } | null;
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
+    if (!emailPattern.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
     await accounts.grantLifetime(email, randomHex(16));
     return json({ ok: true }, 201);
   }
@@ -573,9 +657,9 @@ export default {
       || path.startsWith('/api/payments/') || path === '/api/leaderboard') {
       const origin = request.headers.get('origin');
       if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
-      if (['/api/auth/start', '/api/auth/verify', '/api/auth/forgot', '/api/auth/reset',
-        '/api/account/password', '/api/payments/checkout', '/api/payments/status'].includes(path)
-        && await tooMany(request, env.AUTH, 'auth')) return json({ error: 'Too many attempts. Wait a minute.' }, 429);
+      if (request.method !== 'GET' || path === '/api/payments/status') {
+        if (await tooMany(request, path.startsWith('/api/auth/') ? env.LIMITER : env.DOOR, `account:${path}`)) return json({ error: WAIT }, 429);
+      }
       const auth = await authApi(request, env, path);
       if (auth) return auth;
     }

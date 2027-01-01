@@ -110,10 +110,22 @@ jobs:
           up
           as unroot 2000
           adb shell getprop ro.hw_timeout_multiplier
+          # Written down as it happens. A phone that has stopped can no longer be asked.
+          nohup adb logcat -v threadtime -b main,system,crash,kernel > logcat.txt 2>&1 &
       - run: node test/android.mjs android/app/build/outputs/apk/debug/app-debug.apk
+      - name: See what became of the phone
+        if: failure()
+        run: |
+          ps -o pid,stat,etime,time,rss,nlwp,wchan:24,args -p "$PHONE" --ppid "$PHONE" | cut -c1-200 || true
+          timeout 10 adb devices || true
+          free -m
+          sudo dmesg | grep -iE 'oom|killed|segfault|kvm|traps' | tail -20 || true
+          find /tmp/android-* -name '*.dmp' -exec ls -la {} + 2> /dev/null || true
+          tail -5 emulator.log
+          tail -c 3000 logcat.txt
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: phone, path: "test-results\nemulator.log", retention-days: 7 }
+        with: { name: phone, path: "test-results\nemulator.log\nlogcat.txt", retention-days: 7 }
 
   ios:
     runs-on: macos-latest

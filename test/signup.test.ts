@@ -1,0 +1,168 @@
+import { type ChildProcess, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { type AddressInfo, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { outside } from './outside';
+
+/** Accounts and payments on the real Worker, with stand-ins for the services that send email and take money. */
+const PORT = await new Promise<number>((done) => {
+  const probe = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = probe.address() as AddressInfo;
+    probe.close(() => done(port));
+  });
+});
+const SITE = `http://127.0.0.1:${PORT}`;
+const PASSWORD = 'correct horse battery';
+const folder = mkdtempSync(join(tmpdir(), 'skiddadle-'));
+const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+let server: ChildProcess;
+let out: Awaited<ReturnType<typeof outside>>;
+
+beforeAll(async () => {
+  out = await outside();
+  mkdirSync('dist', { recursive: true });
+  const { ai: _, ...rest } = config;
+  writeFileSync(join(folder, 'wrangler.json'), JSON.stringify({
+    ...rest, main: resolve('test/model.ts'), assets: { ...config.assets, directory: resolve('dist') },
+    // All of these tests come from one address. How often one account or mailbox may be tried is left as it is.
+    ratelimits: config.ratelimits.map((it: { name: string }) => (it.name === 'AUTH' ? it : { ...it, simple: { limit: 10_000, period: 60 } })),
+    vars: { ...config.vars, OUTSIDE: out.url, RESEND_API_KEY: 'test', SUMUP_API_KEY: 'test', ADMIN_EMAIL: 'boss@example.com' },
+  }));
+  server = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--config', join(folder, 'wrangler.json'), '--port', String(PORT),
+    '--inspector-port', '0', '--persist-to', folder, '--show-interactive-dev-session=false'],
+  { stdio: 'ignore', detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+  for (let i = 0; i < 150; i++) {
+    if (await fetch(`${SITE}/api/where`).then((r) => r.ok, () => false)) return;
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  throw new Error('The server did not start.');
+}, 40_000);
+afterAll(async () => {
+  const gone = new Promise((done) => server.once('exit', done));
+  process.kill(-server.pid!, 'SIGKILL');
+  await gone;
+  out.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+async function api(path: string, body?: unknown, cookie = '') {
+  const r = await fetch(SITE + path, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, body: await r.json() as Record<string, any> | null, cookie: r.headers.get('set-cookie')?.split(';')[0] ?? '' };
+}
+const start = (email: string, name = 'Ann', password = PASSWORD) => api('/api/auth/start', { email, password, name, create: true });
+async function signUp(email: string, name = 'Ann') {
+  const { body } = await start(email, name);
+  const made = await api('/api/auth/verify', { challenge: body!.challenge, code: out.code(email.toLowerCase()) });
+  expect(made.status).toBe(200);
+  return { cookie: made.cookie, me: made.body!, buy: (pass: 'game' | 'lifetime') => api('/api/payments/checkout', { pass }, made.cookie) };
+}
+
+describe('signing up', () => {
+  it('knows an address however it is typed', async () => {
+    const { me } = await signUp('Ann.Smith@Example.com');
+    expect(await api('/api/auth/start', { email: ' ANN.SMITH@EXAMPLE.COM ', password: PASSWORD })).toMatchObject({ status: 200, body: { id: me.id } });
+  });
+
+  it.each([["Siobhán O'Brien", "Siobhán O'Brien"], ['D’Arcy', 'D’Arcy'], ['<script>alert(1)</script>', '<script>alert(1)</script>'], ["Robert'); DROP TABLE accounts;--", "Robert'); DROP TABLE accounts;--"]])(
+    'keeps the name %s as it is', async (name, kept) => {
+      const { me } = await signUp(`n${Math.random()}@example.com`, name);
+      expect(me.name).toBe(kept);
+    });
+
+  it('takes no name that nobody can see, and never cuts one in the middle of a character', async () => {
+    expect(await start('blank@example.com', '\u200b\u3164 ')).toMatchObject({ status: 400, body: { error: 'Add your name.' } });
+    const { me } = await signUp('long@example.com', `a${'😀'.repeat(60)}`);
+    expect(me.name).toBe(`a${'😀'.repeat(39)}`);
+  });
+
+  it('works with a hidden address, such as the ones Apple makes', async () => {
+    expect((await signUp('x7k2p9@privaterelay.appleid.com')).me.gamePasses).toBe(1);
+  });
+
+  it('can be done again after the email did not go out', async () => {
+    out.is.emailDown = true;
+    expect(await start('late@example.com')).toMatchObject({ status: 502, body: { error: 'The email did not go out. Try again in a few minutes.' } });
+    out.is.emailDown = false;
+    await signUp('late@example.com');
+  });
+
+  it('can be done again with another password by whoever never typed the code', async () => {
+    const first = await start('lost@example.com');
+    const old = out.code('lost@example.com');
+    expect((await start('lost@example.com', 'Ann', 'another long password')).status).toBe(200);
+    expect((await api('/api/auth/verify', { challenge: first.body!.challenge, code: old })).status).toBe(401);
+  });
+
+  it('sends the code again, without asking for the password', async () => {
+    const first = await start('again@example.com');
+    const next = await api('/api/auth/resend', { challenge: first.body!.challenge });
+    expect(next).toMatchObject({ status: 200, body: { sent: true } });
+    expect(await api('/api/auth/verify', { challenge: next.body!.challenge, code: out.code('again@example.com') })).toMatchObject({ status: 200 });
+    expect((await api('/api/auth/resend', { challenge: next.body!.challenge })).status).toBe(410);
+  });
+
+  it('lets a whole class on one wifi in at once, and still stops somebody guessing one password', async () => {
+    const limit = (name: string) => config.ratelimits.find((it: { name: string }) => it.name === name).simple.limit;
+    expect(limit('LIMITER')).toBeGreaterThanOrEqual(35);
+    const all = await Promise.all(Array.from({ length: 30 }, (_, i) => start(`kid${i}@example.com`, `Kid ${i}`)));
+    expect(all.map((it) => it.status)).toEqual(Array(30).fill(200));
+    await signUp('target@example.com');
+    const guesses = [];
+    for (let i = 0; i < 7; i++) guesses.push((await api('/api/auth/start', { email: 'target@example.com', password: `wrong password ${i}` })).status);
+    expect(guesses.at(0)).toBe(401);
+    expect(guesses.at(-1)).toBe(429);
+  });
+
+  it('sets a new password, and the old one is no good any more', async () => {
+    await signUp('reset@example.com');
+    const asked = await api('/api/auth/forgot', { email: 'Reset@Example.com' });
+    const set = await api('/api/auth/reset', { challenge: asked.body!.challenge, code: out.code('reset@example.com'), password: 'brand new password' });
+    expect(set.status).toBe(200);
+    expect((await api('/api/auth/start', { email: 'reset@example.com', password: PASSWORD })).status).toBe(401);
+  });
+});
+
+describe('paying', () => {
+  it('opens one page when Pay is tapped twice, and sells one pass', async () => {
+    const { buy, cookie } = await signUp('twice@example.com');
+    const before = out.checkouts.length;
+    const both = await Promise.all([buy('lifetime'), buy('lifetime')]);
+    expect(out.checkouts.length - before).toBe(1);
+    const { url } = both.find((it) => it.status === 200)!.body!;
+    // Back from the payment page, and once more.
+    expect(await buy('lifetime')).toMatchObject({ status: 200, body: { url } });
+    out.checkouts.at(-1)!.status = 'PAID';
+    expect(await buy('lifetime')).toMatchObject({ status: 200, body: { paid: true } });
+    expect(await buy('lifetime')).toMatchObject({ status: 409, body: { error: 'You already have a lifetime pass.' } });
+    expect(out.checkouts.length - before).toBe(1);
+    expect((await api('/api/auth/me', undefined, cookie)).body).toMatchObject({ lifetime: true });
+  });
+
+  it('hands over the pass to somebody whose signal went after paying, even if nobody calls back', async () => {
+    const { buy, cookie } = await signUp('signal@example.com');
+    await buy('game');
+    out.checkouts.at(-1)!.status = 'PAID';
+    expect((await api('/api/auth/me', undefined, cookie)).body).toMatchObject({ gamePasses: 2 });
+    expect(out.mails.filter((it) => it.to === 'boss@example.com' && it.text.includes('signal@example.com'))).toHaveLength(1);
+  });
+
+  it('can be tried again straight away after the payment page did not open', async () => {
+    const { buy } = await signUp('down@example.com');
+    out.is.paymentsDown = true;
+    expect((await buy('game')).status).toBe(502);
+    out.is.paymentsDown = false;
+    expect((await buy('game')).status).toBe(200);
+  });
+});
+
+it('deletes an account for whoever knows its password, and signs them out', async () => {
+  const { cookie } = await signUp('gone@example.com');
+  expect((await api('/api/account/delete', { password: 'not the password' }, cookie)).status).toBe(401);
+  expect((await api('/api/account/delete', { password: PASSWORD })).status).toBe(401);
+  expect((await api('/api/account/delete', { password: PASSWORD }, cookie)).status).toBe(200);
+  expect((await api('/api/auth/me', undefined, cookie)).body).toBeNull();
+  expect((await api('/api/auth/start', { email: 'gone@example.com', password: PASSWORD })).status).toBe(401);
+  await signUp('gone@example.com');
+});

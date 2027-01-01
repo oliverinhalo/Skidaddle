@@ -10,9 +10,11 @@ import { Home } from './screens/Home';
 import { NoMap } from './screens/NoMap';
 import { CookieConsent } from './ui/cookieConsent';
 import { Toasts, tellProblem } from './ui/kit';
+import { part } from './update';
 
 // The map is most of the download, so the first screen does not wait for it.
-const loadGame = () => import('./screens/Game');
+let game: Promise<typeof import('./screens/Game')> | undefined;
+const loadGame = () => (game ??= part(() => import('./screens/Game'))());
 const Game = lazy(loadGame);
 
 const codeIn = (path: string) => {
@@ -39,7 +41,7 @@ export function App() {
     const offError = net.onError(tellProblem);
     let offBack = () => {};
     if (native) {
-      void import('@capacitor/app').then(async ({ App: Shell }) => {
+      void part(() => import('@capacitor/app'))().then(async ({ App: Shell }) => {
         // A join link tapped in a chat, with the app installed.
         const open = await Shell.addListener('appUrlOpen', ({ url }) => {
           const code = codeIn(new URL(url).pathname.slice(1));

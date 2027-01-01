@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { cleanCode, isCode } from '../../shared/protocol';
-import { SITE_NAME } from '../../shared/vars';
+import { ADDRESSES, SITE_NAME } from '../../shared/vars';
 import { play } from '../fx';
 import { SERVER } from '../platform';
 
@@ -9,10 +9,15 @@ const EVERY = 160;
 /** Plenty for a code that fills a third of the picture. */
 const SIDE = 720;
 
+/** The host's phone shows the address that it is on, and that may be another one of ours. */
+const home = new URL(SERVER).host;
+const ours = (ADDRESSES.includes(home) ? ADDRESSES : [home]).map((host) => `https://${host}/`);
+
 /** The game in a scanned code, or null for a code that is about something else. */
 export const gameIn = (text: string): string | null => {
   const code = cleanCode(text);
-  return text.toLowerCase().startsWith(`${SERVER}/`) && isCode(code) ? code : null;
+  const at = text.toLowerCase();
+  return (at.startsWith(`${SERVER}/`) || ours.some((it) => at.startsWith(it))) && isCode(code) ? code : null;
 };
 
 /** The camera, until it sees the code on somebody else's phone. */

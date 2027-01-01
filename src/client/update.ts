@@ -13,19 +13,51 @@ const busy = () => {
   return phase === 'hiding' || phase === 'active' || !!document.querySelector('dialog[open], .editor, input:focus');
 };
 
+/** Finds out whether there is a new version. False if the server did not say. */
+async function look(): Promise<boolean> {
+  checkedAt = Date.now();
+  try {
+    const res = await fetch('/version.json', { cache: 'no-store' });
+    stale = ((await res.json()) as { build: string }).build !== __BUILD__;
+    return true;
+  } catch {
+    // Offline, or running in development. Try again later.
+    return false;
+  }
+}
+
 /** Moves to a newly deployed version at the next quiet moment. */
 async function check() {
-  if (!stale && Date.now() - checkedAt > EVERY) {
-    checkedAt = Date.now();
-    try {
-      const res = await fetch('/version.json', { cache: 'no-store' });
-      stale = ((await res.json()) as { build: string }).build !== __BUILD__;
-    } catch {
-      // Offline, or running in development. Try again later.
-    }
-  }
+  if (!stale && Date.now() - checkedAt > EVERY) await look();
   if (stale && !busy()) reload();
 }
+
+/** A while, or until the signal is back. */
+const pause = (ms: number) => new Promise<void>((done) => {
+  const go = () => {
+    clearTimeout(timer);
+    removeEventListener('online', go);
+    done();
+  };
+  const timer = setTimeout(go, ms);
+  addEventListener('online', go);
+});
+
+/**
+ * Fetches a part of the app that was not in the first download. Without signal it goes on trying. Loading the page again
+ * only helps if there is a new version, and without signal it would leave nothing but the browser's own error.
+ */
+export const part = <T,>(get: () => Promise<T>) => async (): Promise<T> => {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await get();
+    } catch {
+      // Some browsers never ask again for a file that failed once.
+      if ((await look()) && (stale || tries > 2)) reload();
+      await pause(Math.min(1000 * 2 ** (tries - 1), 10_000));
+    }
+  }
+};
 
 function reload() {
   // One try a minute at most, in case a cache keeps handing back the old version.
@@ -38,9 +70,6 @@ export function keepUpToDate() {
   if (import.meta.env.DEV) return;
   setInterval(check, 20_000);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void check());
-  // The files this page still needs were replaced by a new version.
-  window.addEventListener('vite:preloadError', (e) => {
-    e.preventDefault();
-    reload();
-  });
+  // Either a new version has replaced the files that this page still needs, or there is no signal.
+  window.addEventListener('vite:preloadError', () => void look().then(check));
 }

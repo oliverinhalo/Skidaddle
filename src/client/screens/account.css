@@ -1,7 +1,7 @@
 /* As tall whichever part is shown, so that the choice stays under the thumb. */
 .account-sheet .sheet-body:has(> .segmented) { min-height: min(62dvh, 540px); align-content: start; }
 .account-hello { display: grid; gap: 2px; }
-.account-hello b { font-size: var(--t-head); }
+.account-hello b { font-size: var(--t-head); overflow-wrap: anywhere; }
 .account-hello small { font-size: var(--t-note); overflow-wrap: anywhere; }
 .account-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s5); margin: calc(var(--s3) * -1) 0; }
 .account-links .text-button { color: var(--soft); }

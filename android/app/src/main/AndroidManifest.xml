@@ -29,6 +29,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="${linkHost}" />
+                <!-- The same website under its other addresses, for codes and links from somebody who is on one of those. -->
+                <data android:host="skidaddle.jacoblevy.co.uk" />
+                <data android:host="skiddadle.jacoblevy.co.uk" />
             </intent-filter>
 
         </activity>
