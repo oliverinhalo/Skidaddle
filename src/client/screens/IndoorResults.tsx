@@ -16,6 +16,7 @@ import { Icon } from '../ui/icons';
 import { Sheet } from '../ui/kit';
 import { Confetti } from './Confetti';
 import { Bars } from './Lasted';
+import { KeepLine } from './KeepGame';
 import { LogList } from './PastGames';
 import { refereeLine } from './Referee';
 import { TalkLine } from './Talk';
@@ -23,7 +24,7 @@ import { TeamTable, teamColour } from './Teams';
 import './indoors.css';
 
 /** After a game in a house. No phone knows where anyone was, so there is the result and what happened, and nothing to play back. */
-export function IndoorResults({ state }: { state: StateMsg }) {
+export function IndoorResults({ state, onKeep }: { state: StateMsg; onKeep: () => void }) {
   const { game, you, players } = state;
   const { replay } = useNet();
   const { settings } = game;
@@ -86,6 +87,7 @@ export function IndoorResults({ state }: { state: StateMsg }) {
           <h2>What happened</h2>
           <LogList lines={lines} />
         </section>}
+        <KeepLine state={state} onKeep={onKeep} />
         {!tookPart && <p className="aside latecomer">You joined after this game began. You are in for the next one.</p>}
         <TalkLine state={state} />
         {game.teams && <TeamTable state={state}>{points}, and {LAST_TEAM} for the last team standing when nobody gets away.</TeamTable>}

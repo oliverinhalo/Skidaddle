@@ -52,7 +52,7 @@ export function prepareArchivedRun(state: StateMsg, replay: Replay, anonymousIds
   const late = replay.late && Object.fromEntries(Object.entries(replay.late).filter(([id]) => !anonymousIds.has(id)));
   const archivedState: StateMsg = {
     ...state,
-    game: { ...state.game, live: null, drop: null, objectives: null, waiting: [], pause: null, claims: [], houseRules: '' },
+    game: { ...state.game, live: null, drop: null, objectives: null, waiting: [], pause: null, claims: [], houseRules: '', savedBy: 0 },
     you: {
       ...state.you,
       tag: '',
@@ -440,11 +440,11 @@ export class AccountStore extends DurableObject<Env> {
     return this.accountById(account.id);
   }
 
-  async recordRun(id: string, accountId: string, state: StateMsg, replay: Replay, score?: number) {
+  async recordRun(id: string, accountId: string, state: StateMsg, replay: Replay, score?: number): Promise<boolean> {
     const mine = state.players.find((p) => p.id === state.you.id);
-    if (!mine) return;
+    if (!mine) return false;
     // Somebody may delete their account during a game.
-    if (!this.ctx.storage.sql.exec('SELECT id FROM accounts WHERE id = ?', accountId).toArray().length) return;
+    if (!this.ctx.storage.sql.exec('SELECT id FROM accounts WHERE id = ?', accountId).toArray().length) return false;
     const won = wonBy(state.game, mine);
     const storedReplay = await compressReplay(replay);
     this.ctx.storage.sql.exec(
@@ -452,6 +452,12 @@ export class AccountStore extends DurableObject<Env> {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, accountId, JSON.stringify(state), storedReplay, score ?? mine.points, Number(won), mine.catches, mine.distance, Date.now(),
     );
+    return true;
+  }
+
+  /** Which of these accounts are there no more. */
+  gone(ids: string[]): string[] {
+    return ids.filter((id) => !this.ctx.storage.sql.exec('SELECT id FROM accounts WHERE id = ?', id).toArray().length);
   }
 
   /** Somebody had no signal at the end, and their steps came later. Only for who still has the run. */

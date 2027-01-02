@@ -840,6 +840,15 @@ const MIN_SOUND = 5;
 const BACKED_UP = 24_000;
 
 /** Somebody talking just now. Never stored. */
+/** The round before, for guests who make an account once it is over. Goes when the room goes. */
+interface LastRound {
+  runId: string;
+  guests: string[];
+  d: GameData;
+  anonymous: string[];
+  replay: Replay;
+}
+
 interface Talk {
   ws: WebSocket;
   to: Channel;
@@ -884,6 +893,7 @@ export class GameRoom extends DurableObject<Env> {
   private accountPlayers: Record<string, string> = {};
   /** Steps came in after the end, so what is in the accounts lacks them. */
   private patched = false;
+  private saves: Promise<void> = Promise.resolve();
   /** Whose hosting pass pays for this room, claimed when the game actually starts. */
   private ownerAccountId: string | null = null;
 
@@ -896,6 +906,7 @@ export class GameRoom extends DurableObject<Env> {
       this.ownerAccountId = await ctx.storage.get<string | null>('ownerAccountId') ?? null;
       if (!saved) return;
       this.game = new Game(saved);
+      for (const id of Object.keys(this.accountPlayers)) this.game.holders.add(id);
       this.makeTrail(saved.startedAt);
       // Sockets survive hibernation but not a crash, so trust them over the saved flags.
       const open = new Set(this.sockets().map(([, id]) => id));
@@ -1140,10 +1151,8 @@ export class GameRoom extends DurableObject<Env> {
         old.close(4000, 'replaced');
       }
       this.endTalk(p.id);
-      if (accountId && !this.accountPlayers[p.id]) {
-        this.accountPlayers[p.id] = accountId;
-        await this.ctx.storage.put('accountPlayers', this.accountPlayers);
-      }
+      if (accountId && !this.accountPlayers[p.id]) this.hasAccount(p.id, accountId);
+      if (accountId) this.ctx.waitUntil(this.inTurn(() => this.saveLate(p.id)).catch(() => {}));
       ws.serializeAttachment({ id: p.id, accountId: this.accountPlayers[p.id] ?? null });
       this.send(ws, { t: 'welcome', id: p.id, token: p.token, got: p.got ?? 0 });
       this.sendLines(ws, p, m.since);
@@ -1154,15 +1163,18 @@ export class GameRoom extends DurableObject<Env> {
     } else if (m.t === 'join') {
       this.apply(() => {
         const p = game.join(m.name, m.hostKey, now);
-        if (accountId) {
-          this.accountPlayers[p.id] = accountId;
-          this.ctx.waitUntil(this.ctx.storage.put('accountPlayers', this.accountPlayers));
-        }
+        if (accountId) this.hasAccount(p.id, accountId);
         ws.serializeAttachment({ id: p.id, accountId: accountId });
         this.send(ws, { t: 'welcome', id: p.id, token: p.token });
         this.sendLines(ws, p);
       }, ws);
     }
+  }
+
+  private hasAccount(id: string, accountId: string) {
+    this.accountPlayers[id] = accountId;
+    this.game!.holders.add(id);
+    this.ctx.waitUntil(this.ctx.storage.put('accountPlayers', this.accountPlayers));
   }
 
   private sendLines(ws: WebSocket, p: Player, since?: number) {
@@ -1455,7 +1467,15 @@ export class GameRoom extends DurableObject<Env> {
     if (game.d.phase === 'ended') await this.archiveFinished();
   }
 
-  private async archiveFinished() {
+  /** One after the other, as they look at what the one before has saved. */
+  private inTurn(job: () => Promise<void>): Promise<void> {
+    const done = this.saves.then(job);
+    this.saves = done.catch(() => {});
+    return done;
+  }
+  private archiveFinished = () => this.inTurn(() => this.archive());
+
+  private async archive() {
     const game = this.game;
     if (!game || game.d.phase !== 'ended' || game.d.practice || !this.env.ACCOUNTS) return;
     // One game is many rounds, and each of them is a run.
@@ -1482,17 +1502,43 @@ export class GameRoom extends DurableObject<Env> {
     const people = game.d.players.filter((p) => !p.bot);
     const replay = this.replay();
     const anonymousIds = new Set(people.filter((p) => p.archiveConsent === false).map((p) => p.id));
-    const runs = replay ? people.filter((p) => p.archiveConsent !== false && p.startRole !== 'out' && this.accountPlayers[p.id]).map((p) => ({
+    const keepers = people.filter((p) => Game.keeps(p));
+    const runs = replay ? keepers.filter((p) => this.accountPlayers[p.id]).map((p) => ({
       accountId: this.accountPlayers[p.id], score: p.earned ?? p.points, ...prepareArchivedRun(game.viewFor(p, Date.now()), replay, anonymousIds),
     })) : [];
 
+    // Guests may still make an account, and by then the next round may be on.
+    const guests = replay ? keepers.filter((p) => !this.accountPlayers[p.id]).map((p) => p.id) : [];
+    const last: LastRound | null = guests.length ? {
+      runId, guests, d: game.d, anonymous: [...anonymousIds],
+      replay: prepareArchivedRun(game.viewFor(people[0], Date.now()), replay!, anonymousIds).replay,
+    } : null;
+
     const accounts = this.env.ACCOUNTS.getByName('global');
+    if (last) await this.ctx.storage.put('lastRound', last);
+    else if (await this.ctx.storage.get('lastRound')) await this.ctx.storage.delete('lastRound');
     if (!done) await accounts.recordModes(runId, day, modes);
     for (const { accountId, score, state, replay } of runs) {
       if (done) await accounts.completeRun(runId, accountId, state, replay);
       else await accounts.recordRun(runId, accountId, state, replay, score);
     }
     await this.ctx.storage.put('archived', runId);
+  }
+
+  /** Somebody made an account after the round, so it goes in there after all. */
+  private async saveLate(id: string) {
+    const last = await this.ctx.storage.get<LastRound>('lastRound');
+    const accountId = this.accountPlayers[id];
+    if (!last?.guests.includes(id) || !accountId || !this.env.ACCOUNTS) return;
+    const p = last.d.players.find((q) => q.id === id)!;
+    const accounts = this.env.ACCOUNTS.getByName('global');
+    // Somebody else may have deleted theirs meanwhile, and nobody gets to save them after that.
+    const gone = new Set(await accounts.gone(Object.values(this.accountPlayers)));
+    const anonymous = new Set([...last.anonymous, ...Object.keys(this.accountPlayers).filter((it) => gone.has(this.accountPlayers[it]))]);
+    const { state, replay } = prepareArchivedRun(new Game(last.d).viewFor(p, last.d.endedAt), last.replay, anonymous);
+    if (!await accounts.recordRun(last.runId, accountId, state, replay, p.earned ?? p.points)) return;
+    await this.ctx.storage.put('lastRound', { ...last, guests: last.guests.filter((it) => it !== id) });
+    if (this.game) this.apply(() => this.game!.outbox.push({ to: id, event: { kind: 'saved' } }));
   }
 
   private idOf(ws: WebSocket): string | null {

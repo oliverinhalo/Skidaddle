@@ -74,7 +74,7 @@ it('saves every round, with the points of that round, also when the host plays a
   const accounts = { getByName: () => ({
     claimHostPass: async () => true,
     recordModes: async () => {},
-    recordRun: async (id: string, who: string, state: StateMsg, replay: Replay, score?: number) => void saved.push({ id, who, score, steps: steps(replay), phase: state.game.phase }),
+    recordRun: async (id: string, who: string, state: StateMsg, replay: Replay, score?: number) => !!saved.push({ id, who, score, steps: steps(replay), phase: state.game.phase }),
     completeRun: async (id: string, who: string, _: StateMsg, replay: Replay) => void later.push([id, who, steps(replay)]),
   }) };
   const room = await Room.open(false, { ACCOUNTS: accounts }, 'user-1');
@@ -111,4 +111,67 @@ it('saves every round, with the points of that round, also when the host plays a
   const before = saved.find((s) => s.id === ids[2])!.steps;
   expect(later.map(([id, who]) => [id, who])).toEqual([[ids[2], 'user-1'], [ids[2], 'user-2']]);
   for (const [, , n] of later) expect(n).toBeGreaterThan(before);
+});
+
+it('gives a guest the round they just played if they make an account after it, and nobody who opted out with it', async () => {
+  const saved: { id: string; who: string; score?: number; state: StateMsg; replay: Replay }[] = [];
+  let gone: string[] = [];
+  const accounts = { getByName: () => ({
+    claimHostPass: async () => true,
+    recordModes: async () => {},
+    gone: async (ids: string[]) => ids.filter((id) => gone.includes(id)),
+    recordRun: async (id: string, who: string, state: StateMsg, replay: Replay, score?: number) => !!saved.push({ id, who, score, state, replay }),
+    completeRun: async () => {},
+  }) };
+  const room = await Room.open(false, { ACCOUNTS: accounts }, 'user-1');
+  const ada = await room.phone({ t: 'join', name: 'Ada', hostKey: room.hostKey }, 'user-1');
+  const [bob, cat, dan] = [await room.phone({ t: 'join', name: 'Bob' }), await room.phone({ t: 'join', name: 'Cat' }), await room.phone({ t: 'join', name: 'Dan' })];
+  await vi.advanceTimersByTimeAsync(1000);
+  await ada.say({ t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+  await ada.say({ t: 'settings', patch: { headStart: 0 } });
+  await ada.say({ t: 'pin', id: ada.id, pin: 'hunter' });
+  await cat.say({ t: 'archive', on: false });
+  await ada.say({ t: 'start' });
+  for (let i = 0; i < 4; i++) {
+    await vi.advanceTimersByTimeAsync(3000);
+    for (const p of [ada, bob, cat, dan]) await p.say({ t: 'loc', lat: CENTER.lat + i * 1e-4, lng: CENTER.lng, acc: 5 });
+  }
+  await ada.say({ t: 'end' });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(saved.map((s) => s.who)).toEqual(['user-1']);
+  expect(ada.state).toMatchObject({ game: { savedBy: 1 }, you: { saved: true } });
+  expect(bob.state).toMatchObject({ game: { savedBy: 1 }, you: { saved: false } });
+
+  // On the same screen still.
+  const back = async (who: typeof bob, account: string) => {
+    const phone = await room.phone({ t: 'resume', token: who.last('welcome')!.token }, account);
+    await vi.advanceTimersByTimeAsync(2000);
+    return phone;
+  };
+  const bob2 = await back(bob, 'user-2');
+  const { startedAt } = bob.state.game;
+  expect(saved).toHaveLength(2);
+  expect(saved[1]).toMatchObject({ id: saved[0].id, who: 'user-2', score: POINTS.away, state: { you: { id: bob.id }, game: { phase: 'ended', startedAt } } });
+  const names = (s: StateMsg) => s.players.map((p) => p.name);
+  expect(names(saved[1].state)).toEqual(['Ada', 'Bob', 'Anonymous', 'Dan']);
+  expect(saved[1].replay.tracks[cat.id]).toBeUndefined();
+  expect(saved[1].replay.tracks[bob.id].length).toBeGreaterThan(1);
+  expect(bob2.state).toMatchObject({ game: { savedBy: 2 }, you: { saved: true } });
+  expect(bob2.got).toContainEqual({ t: 'event', e: { kind: 'saved' } });
+  await back(bob2, 'user-2');
+  expect(saved).toHaveLength(2);
+  // Whoever opted out of it does not get it either.
+  await back(cat, 'user-3');
+  expect(saved).toHaveLength(2);
+
+  // After the host plays again, and after the server slept. Ada has deleted her account meanwhile.
+  await ada.say({ t: 'again' });
+  await vi.advanceTimersByTimeAsync(5000);
+  await room.wake();
+  gone = ['user-1'];
+  await back(dan, 'user-4');
+  expect(saved).toHaveLength(3);
+  expect(saved[2]).toMatchObject({ id: saved[0].id, who: 'user-4', state: { you: { id: dan.id }, game: { phase: 'ended' } } });
+  expect(names(saved[2].state)).toEqual(['Anonymous', 'Bob', 'Anonymous', 'Dan']);
+  expect(saved[2].replay.tracks[ada.id]).toBeUndefined();
 });

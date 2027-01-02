@@ -30,6 +30,7 @@ import { followWitness } from '../witness';
 import { IndoorLobby } from './IndoorLobby';
 import { IndoorPlay } from './IndoorPlay';
 import { IndoorResults } from './IndoorResults';
+import { useKeepGame } from './KeepGame';
 import { Lobby } from './Lobby';
 import { Mini } from './Mini';
 import { Play } from './Play';
@@ -131,6 +132,7 @@ export function Game({ state }: { state: StateMsg }) {
     clearToasts();
   }, []);
 
+  const { keep, sheet } = useKeepGame(state);
   const side = mySide(state);
   // Before it is painted, or a dark cupboard lights up.
   const dark = indoors && running && side === 'runner';
@@ -142,9 +144,10 @@ export function Game({ state }: { state: StateMsg }) {
   return (
     <main className={`game phase-${game.phase} role-${side} ${indoors ? 'indoors' : ''}`}>
       {indoors ? <>
-        {running ? <IndoorPlay state={state} /> : game.phase === 'ended' ? <IndoorResults state={state} /> : <IndoorLobby state={state} />}
+        {running ? <IndoorPlay state={state} /> : game.phase === 'ended' ? <IndoorResults state={state} onKeep={keep} /> : <IndoorLobby state={state} />}
         <Mini state={state} />
-      </> : <Outdoors state={state} running={running} />}
+      </> : <Outdoors state={state} running={running} onKeep={keep} />}
+      {sheet}
       {!game.practice && <TalkNews state={state} />}
       <Band route={running && playing && !game.practice && !indoors && gps === 'ok'} />
     </main>
@@ -152,7 +155,7 @@ export function Game({ state }: { state: StateMsg }) {
 }
 
 /** Everything that goes with the map. In a house there is none, and it is made anew when the host goes back outside. */
-function Outdoors({ state, running }: { state: StateMsg; running: boolean }) {
+function Outdoors({ state, running, onKeep }: { state: StateMsg; running: boolean; onKeep: () => void }) {
   const { game } = state;
   const { link } = useNet();
   const theme = useTheme();
@@ -187,7 +190,7 @@ function Outdoors({ state, running }: { state: StateMsg; running: boolean }) {
     <div ref={box} className="map" />
     {map && (
       running ? <Play map={map} state={state} />
-        : game.phase === 'ended' ? <Results map={map} state={state} />
+        : game.phase === 'ended' ? <Results map={map} state={state} onKeep={onKeep} />
         : <Lobby map={map} state={state} />
     )}
     {map && <Mini map={map} state={state} />}
@@ -240,6 +243,8 @@ function announce(e: GameEvent, s: StateMsg) {
       return toast(`${e.name} left`);
     case 'late':
       return toast(`${name(e.id)} joined late`);
+    case 'saved':
+      return toast('This game is saved in your account.');
     case 'houseRules':
       return toast(`${name(s.game.hostId)} wrote down the house rules`);
     case 'host':

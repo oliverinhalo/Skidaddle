@@ -111,8 +111,11 @@ function usePayment(): [Payment | null, () => void] {
 type Tab = 'passes' | 'runs' | 'scores' | 'you';
 const TABS: { value: Tab; label: string }[] = [{ value: 'runs', label: 'Runs' }, { value: 'scores', label: 'Scores' }, { value: 'passes', label: 'Passes' }, { value: 'you', label: 'You' }];
 
-/** `hosting` is for whoever wanted to start a game, and cannot without an account or a pass. `onReady` starts it. */
-export function AccountSheet({ onClose, onReady, hosting = false }: { onClose: () => void; onReady: () => void; hosting?: boolean }) {
+/**
+ * `hosting` is for whoever wanted to start a game, and cannot without an account or a pass. `onReady` starts it.
+ * `keeping` is for a guest who wants to save the game they have just played, and then `onReady` does that.
+ */
+export function AccountSheet({ onClose, onReady, hosting = false, keeping = false }: { onClose: () => void; onReady: () => void; hosting?: boolean; keeping?: boolean }) {
   const { account, checked } = useAccount();
   const [checking, setChecking] = useState(!checked);
   const [payment, checkAgain] = usePayment();
@@ -131,13 +134,14 @@ export function AccountSheet({ onClose, onReady, hosting = false }: { onClose: (
   /** Straight on to the game they wanted. Only from here, because an account this phone remembers may be signed out. */
   const signedIn = (next: AccountInfo) => {
     updateAccount(next);
+    if (keeping) return onReady();
     if (!hosting) return;
     if (next.lifetime || next.gamePasses > 0) onReady();
     else setTab('passes');
   };
 
   return (
-    <Sheet title={!hosting ? ACCOUNT_TITLE : account ? 'Get a hosting pass' : 'First, an account'} onClose={onClose} className="account-sheet">
+    <Sheet title={keeping ? 'Keep this game' : !hosting ? ACCOUNT_TITLE : account ? 'Get a hosting pass' : 'First, an account'} onClose={onClose} className="account-sheet">
       {payment && <div className={`payment ${payment}`}>
         {payment === 'confirmed' && <i className="done"><Icon name="check" /></i>}
         <p role="status">{payment === 'confirmed' ? <><b>Your pass is ready</b> The payment is confirmed.</>
@@ -149,8 +153,8 @@ export function AccountSheet({ onClose, onReady, hosting = false }: { onClose: (
         {payment === 'confirmed' && account && <button type="button" className="button yes" onClick={onReady}>Start a game</button>}
       </div>}
       {!checked && checking ? <Loading label="Checking your account" /> : !account ? <>
-        <SignIn hosting={hosting} onDone={signedIn} />
-        {!hosting && <section>
+        <SignIn hosting={hosting} keeping={keeping} onDone={signedIn} />
+        {!hosting && !keeping && <section>
           <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>Leaderboard <Icon name="chevron" turn={listed ? 180 : 0} /></button>
           <Fold open={listed}><Leaders /></Fold>
         </section>}
@@ -200,9 +204,9 @@ const CodeField = ({ label, value, onChange }: { label: string; value: string; o
 /** So that closing the sheet by accident does not mean typing it again. */
 let lastEmail = '';
 
-function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: AccountInfo) => void }) {
+function SignIn({ hosting, keeping, onDone }: { hosting: boolean; keeping: boolean; onDone: (account: AccountInfo) => void }) {
   const [before] = useState(awaited);
-  const [creating, setCreating] = useState(hosting);
+  const [creating, setCreating] = useState(hosting || keeping);
   const [step, setStep] = useState<'form' | 'verify' | 'forgot' | 'reset'>(before?.step ?? 'form');
   const [name, setName] = useState(() => store.get('name', ''));
   const [email, setEmail] = useState(before?.email ?? lastEmail);
@@ -315,7 +319,7 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
         <p className="aside">We sent a code with six digits to <b>{email}</b>. You only do this once.</p>
         <CodeField label="Email code" value={code} onChange={setCode} />
         {wrong}
-        <button className="slab go" disabled={code.length !== 6 || busy}>{busy ? <Busy>Checking</Busy> : hosting ? 'Verify and start the game' : 'Verify email'}</button>
+        <button className="slab go" disabled={code.length !== 6 || busy}>{busy ? <Busy>Checking</Busy> : hosting ? 'Verify and start the game' : keeping ? 'Verify and save the game' : 'Verify email'}</button>
         <div className="account-links">{back}
           <button type="button" className="text-button" disabled={busy} onClick={() => void again()}>Send another code</button>
         </div>
@@ -351,7 +355,7 @@ function SignIn({ hosting, onDone }: { hosting: boolean; onDone: (account: Accou
   }
   return (
     <Slide at={0}><form onSubmit={begin}>
-      <p className="aside">{hosting ? 'It is free, and so is your first game. Your friends can join without one.' : 'An account is free, and comes with one free game to host. Joining games never needs one.'}</p>
+      <p className="aside">{keeping ? 'It is free, and it also saves every game you play from now on.' : hosting ? 'It is free, and so is your first game. Your friends can join without one.' : 'An account is free, and comes with one free game to host. Joining games never needs one.'}</p>
       <Segmented label="Sign in or create an account" value={creating ? 'create' : 'in'} onChange={(to) => { setCreating(to === 'create'); setProblem(''); }}
         options={[{ value: 'create', label: 'Create account' }, { value: 'in', label: 'Sign in' }]} />
       {creating && <label className="field"><span>Your name</span>
