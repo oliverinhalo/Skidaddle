@@ -17,7 +17,7 @@ export interface Unsent {
 const LONG = LONGEST_WAIT;
 /** How many seconds each is worth sending for. Anything else goes at once or not at all, because there will be a newer one. */
 const WORTH: Partial<Record<ClientMsg['t'], number>> = {
-  text: LONG, catch: LONG, caught: LONG, ok: LONG,
+  text: LONG, catch: LONG, caught: LONG, free: LONG, ok: LONG,
   mark: 180, role: 180, kick: 180, ask: 180, grant: 180, answer: 180, judge: 180,
   settings: 180, zone: 180, pin: 180, team: 180, hunting: 180, teamName: 180, name: 180, archive: 180, bots: 180,
   // By then the host or the hunter has seen that nothing came of it, and may want something else.
@@ -37,14 +37,14 @@ export function worth(m: ClientMsg, state: StateMsg | null, now: number): number
 
 /** What it is called, for telling somebody that it never got there. */
 const NAME: Partial<Record<ClientMsg['t'], string>> = {
-  text: 'message', catch: 'catch', claim: 'catch', mark: 'mark', scan: 'scan', ghost: 'ghost', decoy: 'decoy', pause: 'pause',
+  text: 'message', catch: 'catch', free: 'code', claim: 'catch', mark: 'mark', scan: 'scan', ghost: 'ghost', decoy: 'decoy', pause: 'pause',
 };
 export const called = (m: ClientMsg) => NAME[m.t] ?? 'last tap';
 
 /** Two of these with the same key are the same thing done again, and only the last one counts. */
 function keyOf(m: ClientMsg): string | null {
   switch (m.t) {
-    case 'text': case 'catch': return null;
+    case 'text': case 'catch': case 'free': return null;
     case 'pin': case 'role': case 'kick': case 'team': case 'grant': return `${m.t} ${m.id}`;
     case 'answer': case 'judge': return `${m.t} ${m.by}`;
     case 'teamName': return `${m.t} ${m.team}`;

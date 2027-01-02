@@ -85,6 +85,8 @@ export function Home() {
     return () => clearTimeout(id);
   }, []);
 
+  const start = () => (savedName() ? void make(savedName(), false) : setOpen('start'));
+
   const closeAccount = () => {
     setOpen(null);
     setWanted(null);
@@ -102,7 +104,7 @@ export function Home() {
     <main className="home">
       <header className="home-head">
         <Wordmark />
-        {!card && <nav className="home-links">
+        {!code && <nav className="home-links">
           <IconButton icon="person" label={account ? `Signed in as ${account.name}` : ACCOUNT_TITLE} onClick={() => setOpen('account')} />
           <IconButton icon="more" label="More" onClick={() => setOpen('more')} />
         </nav>}
@@ -111,12 +113,12 @@ export function Home() {
       {card ? (
         <section className="home-card">
           {notice}
-          {blind ? <NoMap /> : returning ? (
+          {!code ? <NoMap onIndoors={start} onJoin={() => setOpen('join')} /> : returning ? (
             <div className="rejoin">
               <p role="status"><Busy>Getting you back into</Busy> <b className="code">{code}</b></p>
               <button type="button" className="button" onClick={() => net.visit(null)}>Cancel</button>
             </div>
-          ) : code && <JoinForm key={code} code={code} />}
+          ) : <JoinForm key={code} code={code} blind={blind} />}
         </section>
       ) : (
         <section className="home-foot">
@@ -130,7 +132,7 @@ export function Home() {
           <div className="home-main">
             {unfinished && <button type="button" className="slab go wide" onClick={() => net.visit(unfinished)}>Back to game {unfinished}</button>}
             <button type="button" className={`slab ${unfinished ? '' : 'go wide'}`} disabled={busy}
-              onClick={() => (savedName() ? void make(savedName(), false) : setOpen('start'))}>
+              onClick={start}>
               {busy ? <Busy>Making your game</Busy> : 'Start a game'}
             </button>
             <button type="button" className="slab" disabled={busy} onClick={() => setOpen('join')}>Join a game</button>
@@ -307,7 +309,7 @@ function NameField({ value, onChange, autoFocus }: { value: string; onChange: (v
 
 const savedName = () => store.get('name', '');
 
-function JoinForm({ code }: { code: string }) {
+function JoinForm({ code, blind }: { code: string; blind: boolean }) {
   const { link } = useNet();
   const [name, setName] = useState(savedName);
   const [problem, setProblem] = useState('');
@@ -337,6 +339,7 @@ function JoinForm({ code }: { code: string }) {
         {/* It has its place before the answer comes, so that the code and the map do not jump. */}
         <small>{game ? aboutGame(game) : '\u00A0'}</small>
       </div>
+      {blind && game && !game.indoors && <p className="aside">This {native ? 'app' : 'browser'} has no map, so you can only join once the host picks Indoors.</p>}
       <NameField value={name} onChange={setName} autoFocus={!name} />
       {problem && <Problem of={!name.trim() && '.field input'}>{problem}</Problem>}
       <button className="slab go" disabled={link !== 'idle'}>{link === 'idle' ? 'Join game' : <Busy>Joining</Busy>}</button>
@@ -466,6 +469,7 @@ function Help({ onClose }: { onClose: () => void }) {
         <li><span><b>Follow the compass.</b> It points to the nearest player or objective, and turns with your phone.</span></li>
         <li><span><b>Catch.</b> Touch a runner, then tap their name and your phones settle it, or type the 4 digits on their screen. If anyone is still free when time is up, the runners win.</span></li>
         <li><span><b>Mix it up.</b> The host can add objectives for the runners to reach in time, give the hunters only a compass to go by, let runners set caught friends free, or make one runner the VIP that the rest protect.</span></li>
+        <li><span><b>Play indoors.</b> Pick <b>Indoors</b> in the lobby for a house with no map: hide and seek, tag, freeze tag or sardines. Hidden phones squeak now and then, so you find each other by ear.</span></li>
         <li><span><b>No signal? Play on.</b> What you do goes out as soon as there is some. For woods and hills, the host can pick <b>Poor signal</b>.</span></li>
         <li><span><b>Look after them.</b> Somebody who does not want to run can be the referee. They see everyone live, can talk to all and pause the game, and settle a catch in doubt.</span></li>
       </ol>

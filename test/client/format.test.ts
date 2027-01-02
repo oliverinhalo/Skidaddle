@@ -16,7 +16,7 @@ it('knows how long a zone takes to walk across', () => {
 });
 
 it('says at the door what joining now means', () => {
-  const about = (over: Partial<GameInfo>) => aboutGame({ phase: 'lobby', practice: false, host: 'Ada', players: 4, full: false, ago: 0, ...over });
+  const about = (over: Partial<GameInfo>) => aboutGame({ phase: 'lobby', practice: false, indoors: false, host: 'Ada', players: 4, full: false, ago: 0, ...over });
   expect(about({})).toBe('4 players are here. It has not begun.');
   expect(about({ players: 1 })).toBe('You are the first to arrive.');
   expect(about({ phase: 'hiding', ago: 40_000 })).toBe('It has just begun, so you watch first.');

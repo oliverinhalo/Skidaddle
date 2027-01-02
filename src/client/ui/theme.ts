@@ -6,9 +6,11 @@ const dark = matchMedia('(prefers-color-scheme: dark)');
 let choice = store.get<Theme | null>('theme', null);
 /** Whether it is dark where the game is. */
 let outside = false;
+/** Hiding in a house, where a bright screen in a cupboard gives somebody away at any time of day. */
+let hidden = false;
 const subs = new Set<() => void>();
 
-const current = (): Theme => choice ?? (dark.matches || outside ? 'night' : 'day');
+const current = (): Theme => hidden ? 'night' : choice ?? (dark.matches || outside ? 'night' : 'day');
 
 /** What the clock and battery sit on in the apps, when it is not the plain background. */
 let under: 'light' | 'dark' | null = null;
@@ -47,6 +49,12 @@ export function darkOutside(now: boolean): boolean {
   return true;
 }
 
+/** Night colours whatever somebody chose, for as long as they hide. */
+export function keepDark(on: boolean) {
+  hidden = on;
+  apply();
+}
+
 export type Choice = Theme | 'auto';
 export function setTheme(to: Choice) {
   choice = to === 'auto' ? null : to;
@@ -59,4 +67,5 @@ const follow = (fn: () => void) => {
   return () => void subs.delete(fn);
 };
 export const useTheme = () => useSyncExternalStore(follow, current);
+export const useKeptDark = () => useSyncExternalStore(follow, () => hidden);
 export const useThemeChoice = () => useSyncExternalStore(follow, (): Choice => choice ?? 'auto');

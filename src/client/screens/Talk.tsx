@@ -14,7 +14,7 @@ import { mySide, sideOf } from '../rescue';
 import { Said, readingTime } from '../said';
 import { hush } from '../sound';
 import { myTeam, withMe } from '../teams';
-import { useClock } from '../ui/format';
+import { clock, useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Segmented, Sheet, announce, caption, toast, uncaption } from '../ui/kit';
 import { speak } from '../voice';
@@ -25,10 +25,15 @@ const SIDES: Record<Role, { who: string; heard: string; tab: string }> = {
   runner: { who: 'runners', heard: 'Runners can hear you', tab: 'Runners' },
   out: { who: 'watchers', heard: 'Watchers can hear you', tab: 'Watchers' },
 };
+const SARDINES: Record<Exclude<Role, 'out'>, { who: string; heard: string; tab: string }> = {
+  hunter: { who: 'whoever is looking', heard: 'Everyone looking can hear you', tab: 'Looking' },
+  runner: { who: 'whoever is hiding', heard: 'Everyone hiding can hear you', tab: 'Hiding' },
+};
 /** In a game with teams, those on the same side are not all on yours. */
 function sideFor(state: StateMsg) {
   const role = mySide(state);
   const team = role === 'out' ? null : myTeam(state);
+  if (role !== 'out' && state.game.settings.play === 'sardines') return SARDINES[role];
   return team ? { who: 'your team', heard: 'Your team can hear you', tab: team.name } : SIDES[role];
 }
 /** The button for everyone already says who is talking. */
@@ -100,6 +105,8 @@ const CUT: Record<Cut, string> = {
 
 /** One for each line of what somebody says, away from the numbers that other messages count with. */
 const NOTE = 700_000;
+/** Somebody who was there gets to hear of it. */
+const FRESH = 10_000;
 
 /** Shows and says what people write, shows what they say, and tells what comes of asking to talk to everyone. On every screen of a game. */
 export function TalkNews({ state }: { state: StateMsg }) {
@@ -130,10 +137,11 @@ export function TalkNews({ state }: { state: StateMsg }) {
     for (const l of lines) {
       if (l.said || l.id <= last.current) continue;
       last.current = l.id;
-      // Anything older was written while this phone was away, and is waiting in the messages.
-      if (net.now() - l.at > 10_000) continue;
+      // Anything older came while this phone was away, and is waiting in the messages. What waited for signal is new.
+      const late = l.late ?? 0;
+      if (net.now() - l.at - late > FRESH) continue;
       const mine = l.from === you.id;
-      const text = `${whoSaid(l)}: ${l.text}`;
+      const text = `${whoSaid(l)}${late > FRESH ? `, ${clock(late)} ago` : ''}: ${l.text}`;
       if (reading !== l.to) toast(text, toneOf(l));
       if (mine) continue;
       play('said');
@@ -493,7 +501,7 @@ export function TalkSheet({ state, start, onMark, onClose }: {
       )}
       {to === 'all' ? <Floor state={state} /> : role !== 'out' && !game.pause && (
         <div className="quick">
-          <button type="button" onClick={onMark}><Icon name="flag" size={20} /> Mark a spot</button>
+          {onMark && <button type="button" onClick={onMark}><Icon name="flag" size={20} /> Mark a spot</button>}
           {marks[you.id] && <button type="button" onClick={() => { act({ t: 'mark', at: null }); onClose(); }}><Icon name="close" size={20} /> Take my mark away</button>}
           {Object.values(SAYINGS[role]).map((text) => <button key={text} type="button" onClick={() => call(text)}>{text}</button>)}
         </div>

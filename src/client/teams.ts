@@ -1,5 +1,6 @@
 import type { PublicPlayer, StateMsg } from '../shared/protocol';
 import type { Team } from '../shared/teams';
+import { listed } from './listed';
 
 type Some = Pick<StateMsg, 'game' | 'you' | 'players'>;
 
@@ -37,7 +38,6 @@ export function evenRounds(table: Standing[]): boolean {
 }
 
 const points = (n: number) => `${n} point${n === 1 ? '' : 's'}`;
-const listed = (names: string[]) => `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 
 /** How the teams stand, in a line. Names can be anything, so nothing here has to agree with them. */
 export function standingLine(table: Standing[]): string {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { distance } from '../../shared/geo';
 import { type Claim, type ClientMsg, GRAB_HOLD, type PublicPlayer, type StateMsg, askTime, isReferee, judgeTime } from '../../shared/protocol';
+import type { Play, Settings } from '../../shared/settings';
 import { play } from '../fx';
 import { useMe } from '../location';
 import { net, useNet } from '../net';
@@ -16,7 +17,7 @@ const NO_SIGNAL = 'No signal. Try again in a moment.';
 function Going({ what }: { what: ClientMsg['t'][] }) {
   const { unsent } = useNet();
   return unsent.some((u) => what.includes(u.m.t)) && (
-    <p className="claim-going" role="status">{what.includes('catch') ? 'No signal. The catch goes out by itself as soon as there is some, so you can close this.' : 'No signal. Your answer goes out as soon as there is some.'}</p>
+    <p className="claim-going" role="status">{what.includes('catch') || what.includes('free') ? `No signal. The ${what.includes('catch') ? 'catch' : 'code'} goes out by itself as soon as there is some, so you can close this.` : 'No signal. Your answer goes out as soon as there is some.'}</p>
   );
 }
 
@@ -47,26 +48,21 @@ export function byNearness(state: StateMsg, me: { lat: number; lng: number } | n
 export const hasJudge = ({ game, players }: StateMsg, { by, id }: Pick<Claim, 'by' | 'id'>) => players.some((p) =>
   p.online && !p.bot && p.id !== by && p.id !== id && (p.id === game.hostId || isReferee(p, game.phase) || (p.role === 'out' && p.startRole !== 'out' && !p.waiting)));
 
-/** For hunters: name who you caught, or type their code. */
-export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: number; onClose: () => void }) {
-  const [how, setHow] = useState<'name' | 'code'>('name');
-  const [tag, setTag] = useState('');
+interface Code {
+  tag: string;
+  setTag: (tag: string) => void;
   /** Digits that were not right. They are seen to go. */
+  refused: string;
+  problem: string;
+  setProblem: (problem: string) => void;
+  press: (digit: string) => void;
+}
+
+/** The 4 digits on somebody else's screen, which go out by themselves. The server is the judge, and what it does not like comes up here. */
+function useCode(say: (tag: string) => ClientMsg, on = true): Code {
+  const [tag, setTag] = useState('');
   const [refused, setRefused] = useState('');
   const [problem, setProblem] = useState('');
-  const { me } = useMe();
-  const mine = state.players.find((p) => p.id === state.you.id)!.catches;
-  const before = useRef(mine);
-  const claim = state.game.claims.find((c) => c.by === state.you.id);
-  // The server is the judge: close when the catch counts, clear when it does not.
-  useEffect(() => {
-    if (mine > before.current) onClose();
-  }, [mine]);
-  const last = useRef(claim);
-  useEffect(() => {
-    if (last.current && !claim && mine === before.current) setProblem(`That one does not count. ${nameIn(state, last.current.id)} is still in the game.`);
-    last.current = claim;
-  }, [claim]);
   useProblems((msg) => {
     setRefused(tag);
     setTag('');
@@ -79,19 +75,15 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
     setProblem('');
     setRefused('');
     setTag(next);
-    if (next.length === 4 && !net.send({ t: 'catch', tag: next })) {
+    if (next.length === 4 && !net.send(say(next))) {
       setTag('');
       setProblem(NO_SIGNAL);
     }
     // It is kept, and there may be another one to type before it can go.
     if (next.length === 4 && net.get().link !== 'open') setTag('');
   };
-  const name = (id: string) => {
-    setProblem('');
-    if (!net.send({ t: 'claim', id })) setProblem(NO_SIGNAL);
-  };
   useEffect(() => {
-    if (how !== 'code') return;
+    if (!on) return;
     const key = (e: KeyboardEvent) => {
       if (/^\d$/.test(e.key)) press(e.key);
       else if (e.key === 'Backspace') setTag((t) => t.slice(0, -1));
@@ -99,24 +91,67 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
+  return { tag, setTag, refused, problem, setProblem, press };
+}
+
+function Keypad({ code: { tag, setTag, refused, problem, press } }: { code: Code }) {
+  return <>
+    <output className="tag-entry" aria-label="Digits so far">
+      {[0, 1, 2, 3].map((i) => <i key={i} className={i === tag.length ? 'here' : ''}>{tag[i] ?? <s aria-hidden="true">{refused[i]}</s>}</i>)}
+    </output>
+    {problem && <Problem of={!!refused && '.tag-entry'}>{problem}</Problem>}
+    <div className="keypad">
+      {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0'].map((d) =>
+        d ? <button key={d} type="button" onClick={() => press(d)}>{d}</button> : <span key="gap" />)}
+      <button type="button" aria-label="Delete" onClick={() => setTag(tag.slice(0, -1))}><Icon name="back" /></button>
+    </div>
+  </>;
+}
+
+/** What catching is called in each game, on both sides of it. */
+const CAUGHT = { title: 'Caught someone?', button: 'Caught?', mine: 'Catch someone', past: 'caught', who: 'who you caught', count: 'is still in the game', did: 'catch you' };
+const WORDS: Record<Play, typeof CAUGHT> = {
+  hide: CAUGHT,
+  freeze: { ...CAUGHT, mine: 'Freeze someone' },
+  tag: { ...CAUGHT, title: 'Tagged someone?', button: 'Tagged?', mine: 'Tag someone', past: 'tagged', who: 'who you tagged', did: 'tag you' },
+  sardines: { title: 'Found them?', button: 'Found?', mine: 'I found them', past: 'found', who: 'who you found', count: 'has not been found yet', did: 'find you' },
+};
+
+export const catchWords = ({ play }: Pick<Settings, 'play'>) => WORDS[play];
+
+/** For hunters: name who you caught, or type their code. */
+export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: number; onClose: () => void }) {
+  const [how, setHow] = useState<'name' | 'code'>('name');
+  const code = useCode((tag) => ({ t: 'catch', tag }), how === 'code');
+  const { problem, setProblem } = code;
+  const { me } = useMe();
+  const words = WORDS[state.game.settings.play];
+  const mine = state.players.find((p) => p.id === state.you.id)!.catches;
+  const before = useRef(mine);
+  const claim = state.game.claims.find((c) => c.by === state.you.id);
+  // The server is the judge: close when the catch counts, clear when it does not.
+  useEffect(() => {
+    if (mine > before.current) onClose();
+  }, [mine]);
+  const last = useRef(claim);
+  useEffect(() => {
+    if (last.current && !claim && mine === before.current) setProblem(`That one does not count. ${nameIn(state, last.current.id)} ${words.count}.`);
+    last.current = claim;
+  }, [claim]);
+  const name = (id: string) => {
+    setProblem('');
+    if (!net.send({ t: 'claim', id })) setProblem(NO_SIGNAL);
+  };
   return (
-    <Sheet title="Caught someone?" onClose={onClose} className="tag-sheet">
+    <Sheet title={words.title} onClose={onClose} className="tag-sheet">
       <Segmented label="How to show it" value={how} onChange={(v) => { setHow(v); setProblem(''); }}
         options={[{ value: 'name', label: 'Say who' }, { value: 'code', label: 'Their code' }]} />
       <Going what={['catch', 'claim']} />
       {how === 'code' ? <>
-        <p className="aside">Type the 4 digits on their screen. They tap “Caught?” to show them.</p>
-        <output className="tag-entry" aria-label="Digits so far">
-          {[0, 1, 2, 3].map((i) => <i key={i} className={i === tag.length ? 'here' : ''}>{tag[i] ?? <s aria-hidden="true">{refused[i]}</s>}</i>)}
-        </output>
-        {problem && <Problem of={!!refused && '.tag-entry'}>{problem}</Problem>}
-        <div className="keypad">
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0'].map((d) =>
-            d ? <button key={d} type="button" onClick={() => press(d)}>{d}</button> : <span key="gap" />)}
-          <button type="button" aria-label="Delete" onClick={() => setTag(tag.slice(0, -1))}><Icon name="back" /></button>
-        </div>
+        <p className="aside">Type the 4 digits on their screen. They tap “{words.button}” to show them.</p>
+        <Keypad code={code} />
       </> : claim ? <Waiting state={state} claim={claim} now={now} /> : <>
-        <p className="aside">Tap who you caught, and stay next to them. If your phones cannot tell, the runner is asked.</p>
+        <p className="aside">Tap {words.who}, and stay next to them. If your phones cannot tell, {state.game.settings.indoors ? 'they are' : 'the runner is'} asked.</p>
         {problem && <Problem>{problem}</Problem>}
         <ul className="claim-names">
           {byNearness(state, me).map((p) => (
@@ -126,6 +161,23 @@ export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: numb
           ))}
         </ul>
       </>}
+    </Sheet>
+  );
+}
+
+/** Freeze tag: whoever is free types the code of whoever is frozen. */
+export function FreeSheet({ frozen, onClose }: { frozen: string[]; onClose: () => void }) {
+  const code = useCode((tag) => ({ t: 'free', tag }));
+  const before = useRef(frozen.length);
+  useEffect(() => {
+    if (frozen.length < before.current) onClose();
+    before.current = frozen.length;
+  }, [frozen.length]);
+  return (
+    <Sheet title={frozen.length === 1 ? `Free ${frozen[0]}` : 'Free a friend'} onClose={onClose} className="tag-sheet">
+      <Going what={['free']} />
+      <p className="aside">Type the 4 digits on their screen.</p>
+      <Keypad code={code} />
     </Sheet>
   );
 }
@@ -148,7 +200,7 @@ function Waiting({ state, claim, now }: { state: StateMsg; claim: Claim; now: nu
 export function AskedSheet({ state, claim, now, onClose }: { state: StateMsg; claim: Claim; now: number; onClose: () => void }) {
   const answer = (yes: boolean) => net.send({ t: 'answer', by: claim.by, yes });
   return (
-    <Sheet title={`Did ${nameIn(state, claim.by)} catch you?`} onClose={onClose} className="tag-sheet claim-sheet">
+    <Sheet title={`Did ${nameIn(state, claim.by)} ${WORDS[state.game.settings.play].did}?`} onClose={onClose} className="tag-sheet claim-sheet">
       <p className="aside">{hasJudge(state, claim) ? 'Say no, or nothing, and somebody else decides. They see how far apart your phones were.'
         : 'Say no, or nothing, and it does not count. Nobody else is here to decide.'}</p>
       <Countdown until={claim.until} of={askTime(state.game.settings.patchy)} now={now} label="Time to answer" />

@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import type { Replay, StateMsg } from '../shared/protocol';
+import { type Replay, type StateMsg, wonBy } from '../shared/protocol';
 import { same } from './password';
 import { newSecret, stepOf } from './totp';
 
@@ -65,6 +65,8 @@ export function prepareArchivedRun(state: StateMsg, replay: Replay, anonymousIds
       grab: null,
       beacon: null,
       listen: [],
+      warmth: null,
+      thaw: null,
     },
     players: state.players.map((player) => anonymousIds.has(player.id)
       ? { ...player, name: 'Anonymous' }
@@ -443,7 +445,7 @@ export class AccountStore extends DurableObject<Env> {
     if (!mine) return;
     // Somebody may delete their account during a game.
     if (!this.ctx.storage.sql.exec('SELECT id FROM accounts WHERE id = ?', accountId).toArray().length) return;
-    const won = state.game.winner === (mine.startRole === 'hunter' ? 'hunters' : 'runners');
+    const won = wonBy(state.game, mine);
     const storedReplay = await compressReplay(replay);
     this.ctx.storage.sql.exec(
       `INSERT OR IGNORE INTO runs (id, account_id, state, replay, score, won, catches, distance, created_at)

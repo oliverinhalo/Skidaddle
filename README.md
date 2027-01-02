@@ -50,7 +50,19 @@ The host can change the game length, number of hunters (or leave it on automatic
 - They talk to everyone, can pause the game, and decide when a hunter and a runner do not agree about a catch.
 - Nobody sees them on the map, and they score no points.
 
-Six options change the game:
+**Indoors.** Tap **Indoors** in the lobby to play in a house, a school or a hall. There is no map and no zone, and no phone uses its location.
+
+- **Found by ear.** Every hidden phone squeaks together now and then, and a ring on each screen counts down to the next one. **Hush** keeps your phone quiet once, and hunters have a **Squeak** that sets them all off.
+- **Hot and cold.** In the apps, with Bluetooth on, the screen says cold, warm or hot. Bluetooth feels how near somebody is, and not which way.
+- **Hide and seek.** Caught runners join the hunters, or sit out.
+- **Tag.** Whoever is tagged is it. The least time as it wins.
+- **Freeze tag.** Caught means frozen, until a friend types the code on your phone.
+- **Sardines.** One hides and everyone else looks. Whoever finds them squeezes in, and the last one looking loses.
+- **Sides change.** If nobody is caught for five minutes, or as long as you set, a hunter and a runner change places. This works outdoors too, under **More rules**.
+- A runner's screen is always dark, and while somebody hides, the squeak is the only sound their phone makes.
+- A browser that cannot draw a map can still play indoors.
+
+Six options change the game outdoors:
 
 - **Objectives.** Spots appear in the zone. A runner takes one by standing on it for 15 seconds. The runners win as soon as they have them all, and lose if the clock runs out first.
 - **Compass only.** Hunters never see a runner on the map. Each ping gives them just the direction and rough distance to the nearest one.
@@ -62,6 +74,7 @@ Six options change the game:
 **With little or no signal**, in every game:
 
 - What you do is kept and sent as soon as it can be: messages, catches, marks, answers and calls for help. The screen says what is still waiting, and tells you if something came too late.
+- A message that had to wait still pops up on everyone's phone, and says how long ago it was written.
 - The game goes on by the clock on your phone, and shows where everyone was last seen and how long ago that was.
 - Where no line stays open, everything goes back and forth in single short requests instead, which often still get through.
 - Once you are back, you are told what you missed.

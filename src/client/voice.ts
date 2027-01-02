@@ -1,3 +1,4 @@
+import { keptQuiet } from './fx';
 import { Shell, native, shellCan, store } from './platform';
 
 /**
@@ -27,7 +28,7 @@ export const speakUnder = (someone: boolean) => void (under = someone);
 
 /** `now` cuts off whatever is being said. Anything else waits, but never behind more than one line. */
 export function speak(text: string | null, now = false) {
-  if (!text || !voiceOn() || (under && !now)) return;
+  if (!text || !voiceOn() || (under && !now) || keptQuiet()) return;
   if (shellCan('speak')) return void Shell.speak({ text, now }).catch(() => {});
   if (now) speechSynthesis.cancel();
   else if (speechSynthesis.pending) return;

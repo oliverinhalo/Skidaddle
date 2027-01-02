@@ -1,22 +1,22 @@
 import { useEffect, useRef } from 'react';
 import type { StateMsg } from '../../shared/protocol';
+import { playOf } from '../../shared/settings';
 import { liveView, nearest, useMini } from '../live';
 import { useMe } from '../location';
+import { headline } from '../log';
 import type { MapEngine } from '../map/engine';
 import { net } from '../net';
 import { clock, useClock } from '../ui/format';
 import './mini.css';
 
 /** The app as a small floating window: the map around you, and one strip with what matters most. */
-export function Mini({ map, state }: { map: MapEngine; state: StateMsg }) {
-  return useMini() ? <Small map={map} state={state} /> : null;
+export function Mini({ map, state }: { map?: MapEngine; state: StateMsg }) {
+  return useMini() ? (map ? <Small map={map} state={state} /> : <Strip state={state} />) : null;
 }
 
 function Small({ map: engine, state }: { map: MapEngine; state: StateMsg }) {
   const { map } = engine;
   const { me } = useMe();
-  const now = useClock(500);
-  const view = liveView(state, me, net.live, now, 0);
   const near = nearest(state, me, net.live);
 
   useEffect(() => {
@@ -42,11 +42,18 @@ function Small({ map: engine, state }: { map: MapEngine; state: StateMsg }) {
     shown.current = zoom;
   }, [engine, me, zoom]);
 
-  const over = state.game.phase === 'ended';
+  return <Strip state={state} />;
+}
+
+function Strip({ state }: { state: StateMsg }) {
+  const { game, players } = state;
+  const { me } = useMe();
+  const now = useClock(500);
+  const view = liveView(state, me, net.live, now, 0);
   return (
     <div className={`mini side-${view?.side ?? 'out'} ${view?.urgent ? 'urgent' : ''}`}>
       {view && <b>{clock(view.endsAt - (view.pausedAt || now))}</b>}
-      <span>{view?.title ?? (over ? (state.game.winner === 'hunters' ? 'Hunters win' : 'Runners win') : 'Waiting for the next round')}</span>
+      <span>{view?.title ?? (game.phase === 'ended' ? headline({ ...game, play: playOf(game.settings), players }) : 'Waiting for the next round')}</span>
     </div>
   );
 }

@@ -211,6 +211,11 @@ class Radio {
     this.update({ on });
   }
 
+  /** Off for as long as a voice could give somebody away, whatever they chose before. They can still turn it on. */
+  keepDown(down: boolean) {
+    this.update({ on: !down && store.get('radio', true) });
+  }
+
   setTap(tap: boolean) {
     store.set('tap', tap);
     this.update({ tap });

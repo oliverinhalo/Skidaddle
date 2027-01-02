@@ -59,7 +59,7 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
 
   // The course, fitted to the space left for it.
   const box = { x: EDGE, y: 350, w: W - EDGE * 2, h: 740 };
-  const base = replay.plan.base;
+  const base = replay.plan!.base;
   const mid = zoneCenter(base);
   const outline = baseRing(base).map((p) => toXY(p, mid));
   const xs = outline.map((p) => p.x), ys = outline.map((p) => p.y);
@@ -210,7 +210,7 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
       ground(C.ground, 9);
       g.lineWidth = 3;
       g.setLineDash([14, 12]);
-      for (const circle of replay.plan.circles.slice(1)) {
+      for (const circle of replay.plan!.circles.slice(1)) {
         const ring = zoneRing(base, circle);
         if (ring.length < 3) continue;
         trace(ring, true);
@@ -244,7 +244,7 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
   });
 
   /** The picture that goes with each size of the zone, as the replay's map has them. */
-  const views = replay.plan.circles.map((circle, i) => {
+  const views = replay.plan!.circles.map((circle, i) => {
     const ring = i ? zoneRing(base, circle).map(onPaper) : [];
     if (ring.length < 3) return whole;
     const [l, r] = [Math.min(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[0]))];
@@ -275,7 +275,7 @@ export async function posterOn(g: CanvasRenderingContext2D, state: StateMsg, rep
     banner(clock(t - game.startedAt), line?.text ?? `${free} of ${runners.length} still free`, ...(line?.side === 'hunter' ? [C.hunter, C.ink] as const : [C.ink, C.paper] as const));
     course(() => {
       ground(C.closed, 3);
-      const ring = zoneRing(base, circleAt(zoneStateAt(replay.plan, t), t));
+      const ring = zoneRing(base, circleAt(zoneStateAt(replay.plan!, t), t));
       if (ring.length > 2) {
         trace(ring, true);
         g.fillStyle = C.ground;

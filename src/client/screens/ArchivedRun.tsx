@@ -2,16 +2,45 @@ import './game.css';
 import { useEffect, useRef, useState } from 'react';
 import type { Replay, StateMsg } from '../../shared/protocol';
 import { baseRing, zoneStateAt } from '../../shared/zone';
+import { WAYS } from '../indoors';
+import { lasted } from '../lasted';
+import { headline, logLines } from '../log';
 import { chaseAt } from '../moments';
 import { MapEngine, type Pip, type Trail } from '../map/engine';
 import { clock } from '../ui/format';
 import { IconButton, Sheet } from '../ui/kit';
 import { useTheme } from '../ui/theme';
+import { Bars } from './Lasted';
+import { LogList } from './PastGames';
 
-export default function ArchivedRun({ run, onClose }: {
+interface Props {
   run: { state: StateMsg; replay: Replay };
   onClose: () => void;
-}) {
+}
+
+export default function ArchivedRun(props: Props) {
+  return props.run.state.game.settings.indoors ? <Indoors {...props} /> : <Chase {...props} />;
+}
+
+/** In a house there was no map to play it back on. */
+function Indoors({ run: { state, replay }, onClose }: Props) {
+  const { game, players, you } = state;
+  const { play } = game.settings;
+  const lines = logLines({ ...game, play, log: replay.log ?? [], players, teams: game.teams?.list ?? null });
+  return (
+    <Sheet title={headline({ ...game, play, players })} onClose={onClose} className="past-sheet">
+      <p className="past-when">{WAYS[play].name}, {clock(game.endedAt - game.startedAt)}</p>
+      <Bars bars={lasted(state, replay)} play={play} you={you.id} />
+      <section>
+        <h2>What happened</h2>
+        <LogList lines={lines} />
+      </section>
+      <p className="aside">Players who opted out appear as Anonymous.</p>
+    </Sheet>
+  );
+}
+
+function Chase({ run, onClose }: Props) {
   const { state, replay } = run;
   const { game, players, you } = state;
   const box = useRef<HTMLDivElement>(null);
@@ -46,7 +75,7 @@ export default function ArchivedRun({ run, onClose }: {
     if (!map || !game.zone) return;
     const now = game.startedAt + at * span;
     head.current = now;
-    map.setZone(game.zone, zoneStateAt(replay.plan, now), () => head.current);
+    map.setZone(game.zone, zoneStateAt(replay.plan!, now), () => head.current);
     const pips: Pip[] = [];
     const trails: Trail[] = [];
     for (const { p, here, side } of chaseAt(game, players, replay, now)) {

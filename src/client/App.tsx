@@ -8,6 +8,7 @@ import { net, useNet } from './net';
 import { native } from './platform';
 import { Home } from './screens/Home';
 import { NoMap } from './screens/NoMap';
+import { play } from './screens/Where';
 import { CookieConsent } from './ui/cookieConsent';
 import { Toasts, tellProblem } from './ui/kit';
 import { part } from './update';
@@ -24,6 +25,13 @@ const codeIn = (path: string) => {
 
 export function App() {
   const { state } = useNet();
+  const settings = state?.game.settings;
+  // In a house nobody needs a map, so there is no need to ask.
+  const blind = !!settings && !settings.indoors && !canDraw();
+  const inside = blind && state!.you.host && state!.game.phase === 'lobby' && !state!.game.practice;
+  useEffect(() => {
+    if (inside) play(settings!, true);
+  }, [inside]);
 
   useEffect(() => {
     const go = () => net.visit(codeIn(location.pathname.slice(1)));
@@ -75,8 +83,8 @@ export function App() {
     <>
       {/* Not over a game, where it would be in the way. */}
       <CookieConsent onAccept={loadAnalytics} later={!!state} />
-      {state && !canDraw() ? <main className="broken"><NoMap onLeave={() => net.leave()} /></main> : state ? (
-        <Suspense fallback={<div className="loading">Loading the map</div>}>
+      {inside ? <div className="loading">Loading the game</div> : blind ? <main className="broken"><NoMap onLeave={() => net.leave()} /></main> : state ? (
+        <Suspense fallback={<div className="loading">{settings?.indoors ? 'Loading the game' : 'Loading the map'}</div>}>
           <Game key={state.game.code} state={state} />
         </Suspense>
       ) : <Home />}

@@ -1,6 +1,6 @@
 /* Who was caught: one name to a line, as wide as the sheet, big enough for someone out of breath. */
 .tag-sheet .sheet-body { gap: var(--s4); }
-.claim-names { display: grid; gap: var(--s2); }
+.claim-names { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
 .claim-names button { display: flex; align-items: center; width: 100%; min-height: 60px; padding: var(--s3) var(--s4); border-radius: var(--r-card); background: var(--well); text-align: left; }
 .claim-names button:active { background: var(--hunter); color: var(--on-hunter); }
 .claim-names b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-head); line-height: 1.2; }

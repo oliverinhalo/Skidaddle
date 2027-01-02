@@ -2320,5 +2320,8 @@ describe('a game on poor signal', () => {
     const when = Object.fromEntries(game.linesFor(cat).map((l) => [l.text, now - l.at]));
     expect(when).toMatchObject({ 'A while ago': 90 * T, 'From the future': 0 });
     expect(when.Nonsense).toBeLessThanOrEqual(600 * T);
+    // And how long it waited, so that it is still news to whoever gets it.
+    const late = Object.fromEntries(game.linesFor(cat).map((l) => [l.text, l.late]));
+    expect(late).toEqual({ Nonsense: when.Nonsense, 'A while ago': 90 * T, 'From the future': undefined });
   });
 });

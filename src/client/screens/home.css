@@ -29,6 +29,7 @@
 .update-line i { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: #111; transform-origin: left; transition: transform 0.3s linear; }
 .home-card .no-map { padding: var(--s3) 10px 0; }
 .home-card .no-map .slab { margin: 0 -10px; width: calc(100% + 20px); }
+.no-map .slab + .slab { margin-top: var(--s2); }
 
 /* Somebody opened a link to a game. */
 .home-join { display: grid; gap: var(--s4); }
