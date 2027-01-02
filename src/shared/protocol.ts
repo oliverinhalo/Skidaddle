@@ -270,6 +270,8 @@ export interface GameView {
   vip: string | null;
   pause: Pause | null;
   claims: Claim[];
+  /** What people agreed on before the game, in the host's words. Empty if nobody wrote it down. */
+  houseRules: string;
   /** Rounds finished with this code. */
   rounds: number;
   /** Null unless the host made teams. `hunting` hunts in this round, or the one about to start, and `next` in the one after this. */
@@ -297,6 +299,8 @@ export type GameEvent =
   /** With their name, because whoever leaves a lobby is no longer in the list of players. */
   | { kind: 'left'; id: string; name: string }
   | { kind: 'started' | 'released' | 'closing' | 'back' }
+  /** To everyone else in the lobby: the host wrote them, or changed them. */
+  | { kind: 'houseRules' }
   /** `decoy` only to the runner who sent one, and nothing to a runner whose spot did not go out. */
   | { kind: 'pinged'; decoy?: true }
   /** This runner had no signal at the last ping, and is on the map now that they do. For the hunters and the runner. */
@@ -457,6 +461,8 @@ export type ClientMsg =
   | { t: 'hunting'; team: number }
   /** By the host, or anyone in it. Nothing gives it back its colour. */
   | { t: 'teamName'; team: number; name: string }
+  /** By the host, before the game. Nothing takes them away. */
+  | { t: 'houseRules'; text: string }
   | { t: 'kick'; id: string }
   | { t: 'bots'; n: number }
   | { t: 'start' }
@@ -583,6 +589,7 @@ export const TAG_SAFE = 10_000;
 export const SWAP_SAFE = 30_000;
 
 export const LINE_LENGTH = 140;
+export const HOUSE_RULES_LENGTH = 200;
 /** What somebody can say in one go, talking fast. */
 export const SAID_LENGTH = 1000;
 /** How many lines the server keeps for people who come back. */

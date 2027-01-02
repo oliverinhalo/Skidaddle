@@ -19,7 +19,7 @@ const LONG = LONGEST_WAIT;
 const WORTH: Partial<Record<ClientMsg['t'], number>> = {
   text: LONG, catch: LONG, caught: LONG, free: LONG, ok: LONG,
   mark: 180, role: 180, kick: 180, ask: 180, grant: 180, answer: 180, judge: 180,
-  settings: 180, zone: 180, pin: 180, team: 180, hunting: 180, teamName: 180, name: 180, archive: 180, noise: 180, bots: 180,
+  settings: 180, zone: 180, pin: 180, team: 180, hunting: 180, teamName: 180, houseRules: 180, name: 180, archive: 180, noise: 180, bots: 180,
   // By then the host or the hunter has seen that nothing came of it, and may want something else.
   claim: 60, carryOn: 60, end: 60, again: 60, scan: 45, start: 20, shuffle: 20,
 };

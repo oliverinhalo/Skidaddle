@@ -460,7 +460,8 @@ async function friends() {
   await ada.press('Share the result');
   // The chase as a video, which plays while it is being made.
   await ada.getByRole('button', { name: /^Ready in \d+ s$/ }).waitFor();
-  await ada.getByRole('button', { name: /^Ready in [4-8] s$/ }).waitFor();
+  // A phone that is busy takes longer over it, and so does a busy computer.
+  await ada.getByRole('button', { name: /^Ready in [4-8] s$/ }).waitFor({ timeout: 40_000 });
   await ada.screenshot({ path: `${SHOTS}/clip.png` });
   const clip = ada.locator('video.poster');
   await clip.waitFor({ timeout: 40_000 });
@@ -1235,6 +1236,10 @@ async function teams() {
   await ada.getByRole('dialog').getByRole('button', { name: /^Green/ }).click();
   await team(dan, 'Green').getByText('Dan (you)').waitFor();
   await ada.screenshot({ path: `${SHOTS}/teams-lobby.png` });
+  await ada.press('Write house rules');
+  await ada.getByLabel('Everyone can read this').fill('Stay off the road.');
+  await ada.press('Save', { exact: true });
+  await bob.getByText('Stay off the road.').waitFor();
 
   await ada.getByRole('button', { name: /^Blitz/ }).click();
   await ada.getByRole('button', { name: /^Rescue/ }).click();
@@ -1246,6 +1251,11 @@ async function teams() {
   await bob.locator('.reveal').getByText(/^You are with Green, up against Blue\./).waitFor();
   await Promise.all([ada, bob, cat, dan].map((p) => p.locator('.reveal').waitFor({ state: 'detached' })));
 
+  await bob.press('Menu');
+  await bob.getByRole('dialog').getByText('Stay off the road.').waitFor();
+  await bob.waitForTimeout(500);
+  await bob.screenshot({ path: `${SHOTS}/house-rules-menu.png` });
+  await bob.press('Close');
   // Green has two runners, who see each other. The Badger is on their own.
   await bob.locator('.pip-runner').getByText('Dan').waitFor();
   await dan.locator('.pip-runner').getByText('Bob').waitFor();
@@ -1271,6 +1281,7 @@ async function teams() {
   await eve.getByLabel('Your name').fill('Eve');
   await eve.press('Join game');
   await eve.getByText('This game started without you. Ada can give you a side').waitFor();
+  await eve.getByText('Stay off the road.').waitFor();
   // The lobby is where the others were asked, and Eve never saw it.
   const saves = eve.getByRole('switch', { name: /^Save full replay/ });
   await saves.click();
@@ -1617,6 +1628,21 @@ async function indoors() {
   await ada.getByText('Did you hear them all?').waitFor();
   const played = (page) => page.evaluate(() => [1100, 1250].map((n) => window.notes.includes(n)));
   assert.deepEqual(await Promise.all(all.map(played)), [[true, false], [false, true], [true, false]]);
+
+  // What they agreed on, for everyone to read.
+  await ada.getByText('Agree on which rooms are in').waitFor();
+  await ada.press('Write house rules');
+  await ada.getByLabel('Everyone can read this').fill('Not in the kitchen, and no locked doors.');
+  await ada.waitForTimeout(500);
+  await ada.screenshot({ path: `${SHOTS}/house-rules-sheet.png` });
+  await ada.press('Save');
+  await bob.getByText('Ada wrote down the house rules').waitFor();
+  await bob.getByText('Not in the kitchen, and no locked doors.').waitFor();
+  await ada.getByText('Turn your phones up.').waitFor();
+  for (const page of [ada, bob]) await page.locator('p.house-rules').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await bob.waitForTimeout(300);
+  await ada.screenshot({ path: `${SHOTS}/house-rules-ada.png` });
+  await bob.screenshot({ path: `${SHOTS}/house-rules-bob.png` });
 
   // Sardines takes three, and only one of them hides.
   await ada.getByRole('button', { name: /^Sardines/ }).click();

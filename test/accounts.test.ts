@@ -45,7 +45,7 @@ describe('archived replay privacy and size', () => {
 
     const prepared = prepareArchivedRun(state, replay, new Set([anonymousId]));
     expect(prepared.state.players[1].name).toBe('Anonymous');
-    expect(prepared.state.game).toMatchObject({ live: null, drop: null, objectives: null, waiting: [], pause: null, claims: [] });
+    expect(prepared.state.game).toMatchObject({ live: null, drop: null, objectives: null, waiting: [], pause: null, claims: [], houseRules: '' });
     expect(prepared.state.you).toMatchObject({ lastPing: null, lead: null });
     expect(prepared.state.pings).toEqual({});
     expect(prepared.state.marks).toEqual({});

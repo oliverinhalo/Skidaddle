@@ -18,6 +18,7 @@ import {
   type Gps,
   type Happening,
   LAST_TEAM,
+  HOUSE_RULES_LENGTH,
   LINE_LENGTH,
   LONGEST_WAIT,
   type Lead,
@@ -294,6 +295,7 @@ export interface GameData {
   claims: Claim[];
   /** What every hunter's beacon in this round starts with. */
   beacons: string;
+  houseRules: string;
   /** As many as there can be. The first `settings.teams` of them play. */
   teams: Team[];
   /** The team that hunts. Until the start, null unless the host picked one. */
@@ -374,6 +376,7 @@ export class Game {
     d.beacons ??= '';
     d.teams ??= newTeams();
     d.hunting ??= null;
+    d.houseRules ??= '';
     d.swapAt ??= 0;
     d.winners ??= null;
     d.turns ??= [];
@@ -428,6 +431,7 @@ export class Game {
       tickedAt: now,
       pause: null,
       rounds: 0,
+      houseRules: '',
       away: [],
       objectives: null,
       vip: null,
@@ -801,6 +805,15 @@ export class Game {
         const name = typeof m.name === 'string' && m.name.trim() ? cleanName(m.name) : TEAM_NAMES[m.team];
         if (this.teams.some((t, i) => i !== m.team && t.name.toLowerCase() === name.toLowerCase())) throw new Refused('There is already a team called that.');
         d.teams[m.team].name = name;
+        break;
+      }
+      case 'houseRules': {
+        host();
+        lobby();
+        const text = d.practice ? '' : cleanLine(m.text, HOUSE_RULES_LENGTH);
+        if (text === d.houseRules) return;
+        d.houseRules = text;
+        if (text) this.tell({ kind: 'houseRules' }, (q) => q.id !== id);
         break;
       }
       case 'bots':
@@ -2768,6 +2781,7 @@ export class Game {
         vip: d.phase === 'ended' || (this.running && (this.side(viewer) === 'runner' || this.referee(viewer))) ? d.vip : null,
         pause: d.pause,
         claims: this.claimsFor(viewer),
+        houseRules: d.houseRules,
         rounds: d.rounds,
         teams: d.settings.teams ? { list: this.teams, hunting: d.hunting ?? this.nextToHunt(), next: this.nextToHunt() } : null,
       },
