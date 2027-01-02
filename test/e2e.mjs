@@ -1540,46 +1540,58 @@ async function bluetooth() {
   await bob.waitForFunction(() => !window.radio.be.listen.length);
 }
 
-/** In a house: no map and nobody's location. Freeze tag by code, tag by word, hot and cold over Bluetooth, and sides that change by themselves. */
+/** Three phones in the lobby of a game in a house, where nobody lets a page know where they are. `places` stays empty, because nobody is asked. */
+async function house(name) {
+  const ada = await phone(`${name}-ada`, { permissions: [] });
+  const bob = await phone(`${name}-bob`, { permissions: [], viewport: { width: 320, height: 568 } });
+  const cat = await phone(`${name}-cat`, { permissions: [], viewport: { width: 844, height: 390 }, colorScheme: 'dark' });
+  const places = [];
+  for (const page of [ada, bob, cat]) {
+    page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => typeof payload === 'string' && /"t":"(loc|trail)"/.test(payload) && places.push(payload)));
+  }
+  const gather = async () => {
+    await ada.goto(SITE);
+    await ada.press('Start a game');
+    await ada.getByLabel('Your name').fill('Ada');
+    await ada.press('Make the game');
+    await ada.locator('.big-code').waitFor();
+    const code = new URL(ada.url()).pathname.slice(1);
+    await ada.locator('.map canvas').waitFor();
+    await ada.press('Indoors');
+    await ada.getByText('Ways to play').waitFor();
+    assert.equal(await ada.locator('.map').count(), 0, 'there is a map in a house');
+    await ada.getByText('You need at least 2 players.').waitFor();
+    for (const [page, name] of [[bob, 'Bob'], [cat, 'Cat']]) {
+      await page.goto(`${SITE}/${code}`);
+      await page.getByLabel('Your name').fill(name);
+      await page.press('Join game');
+      await page.locator('.waiting-line').waitFor();
+      assert.equal(await page.getByText('Turn on your location').count(), 0, 'asked for a location that nobody needs');
+    }
+  };
+  const end = async () => {
+    await ada.press('Menu');
+    await ada.press('End game');
+    await ada.press('End it for everyone');
+  };
+  return { ada, bob, cat, all: [ada, bob, cat], places, gather, end };
+}
+
+/** Freeze tag in a house: the phones squeak, Bluetooth says how near, and a friend's code sets the frozen free. */
 async function indoors() {
-  // Nobody here lets a page know where they are, and it must not matter.
-  const ada = await phone('indoors-ada', { permissions: [] });
-  const bob = await phone('indoors-bob', { permissions: [], viewport: { width: 320, height: 568 } });
-  const cat = await phone('indoors-cat', { permissions: [], viewport: { width: 844, height: 390 }, colorScheme: 'dark' });
-  const all = { Ada: ada, Bob: bob, Cat: cat };
+  const { ada, bob, cat, all, places, gather, end } = await house('indoors');
   await inTheApp(ada, { allowed: 'yes', on: true, sends: true, listens: true });
   await inTheApp(bob, { allowed: 'ask', on: true, sends: true, listens: true });
-  const places = [];
-  for (const page of Object.values(all)) {
-    page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => typeof payload === 'string' && /"t":"(loc|trail)"/.test(payload) && places.push(payload)));
-    // What each phone plays, by its first note. A squeak starts at 1100.
-    await page.context().addInitScript(() => {
-      window.notes = [];
-      const real = AudioParam.prototype.setValueAtTime;
-      AudioParam.prototype.setValueAtTime = function (value, at) {
-        if (value > 60) window.notes.push(value);
-        return real.call(this, value, at);
-      };
-    });
-  }
-  await ada.goto(SITE);
-  await ada.press('Start a game');
-  await ada.getByLabel('Your name').fill('Ada');
-  await ada.press('Make the game');
-  await ada.locator('.big-code').waitFor();
-  const code = new URL(ada.url()).pathname.slice(1);
-  await ada.locator('.map canvas').waitFor();
-  await ada.press('Indoors');
-  await ada.getByText('Ways to play').waitFor();
-  assert.equal(await ada.locator('.map').count(), 0, 'there is a map in a house');
-  await ada.getByText('You need at least 2 players.').waitFor();
-  for (const [page, name] of [[bob, 'Bob'], [cat, 'Cat']]) {
-    await page.goto(`${SITE}/${code}`);
-    await page.getByLabel('Your name').fill(name);
-    await page.press('Join game');
-    await page.locator('.waiting-line').waitFor();
-    assert.equal(await page.getByText('Turn on your location').count(), 0, 'asked for a location that nobody needs');
-  }
+  // What each phone plays, by its first note. A squeak starts at 1100.
+  for (const page of all) await page.context().addInitScript(() => {
+    window.notes = [];
+    const real = AudioParam.prototype.setValueAtTime;
+    AudioParam.prototype.setValueAtTime = function (value, at) {
+      if (value > 60) window.notes.push(value);
+      return real.call(this, value, at);
+    };
+  });
+  await gather();
   await bob.press(/^Play hot and cold/);
   await bob.locator('.witness-line').waitFor({ state: 'detached' });
 
@@ -1597,7 +1609,7 @@ async function indoors() {
   await ada.screenshot({ path: `${SHOTS}/indoors-lobby.png` });
   await ada.press('Start the game');
   await bob.locator('.reveal').getByText('until a friend sets you free').waitFor();
-  for (const page of Object.values(all)) await page.locator('.reveal').waitFor({ state: 'detached' });
+  for (const page of all) await page.locator('.reveal').waitFor({ state: 'detached' });
   await ada.getByText('2 free').waitFor();
 
   // A hider's screen is dark at any time of day, and makes no sound but its squeak.
@@ -1633,6 +1645,8 @@ async function indoors() {
   };
   await bob.press('Caught?');
   const tag = await bob.locator('.tag-sheet .tag-code').textContent();
+  const shade = (what) => bob.evaluate((what) => getComputedStyle(document.querySelector(what)).backgroundColor, what);
+  assert.equal(await shade('.tag-sheet .sheet-body'), 'rgb(27, 27, 27)', 'a sheet lights up a hiding place');
   await ada.press('Freeze someone');
   await ada.press('Their code');
   await type(ada, tag);
@@ -1640,23 +1654,30 @@ async function indoors() {
   await ada.getByText('1 free, 1 frozen').waitFor();
   const ice = await bob.locator('.inside .tag-code').textContent();
   assert.notEqual(ice, tag, 'the hunter knows the code that sets them free');
+  // What is seen of the sheet as it goes is as dark as it was.
+  await bob.locator('.tag-sheet').waitFor({ state: 'detached' });
+  assert.equal(await shade('body'), 'rgb(14, 14, 14)');
   await bob.screenshot({ path: `${SHOTS}/indoors-frozen.png` });
   await cat.press(/^Free Bob/);
   await type(cat, ice);
   await bob.getByText('Nobody can catch you').waitFor();
   await bob.getByText('Your phone squeaks in').or(bob.getByText('Squeak!')).first().waitFor();
 
-  await ada.press('Menu');
-  await ada.press('End game');
-  await ada.press('End it for everyone');
+  await end();
   await ada.getByRole('heading', { name: 'Runners win' }).waitFor();
   await ada.getByText('Cat set Bob free').waitFor();
   assert.equal(await ada.locator('.lasted li').count(), 2);
   await ada.screenshot({ path: `${SHOTS}/indoors-results.png` });
   await cat.getByRole('heading', { name: 'Runners win' }).waitFor();
+  await bob.waitForFunction(() => document.documentElement.dataset.theme === 'day');
+  assert.deepEqual(places, [], 'somebody was asked where they are');
+}
 
-  // Tag, where nobody is caught for a minute, so that somebody else is it.
-  await ada.press('Play again');
+/** Tag in a house: the turn goes from hand to hand, and by itself when nobody is tagged for a minute. Then out again, to the map. */
+async function tag() {
+  const { ada, bob, cat, all, places, gather, end } = await house('tag');
+  await gather();
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
   await ada.getByRole('button', { name: /^Tag/ }).click();
   await ada.getByRole('button', { name: /More rules/ }).click();
   for (let i = 0; i < 2; i++) await ada.press('Less: Head start');
@@ -1664,7 +1685,7 @@ async function indoors() {
   await bob.getByText('If nobody is tagged for 1 min, somebody else is it.').waitFor();
   await ada.press('Start the game');
   await ada.locator('.side-chip', { hasText: 'It' }).waitFor();
-  for (const page of Object.values(all)) await page.locator('.reveal').waitFor({ state: 'detached' });
+  for (const page of all) await page.locator('.reveal').waitFor({ state: 'detached' });
   await ada.press('Tag someone');
   await ada.getByRole('dialog').getByRole('button', { name: /^Bob/ }).click();
   await bob.getByRole('heading', { name: 'Did Ada tag you?' }).waitFor();
@@ -1672,13 +1693,11 @@ async function indoors() {
   await bob.locator('.side-chip', { hasText: 'It' }).waitFor();
   await ada.locator('.side-chip', { hasText: 'Runner' }).waitFor();
   await cat.getByText('Ada tagged Bob').waitFor();
-  await ada.screenshot({ path: `${SHOTS}/indoors-tag.png` });
+  await ada.screenshot({ path: `${SHOTS}/tag.png` });
   await bob.locator('.last-seconds').waitFor({ timeout: 75_000 });
   await bob.locator('.side-chip', { hasText: 'Runner' }).waitFor({ timeout: 20_000 });
   await bob.getByText('Nobody can catch you').waitFor();
-  await ada.press('Menu');
-  await ada.press('End game');
-  await ada.press('End it for everyone');
+  await end();
   await ada.locator('.verdict').getByText('The least time as it').waitFor();
   await ada.getByText(/^Nobody was tagged, so Bob and (Ada|Cat) swapped$/).or(ada.getByText(/^Nobody was caught, so /)).first().waitFor();
 
@@ -1688,7 +1707,7 @@ async function indoors() {
   await bob.locator('.past-list button').first().click();
   await bob.locator('.past-sheet').getByText('What happened').waitFor();
   assert.equal(await bob.locator('.past-sheet').getByText('You went').count(), 0);
-  await bob.screenshot({ path: `${SHOTS}/indoors-past.png` });
+  await bob.screenshot({ path: `${SHOTS}/tag-past.png` });
 
   // And out again, where there is a map.
   await ada.press('Play again');
@@ -2816,7 +2835,7 @@ try {
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   // The longest first, so that every part of "2/4" gets one of those.
-  const runs = { rounds, compass, catching, signal, patchy, friends, rescue, teams, indoors, practice, talk, bluetooth, layouts, updates, recovery, vip, door, account, admin, referee };
+  const runs = { rounds, compass, catching, signal, patchy, friends, rescue, teams, indoors, tag, practice, talk, bluetooth, layouts, updates, recovery, vip, door, account, admin, referee };
   const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];
   const only = part ? Object.keys(runs).filter((_, i) => i % parts === part - 1) : process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {

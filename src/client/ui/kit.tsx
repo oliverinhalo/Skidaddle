@@ -7,7 +7,7 @@ import { play } from '../fx';
 import type { MapEngine } from '../map/engine';
 import { Icon, type IconName } from './icons';
 import { calm, letGo, springy, wide } from './motion';
-import { type Choice, setTheme, useThemeChoice } from './theme';
+import { type Choice, setTheme, useKeptDark, useThemeChoice } from './theme';
 
 export * from './motion';
 
@@ -191,9 +191,10 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
 
 /** The colours of the whole app. Left alone, they follow the phone, and how dark it is where the game is. */
 export function Colours() {
+  const kept = useKeptDark();
   return (
     <div className="row stack">
-      <span className="row-label">Colours</span>
+      <span className="row-label">Colours{kept && <small>Always dark while you hide</small>}</span>
       <Segmented<Choice> label="Colours" value={useThemeChoice()} onChange={setTheme}
         options={[{ value: 'auto', label: 'Automatic' }, { value: 'day', label: 'Day' }, { value: 'night', label: 'Night' }]} />
     </div>

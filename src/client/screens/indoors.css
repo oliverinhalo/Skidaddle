@@ -40,8 +40,6 @@
 /* ---- during the game ---- */
 .inside { position: absolute; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: center; gap: var(--s5); padding: calc(var(--hud) + var(--s5)) calc(var(--gap) + var(--right)) calc(var(--deck) + 72px) calc(var(--gap) + var(--left)); overflow-y: auto; scrollbar-width: none; background: var(--ground); transition: background-color 0.6s; }
 .inside::-webkit-scrollbar { display: none; }
-/* Everything in it was given its colour by the page. */
-.dim { color: var(--ink); }
 /* Short of room it starts at the top, and otherwise it sits in the middle. */
 .inside::before, .inside::after { content: ''; flex: 1 1 0; }
 .inside > * { flex: none; width: min(100%, 420px); }

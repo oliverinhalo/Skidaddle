@@ -1,5 +1,5 @@
 import './game.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { followAlarm } from '../alarm';
 import { keepAwake } from '../awake';
 import { useLowBattery } from '../battery';
@@ -21,7 +21,7 @@ import { amWaiting, isNews, mySide } from '../rescue';
 import { standingLine, standings, withMe } from '../teams';
 import { clearNews, clearToasts, toast } from '../ui/kit';
 import { isDark } from '../sun';
-import { darkOutside, useTheme } from '../ui/theme';
+import { darkOutside, keepDark, useTheme } from '../ui/theme';
 import { speak } from '../voice';
 import { bandFor, followSignal } from '../signal';
 import { useClock } from '../ui/format';
@@ -126,9 +126,15 @@ export function Game({ state }: { state: StateMsg }) {
   }, []);
 
   const side = mySide(state);
-  // A bright screen in a dark cupboard gives somebody away.
+  // Before it is painted, or a dark cupboard lights up.
+  const dark = indoors && running && side === 'runner';
+  useLayoutEffect(() => {
+    if (!dark) return;
+    keepDark(true);
+    return () => keepDark(false);
+  }, [dark]);
   return (
-    <main className={`game phase-${game.phase} role-${side} ${indoors ? 'indoors' : ''} ${indoors && running && side === 'runner' ? 'dim' : ''}`}>
+    <main className={`game phase-${game.phase} role-${side} ${indoors ? 'indoors' : ''}`}>
       {indoors ? <>
         {running ? <IndoorPlay state={state} /> : game.phase === 'ended' ? <IndoorResults state={state} /> : <IndoorLobby state={state} />}
         <Mini state={state} />

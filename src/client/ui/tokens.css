@@ -93,8 +93,8 @@
     --t-spring: 0.44s;
   }
 }
-/* In the dark whatever lies on top is lighter, because a shadow does not show. `dim` is for somebody hiding, at any time of day. */
-:root[data-theme='night'], .dim {
+/* In the dark whatever lies on top is lighter, because a shadow does not show. */
+:root[data-theme='night'] {
   --ink: #ffffff;
   --paper: #1b1b1b;
   --ground: #0e0e0e;
@@ -115,11 +115,11 @@
 }
 @media (prefers-contrast: more) {
   :root { --soft: #3d3d3d; --line: rgb(17 17 17 / 0.55); --well: rgb(17 17 17 / 0.12); --glass: #ffffff; --lift: 0 0 0 1.5px #111; }
-  :root[data-theme='night'], .dim { --soft: #d6d6d6; --line: rgb(255 255 255 / 0.6); --well: rgb(255 255 255 / 0.18); --glass: #1b1b1b; --lift: 0 0 0 1.5px #fff; }
+  :root[data-theme='night'] { --soft: #d6d6d6; --line: rgb(255 255 255 / 0.6); --well: rgb(255 255 255 / 0.18); --glass: #1b1b1b; --lift: 0 0 0 1.5px #fff; }
 }
 @media (prefers-reduced-transparency: reduce) {
   :root { --glass: #ffffff; }
-  :root[data-theme='night'], .dim { --glass: #1b1b1b; }
+  :root[data-theme='night'] { --glass: #1b1b1b; }
 }
 @media (max-width: 359px) {
   :root { --gap: 16px; --s5: 20px; --s6: 28px; }
