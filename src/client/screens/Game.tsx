@@ -103,7 +103,7 @@ export function Game({ state }: { state: StateMsg }) {
   const waiting = game.phase === 'lobby' && !game.practice;
   useEffect(() => {
     void keepAwake(running || waiting, running && !game.practice
-      ? () => toast(`Your browser lets the screen go to sleep, and then ${indoors ? 'your phone cannot squeak' : 'you are off the map'}. Touch it now and then.`, 'warn') : undefined);
+      ? () => toast(`Your browser lets the screen go to sleep, and then ${!playing ? 'you miss what happens' : indoors ? 'your phone cannot squeak' : 'you are off the map'}. Touch it now and then.`, 'warn') : undefined);
     if (!waiting) return;
     const id = setTimeout(() => void keepAwake(false), 30 * 60_000);
     return () => clearTimeout(id);

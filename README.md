@@ -60,6 +60,7 @@ The host can change the game length, number of hunters (or leave it on automatic
 - **Sardines.** One hides and everyone else looks. Whoever finds them squeezes in, and the last one looking loses.
 - **Sides change.** If nobody is caught for five minutes, or as long as you set, a hunter and a runner change places. This works outdoors too, under **More rules**.
 - A runner's screen is always dark, and while somebody hides, the squeak is the only sound their phone makes.
+- A browser that cannot draw a map can still play indoors.
 
 Six options change the game outdoors:
 
@@ -73,6 +74,7 @@ Six options change the game outdoors:
 **With little or no signal**, in every game:
 
 - What you do is kept and sent as soon as it can be: messages, catches, marks, answers and calls for help. The screen says what is still waiting, and tells you if something came too late.
+- A message that had to wait still pops up on everyone's phone, and says how long ago it was written.
 - The game goes on by the clock on your phone, and shows where everyone was last seen and how long ago that was.
 - Where no line stays open, everything goes back and forth in single short requests instead, which often still get through.
 - Once you are back, you are told what you missed.

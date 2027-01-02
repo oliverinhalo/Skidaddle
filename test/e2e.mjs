@@ -378,13 +378,13 @@ async function friends() {
   await ada.locator('.side-chip.side-hunter').waitFor();
   await bob.locator('.side-chip.side-runner').waitFor();
   await bob.locator('.reveal').waitFor({ state: 'detached' });
+  // Hunters know nothing until the ping, then get both runners.
+  assert.equal(await ada.locator('.pip-runner, .pip-ping').count(), 0, 'the hunter saw a runner before any ping');
   await bob.press('Messages');
   await bob.press('Hunter near me');
   await cat.getByText('Bob: Hunter near me').waitFor();
   assert.equal(await ada.getByText('Bob: Hunter near me').count(), 0, 'the hunter heard a runner call');
 
-  // Hunters know nothing until the ping, then get both runners.
-  assert.equal(await ada.locator('.pip-runner, .pip-ping').count(), 0, 'the hunter saw a runner before any ping');
   await ada.locator('.targets li').nth(1).waitFor({ timeout: 30_000 });
   assert.equal(await ada.locator('.pip-runner').count(), 0, 'the hunter saw a runner live');
   await bob.locator('.pip-hunter b').first().waitFor();
@@ -1752,8 +1752,30 @@ async function recovery() {
   await page.press('Leave game');
   await page.locator('.home').waitFor();
   await page.getByRole('heading', { name: 'No map in this browser' }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Start a game' }).count(), 0, 'it starts a game that cannot be played');
+  assert.equal(await page.getByRole('button', { name: /^(Start a game|Play against bots)$/ }).count(), 0, 'it starts a game that cannot be played');
   await page.screenshot({ path: `${SHOTS}/no-map.png` });
+  // In a house nobody needs one.
+  await page.press('Play indoors');
+  const name = page.getByLabel('Your name');
+  await name.or(page.getByText('Ways to play')).first().waitFor();
+  if (await name.count()) {
+    await name.fill('Ada');
+    await page.press('Make the game');
+  }
+  await page.getByText('Ways to play').waitFor();
+  await page.getByText('This browser has no map, so you can only play indoors.').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Outdoors' }).count(), 0);
+  // Somebody else can come in by the link.
+  const { pathname } = new URL(page.url());
+  const other = await phone('recovery-other', { permissions: [] });
+  await other.addInitScript(() => {
+    const { getContext } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : getContext.call(this, kind, ...rest); };
+  });
+  await other.goto(`${SITE}${pathname}`);
+  await other.getByLabel('Your name').fill('Bob');
+  await other.press('Join game');
+  await other.locator('.waiting-line').waitFor();
 }
 
 /** One phone against bots, until the first supply drop has landed. */
@@ -2481,6 +2503,7 @@ async function patchy() {
   const sheet = bob.locator('.talk-sheet');
   await sheet.getByRole('textbox').fill('At the old oak');
   await sheet.getByRole('textbox').press('Enter');
+  const written = Date.now();
   await sheet.locator('.waiting').getByText('Waiting for signal').waitFor();
   await bob.waitForTimeout(600);
   await bob.screenshot({ path: `${SHOTS}/patchy-written.png` });
@@ -2497,8 +2520,9 @@ async function patchy() {
   await bob.getByText(/^Hunter, \d:\d\d ago$/).waitFor();
   await bob.screenshot({ path: `${SHOTS}/patchy-none.png` });
   assert.equal(await ada.locator('dialog').count(), 0);
-  // Both at once: what he wrote is only on Cat's screen for a few seconds.
-  const arrives = Promise.all([ada.getByText('Bob needs help').first().waitFor({ timeout: 30_000 }), cat.getByText('At the old oak').first().waitFor({ timeout: 30_000 })]);
+  // However long it waited, it is news to Cat, who is told how old it is. Both at once, because it is only on the screen for a few seconds.
+  await bob.waitForTimeout(Math.max(0, written + 12_000 - Date.now()));
+  const arrives = Promise.all([ada.getByText('Bob needs help').first().waitFor({ timeout: 30_000 }), cat.getByText(/^Bob, 0:\d\d ago: At the old oak$/).waitFor({ timeout: 30_000 })]);
   line.dead = false;
   line.delay = 0;
   await arrives;

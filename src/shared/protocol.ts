@@ -13,6 +13,8 @@ export type Side = 'hunters' | 'runners';
 export interface GameInfo {
   phase: Phase;
   practice: boolean;
+  /** Played in a house, where nobody needs a map. */
+  indoors: boolean;
   /** The host's name. */
   host: string;
   players: number;
@@ -190,6 +192,8 @@ export interface Line {
   text: string;
   /** When it was written, or when they began to say it. */
   at: number;
+  /** Milliseconds it waited for signal before it got here. To whoever reads it, it is news all the same. */
+  late?: number;
   /** Only if it was said out loud: whether these are all the words, or more may still come. */
   said?: 'part' | 'whole';
 }

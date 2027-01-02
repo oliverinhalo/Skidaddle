@@ -945,6 +945,7 @@ export class GameRoom extends DurableObject<Env> {
     const { phase, practice, players } = d;
     return {
       phase, practice,
+      indoors: d.settings.indoors,
       host: players.find((p) => p.id === d.hostId)?.name ?? '',
       players: players.length,
       full: players.length >= MAX_PLAYERS,

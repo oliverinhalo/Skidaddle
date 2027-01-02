@@ -14,7 +14,7 @@ import { mySide, sideOf } from '../rescue';
 import { Said, readingTime } from '../said';
 import { hush } from '../sound';
 import { myTeam, withMe } from '../teams';
-import { useClock } from '../ui/format';
+import { clock, useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Segmented, Sheet, announce, caption, toast, uncaption } from '../ui/kit';
 import { speak } from '../voice';
@@ -105,6 +105,8 @@ const CUT: Record<Cut, string> = {
 
 /** One for each line of what somebody says, away from the numbers that other messages count with. */
 const NOTE = 700_000;
+/** Somebody who was there gets to hear of it. */
+const FRESH = 10_000;
 
 /** Shows and says what people write, shows what they say, and tells what comes of asking to talk to everyone. On every screen of a game. */
 export function TalkNews({ state }: { state: StateMsg }) {
@@ -135,10 +137,11 @@ export function TalkNews({ state }: { state: StateMsg }) {
     for (const l of lines) {
       if (l.said || l.id <= last.current) continue;
       last.current = l.id;
-      // Anything older was written while this phone was away, and is waiting in the messages.
-      if (net.now() - l.at > 10_000) continue;
+      // Anything older came while this phone was away, and is waiting in the messages. What waited for signal is new.
+      const late = l.late ?? 0;
+      if (net.now() - l.at - late > FRESH) continue;
       const mine = l.from === you.id;
-      const text = `${whoSaid(l)}: ${l.text}`;
+      const text = `${whoSaid(l)}${late > FRESH ? `, ${clock(late)} ago` : ''}: ${l.text}`;
       if (reading !== l.to) toast(text, toneOf(l));
       if (mine) continue;
       play('said');

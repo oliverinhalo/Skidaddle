@@ -16,15 +16,15 @@ export function refereeLine({ game, you, players }: StateMsg, over = false): str
   const them = one && names[0] !== 'You';
   const what = `the referee${one ? '' : 's'}`;
   if (over) return `${listed(names)} ${them ? 'was' : 'were'} ${what}.`;
-  return `${listed(names)} ${them ? 'is' : 'are'} ${what} and ${them ? 'does' : 'do'} not play. A referee sees where everyone is.`;
+  return `${listed(names)} ${them ? 'is' : 'are'} ${what} and ${them ? 'does' : 'do'} not play. A referee sees ${game.settings.indoors ? 'who is on which side, and can stop the game' : 'where everyone is'}.`;
 }
 
 /** For the host: who looks after the game instead of playing it. */
 export function PickReferee({ state, onClose }: { state: StateMsg; onClose: () => void }) {
-  const { you, players } = state;
+  const { game, you, players } = state;
   return (
     <Sheet title="Who is the referee?" onClose={onClose}>
-      <p className="aside">For a teacher, a leader or anyone who does not want to run. A referee sees everyone live, talks to everyone, can pause the game and decides if a catch is in doubt.</p>
+      <p className="aside">For a teacher, a leader or anyone who does not want to run. A referee sees {game.settings.indoors ? 'who is on which side' : 'everyone live'}, talks to everyone, can pause the game and decides if a catch is in doubt.</p>
       <div className="rows">
         {players.map((p) => <Toggle key={p.id} label={`${p.name}${p.id === you.id ? ' (you)' : ''}`} value={p.pin === 'referee'}
           onChange={(on) => net.send({ t: 'pin', id: p.id, pin: on ? 'referee' : 'auto' })} />)}

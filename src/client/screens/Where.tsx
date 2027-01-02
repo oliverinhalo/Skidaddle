@@ -1,5 +1,6 @@
 import { type Settings, mergeSettings } from '../../shared/settings';
-import { store } from '../platform';
+import { canDraw } from '../map/can';
+import { native, store } from '../platform';
 import { act } from '../signal';
 import { minutes } from '../ui/format';
 import { Segmented, Stepper } from '../ui/kit';
@@ -16,16 +17,19 @@ export function rememberIndoors(s: Settings) {
   store.set('indoors', kept);
 }
 
-/** For the host: with a map, or in a house without one. */
+/** With a map, or in a house without one. */
+export function play(settings: Settings, indoors: boolean) {
+  if (indoors === settings.indoors) return;
+  if (indoors) outdoors = settings;
+  const before = indoors ? store.get<Partial<Settings> | null>('indoors', null) : outdoors;
+  act({ t: 'settings', patch: mergeSettings(settings, { ...before, indoors }) });
+}
+
+/** For the host. */
 export function Where({ settings }: { settings: Settings }) {
-  const go = (indoors: boolean) => {
-    if (indoors === settings.indoors) return;
-    if (indoors) outdoors = settings;
-    const before = indoors ? store.get<Partial<Settings> | null>('indoors', null) : outdoors;
-    const next = mergeSettings(settings, { ...before, indoors });
-    act({ t: 'settings', patch: next });
-  };
-  return <Segmented label="Where you play" value={settings.indoors ? 'in' : 'out'} onChange={(to) => go(to === 'in')}
+  // Not for somebody who would have no map there.
+  if (settings.indoors && !canDraw()) return <p className="aside">This {native ? 'app' : 'browser'} has no map, so you can only play indoors.</p>;
+  return <Segmented label="Where you play" value={settings.indoors ? 'in' : 'out'} onChange={(to) => play(settings, to === 'in')}
     options={[{ value: 'out', label: 'Outdoors' }, { value: 'in', label: 'Indoors' }]} />;
 }
 

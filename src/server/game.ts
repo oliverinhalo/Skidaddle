@@ -921,7 +921,7 @@ export class Game {
         break;
       }
       case 'text':
-        return this.write(p, m.to, m.text, now - Math.min(LONGEST_WAIT, Math.max(0, Number(m.ago) || 0)) * 1000);
+        return this.write(p, m.to, m.text, now, Math.min(LONGEST_WAIT, Math.max(0, Number(m.ago) || 0)) * 1000);
       case 'ask': {
         const { asking, speakers } = d.floor;
         if (m.on !== true) {
@@ -982,17 +982,18 @@ export class Game {
   }
 
   /** `now` is when they wrote it, however long it then took to get here. */
-  private write(p: Player, to: Channel, said: unknown, now: number) {
+  private write(p: Player, to: Channel, said: unknown, got: number, late: number) {
     const { d } = this;
     if (to !== 'team' && to !== 'all') return;
     const text = cleanLine(said);
     if (!text) return;
     const barred = this.barred(p, to);
     if (barred) throw new Refused(barred);
+    const now = got - late;
     const wroteAt = Math.max(p.wroteAt, now - WRITE_BURST) + WRITE_EVERY;
     if (wroteAt > now) throw new Refused('Not so fast. Wait a moment, then send it again.');
     p.wroteAt = wroteAt;
-    const line: Line = { id: ++d.lineId, from: p.id, name: p.name, to, text, at: now };
+    const line: Line = { id: ++d.lineId, from: p.id, name: p.name, to, text, at: now, ...(late && { late }) };
     const readers = this.readers(p, to);
     d.lines = newest([...d.lines, { ...line, for: to === 'all' ? null : readers }]);
     for (const id of readers) this.post.push({ to: id, line });

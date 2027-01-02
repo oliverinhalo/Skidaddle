@@ -85,6 +85,8 @@ export function Home() {
     return () => clearTimeout(id);
   }, []);
 
+  const start = () => (savedName() ? void make(savedName(), false) : setOpen('start'));
+
   const closeAccount = () => {
     setOpen(null);
     setWanted(null);
@@ -102,7 +104,7 @@ export function Home() {
     <main className="home">
       <header className="home-head">
         <Wordmark />
-        {!card && <nav className="home-links">
+        {!code && <nav className="home-links">
           <IconButton icon="person" label={account ? `Signed in as ${account.name}` : ACCOUNT_TITLE} onClick={() => setOpen('account')} />
           <IconButton icon="more" label="More" onClick={() => setOpen('more')} />
         </nav>}
@@ -111,12 +113,12 @@ export function Home() {
       {card ? (
         <section className="home-card">
           {notice}
-          {blind ? <NoMap /> : returning ? (
+          {!code ? <NoMap onIndoors={start} onJoin={() => setOpen('join')} /> : returning ? (
             <div className="rejoin">
               <p role="status"><Busy>Getting you back into</Busy> <b className="code">{code}</b></p>
               <button type="button" className="button" onClick={() => net.visit(null)}>Cancel</button>
             </div>
-          ) : code && <JoinForm key={code} code={code} />}
+          ) : <JoinForm key={code} code={code} blind={blind} />}
         </section>
       ) : (
         <section className="home-foot">
@@ -130,7 +132,7 @@ export function Home() {
           <div className="home-main">
             {unfinished && <button type="button" className="slab go wide" onClick={() => net.visit(unfinished)}>Back to game {unfinished}</button>}
             <button type="button" className={`slab ${unfinished ? '' : 'go wide'}`} disabled={busy}
-              onClick={() => (savedName() ? void make(savedName(), false) : setOpen('start'))}>
+              onClick={start}>
               {busy ? <Busy>Making your game</Busy> : 'Start a game'}
             </button>
             <button type="button" className="slab" disabled={busy} onClick={() => setOpen('join')}>Join a game</button>
@@ -307,7 +309,7 @@ function NameField({ value, onChange, autoFocus }: { value: string; onChange: (v
 
 const savedName = () => store.get('name', '');
 
-function JoinForm({ code }: { code: string }) {
+function JoinForm({ code, blind }: { code: string; blind: boolean }) {
   const { link } = useNet();
   const [name, setName] = useState(savedName);
   const [problem, setProblem] = useState('');
@@ -337,6 +339,7 @@ function JoinForm({ code }: { code: string }) {
         {/* It has its place before the answer comes, so that the code and the map do not jump. */}
         <small>{game ? aboutGame(game) : '\u00A0'}</small>
       </div>
+      {blind && game && !game.indoors && <p className="aside">This {native ? 'app' : 'browser'} has no map, so you can only join once the host picks Indoors.</p>}
       <NameField value={name} onChange={setName} autoFocus={!name} />
       {problem && <Problem of={!name.trim() && '.field input'}>{problem}</Problem>}
       <button className="slab go" disabled={link !== 'idle'}>{link === 'idle' ? 'Join game' : <Busy>Joining</Busy>}</button>
