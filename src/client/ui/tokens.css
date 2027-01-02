@@ -66,6 +66,7 @@
   --r-card: 18px;
   --r-control: 14px;
   --r-small: 10px;
+  --corner: round;
   --lift: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 2px 6px rgb(0 0 0 / 0.08), 0 10px 30px rgb(0 0 0 / 0.16);
 
   /* How much of the map the scoreboard and the card cover during a game. Play.tsx keeps these up to date. */
@@ -92,6 +93,10 @@
     --spring-pop: linear(0, 0.0314, 0.1081, 0.2095, 0.3209, 0.4321, 0.5368, 0.6311, 0.7132, 0.7828, 0.8401, 0.8864, 0.9227, 0.9505, 0.9713, 0.9864, 0.9968, 1.0037, 1.008, 1.0102, 1.011, 1.0109, 1.0102, 1.0092, 1.008, 1.0055, 1.0035, 1.0014, 1);
     --t-spring: 0.44s;
   }
+}
+/* Corners that start to bend a little sooner, as on the phone itself. Such a corner looks smaller, so it is given more room. */
+@supports (corner-shape: squircle) {
+  :root { --corner: superellipse(1.6); --r-sheet: 36px; --r-card: 23px; --r-control: 18px; --r-small: 13px; }
 }
 /* In the dark whatever lies on top is lighter, because a shadow does not show. */
 :root[data-theme='night'] {

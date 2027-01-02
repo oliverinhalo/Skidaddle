@@ -743,8 +743,10 @@ async function api(request: Request, env: Env, url: URL, path: string): Promise<
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
     if (await tooMany(request, env.LIMITER, 'games')) return json({ error: 'Too many games. Wait a minute.' }, 429);
-    const body = await bodyOf(request) as { practice?: unknown } | null;
+    const body = await bodyOf(request) as { practice?: unknown; key?: unknown } | null;
     const practice = body?.practice === true;
+    // From the phone, and new for every game. Only whoever has it gets the same game again.
+    const key = typeof body?.key === 'string' && /^[\w-]{20,64}$/.test(body.key) ? body.key : null;
     const account = !practice && env.DEV_UNPAID_HOSTING !== 'true' ? await currentAccount(request, env) : null;
     if (!practice && env.DEV_UNPAID_HOSTING !== 'true' && !account) {
       return json({ error: 'Sign in to host a game. Creating an account is free.' }, 401);
@@ -754,8 +756,8 @@ async function api(request: Request, env: Env, url: URL, path: string): Promise<
       return json({ error: 'Buy a single-game or lifetime hosting pass to start a game.' }, 402);
     }
     for (let i = 0; i < 5; i++) {
-      const code = newCode();
-      const hostKey = await env.GAMES.getByName(code).create(code, practice, account?.id ?? null);
+      const code = key ? await codeFrom(key, i, env) : newCode();
+      const hostKey = await env.GAMES.getByName(code).create(code, practice, account?.id ?? null, key);
       if (hostKey) return json({ code, hostKey }, 201);
     }
     return json({ error: 'Could not make a game. Try again.' }, 503);
@@ -840,6 +842,18 @@ const MIN_SOUND = 5;
 const BACKED_UP = 24_000;
 
 /** Somebody talking just now. Never stored. */
+let salt: string | undefined;
+/**
+ * The same key always gives the same codes, so that asking twice for one game finds the first. Nobody can work out which
+ * ones, or they could wait behind the link to an old game for people to come back to it.
+ */
+async function codeFrom(key: string, attempt: number, env: Env): Promise<string> {
+  salt ??= await env.ACCOUNTS.getByName('global').salt();
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt} ${key} ${attempt}`)));
+  const even = [...bytes].filter((byte) => byte < 256 - (256 % CODE_ALPHABET.length));
+  return even.slice(0, CODE_LENGTH).map((byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join('');
+}
+
 /** The round before, for guests who make an account once it is over. Goes when the room goes. */
 interface LastRound {
   runId: string;
@@ -918,13 +932,14 @@ export class GameRoom extends DurableObject<Env> {
     });
   }
 
-  async create(code: string, practice: boolean, ownerAccountId: string | null = null): Promise<string | null> {
-    if (this.game) return null;
+  async create(code: string, practice: boolean, ownerAccountId: string | null = null, key: string | null = null): Promise<string | null> {
+    if (this.game) return key && key === (await this.ctx.storage.get('madeWith')) && ownerAccountId === this.ownerAccountId ? this.game.d.hostKey : null;
     const hostKey = randomId(24);
     this.makeTrail(0);
     this.game = new Game(Game.create(code, hostKey, practice, Date.now()));
     this.ownerAccountId = ownerAccountId;
     if (ownerAccountId) await this.ctx.storage.put('ownerAccountId', ownerAccountId);
+    if (key) await this.ctx.storage.put('madeWith', key);
     await this.save();
     return hostKey;
   }

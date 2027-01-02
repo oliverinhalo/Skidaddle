@@ -397,6 +397,11 @@ async function friends() {
   await cat.screenshot({ path: `${SHOTS}/mark.png` });
   await cat.mouse.move(120, 400);
   await cat.mouse.down();
+  // As on a slow phone: too busy to notice how long it has been until the finger is up again.
+  await cat.evaluate(() => void setTimeout(() => {
+    const from = performance.now();
+    while (performance.now() - from < 900);
+  }, 300));
   await cat.waitForTimeout(800);
   await cat.mouse.up();
   await bob.getByRole('button', { name: /^Cat\u2019s mark/ }).waitFor();
@@ -781,16 +786,29 @@ async function rounds() {
   assert.equal(kept.length, 2);
   assert.ok(kept.every((k) => k === 'id,practice,startedAt,endedAt,winner,me,zone,place,players,teams,log,route'), `more was kept than it should be: ${kept[0]}`);
   await ada.screenshot({ path: `${SHOTS}/past-game.png` });
+  // One tap, and a slip of the thumb can be taken back.
+  const games = ada.locator('.past-list li');
+  const listed = (n) => ada.waitForFunction((n) => document.querySelectorAll('.past-list li').length === n, n);
   await ada.press('Remove this game');
-  await ada.press('Yes, remove it');
-  await ada.locator('.past-list li').first().waitFor();
-  assert.equal(await ada.locator('.past-list li').count(), 1, 'the game was not removed');
+  await games.first().waitFor();
+  await listed(1);
+  await ada.getByRole('button', { name: 'Undo: The game is removed' }).waitFor();
+  await ada.waitForTimeout(500);
+  await ada.screenshot({ path: `${SHOTS}/undo.png` });
+  await ada.press('Undo: The game is removed');
+  await listed(2);
+  await games.nth(1).getByRole('button').click();
+  await ada.getByRole('heading', { name: 'Runners won' }).waitFor();
+  await ada.press('Remove this game');
+  await listed(1);
   await ada.press('Clear past games');
-  await ada.press('Keep them');
-  await ada.press('Clear past games');
-  await ada.press('Yes, clear them');
   await ada.locator('.record').waitFor({ state: 'detached' });
-  assert.equal(await ada.getByRole('button', { name: /^Past games/ }).count(), 0, 'the games were not cleared');
+  await ada.getByRole('button', { name: /^Past games/ }).waitFor({ state: 'detached' });
+  await ada.press('Undo: Your past games are cleared');
+  await ada.press('Past games 2 played');
+  await listed(1);
+  await ada.press('Clear past games');
+  await ada.getByRole('button', { name: /^Past games/ }).waitFor({ state: 'detached' });
   await ada.press('Start a game');
   await ada.locator('.big-code').waitFor();
   await ada.getByRole('button', { name: /^Same as last time/ }).waitFor();
@@ -815,6 +833,14 @@ async function rounds() {
   await ada.press('Save the name');
   await ada.getByRole('button', { name: /^By the lake 600 m wide, 1 area off limits, right here/ }).waitFor();
   await ada.screenshot({ path: `${SHOTS}/zones.png` });
+  // Removing it takes one tap, and so does having it back, name and all.
+  await ada.press('Rename or remove By the lake');
+  await ada.press('Remove this zone');
+  await ada.getByRole('button', { name: 'Undo: By the lake is removed' }).waitFor();
+  await ada.locator('.your-zones').waitFor({ state: 'detached' });
+  await ada.press('Undo: By the lake is removed');
+  await ada.press('Your zones');
+  await ada.getByRole('button', { name: /^By the lake 600 m wide, 1 area off limits, right here/ }).waitFor();
   // Back closes the list, and only then the drawing.
   await ada.goBack();
   await ada.locator('.your-zones').waitFor({ state: 'detached' });
@@ -1455,11 +1481,18 @@ const inTheApp = (page, can, use = { allowed: true, restricted: false }, set = {
       buzz: () => {},
       volume: () => ({ level: set.level }),
       turnUp: () => ({ level: (set.level = 0.7) }),
+      about: () => ({ version: 1e9, shell: '', allowed: false, quiet: false, back: true }),
       links: () => ({ open: set.open }),
       allowLinks: () => ({ open: (set.open = true) }),
     },
     BackgroundGeolocation: { removeWatcher: () => {}, openSettings: () => {} },
+    App: {
+      toggleBackButtonHandler: ({ enabled }) => void (window.back.button = enabled),
+      toggleEdgeGestureHandler: ({ enabled }) => void (window.back.finger = enabled),
+      minimizeApp: () => void window.back.left++,
+    },
   };
+  window.back = { button: true, finger: false, left: 0, go: (phase, progress) => listeners.edgeGesture({ phase, progress, swipeEdge: 'left' }) };
   const headers = Object.entries(does).map(([name, methods]) => ({
     name,
     methods: [...Object.keys(methods).map((m) => ({ name: m, rtype: 'promise' })), { name: 'addListener' }, { name: 'removeListener' }, { name: 'addWatcher' }],
@@ -1485,7 +1518,27 @@ async function bluetooth() {
   const cat = await phone('bluetooth-cat', { at: metres(-150, 0) });
   await inTheApp(ada, { allowed: 'ask', on: true, sends: true, listens: true }, { allowed: false, restricted: false });
   await inTheApp(bob, { allowed: 'yes', on: false, sends: true, listens: true }, { allowed: false, restricted: true });
+  for (const page of [ada, bob]) await page.route('https://api.github.com/**', (route) => route.abort());
   await ada.goto(SITE);
+  // A finger that goes back shows what is behind the sheet, and can still change its mind. On the first screen Android has it.
+  const app = (key, is) => ada.waitForFunction(([key, is]) => window.back[key] === is, [key, is]);
+  const lowered = () => ada.locator('dialog.sheet').evaluate((it) => Math.round(new DOMMatrix(getComputedStyle(it).transform).m42));
+  await app('button', false);
+  await app('finger', false);
+  await ada.press('More');
+  await app('finger', true);
+  await ada.evaluate(() => window.back.go('start', 0));
+  await ada.evaluate(() => window.back.go('progress', 0.5));
+  const half = await lowered();
+  assert.ok(half > 20, `the sheet does not follow the finger: ${half}`);
+  await ada.screenshot({ path: `${SHOTS}/back-peek.png` });
+  await ada.evaluate(() => window.back.go('cancel', 0.5));
+  await ada.waitForFunction(() => new DOMMatrix(getComputedStyle(document.querySelector('dialog.sheet')).transform).m42 === 0);
+  await ada.evaluate(() => window.back.go('progress', 0.9));
+  await ada.evaluate(() => window.back.go('commit', 0.9));
+  await ada.locator('dialog.sheet').waitFor({ state: 'detached' });
+  await app('finger', false);
+  assert.equal(await ada.evaluate(() => window.back.left), 0, 'it left the app');
   await ada.press('Start a game');
   await ada.getByLabel('Your name').fill('Ada');
   await ada.press('Make the game');
@@ -1884,6 +1937,12 @@ async function practice() {
   assert.equal(await solo.locator('.confetti').count(), 0, 'the hunter lost, and gets a cheer');
   // The replay's map closes in with the zone, and draws back for somebody who is further out.
   await solo.press('Pause replay');
+  // Space does the same from anywhere on the page.
+  await solo.evaluate(() => document.activeElement.blur());
+  await solo.keyboard.press('Space');
+  await solo.getByRole('button', { name: 'Pause replay' }).waitFor();
+  await solo.keyboard.press('Space');
+  await solo.getByRole('button', { name: 'Play replay' }).waitFor();
   const replay = solo.getByLabel('Replay position');
   const apart = (a, b) => solo.evaluate((two) => {
     const [p, q] = two.map((i) => document.querySelectorAll('.pip')[i].getBoundingClientRect());
@@ -2284,6 +2343,22 @@ async function layouts() {
   await bob.getByLabel('Your name').fill('Bob');
   await bob.press('Join game');
   await bob.locator('.waiting-line').waitFor();
+  // With a mouse there is a keyboard too, and the buttons say which key does the same.
+  await ada.press('Draw the zone');
+  await ada.press('Shape');
+  const undo = ada.getByRole('button', { name: 'Undo' });
+  for (const [x, y] of [[700, 300], [900, 300], [900, 500], [700, 500]]) await ada.mouse.click(x, y);
+  const corners = ada.getByRole('img', { name: /^Corner \d/ });
+  await corners.nth(3).waitFor();
+  assert.ok(await undo.locator('kbd').isVisible(), 'nobody can know about the key');
+  await ada.screenshot({ path: `${SHOTS}/keys.png` });
+  await ada.keyboard.press('Control+z');
+  await corners.nth(3).waitFor({ state: 'detached' });
+  assert.equal(await corners.count(), 3);
+  await ada.keyboard.press('Escape');
+  await ada.locator('.big-code').waitFor();
+  await ada.keyboard.press('Escape');
+  await ada.locator('.big-code').waitFor();
   await ada.press('Draw the zone');
   await ada.press('Use this zone');
   await Promise.all([ada, bob].map((p) => p.getByText(/^Dark by \d+:\d\d$/).waitFor()));
@@ -2521,9 +2596,18 @@ async function patchy() {
   await ada.goto(SITE);
   await ada.press('Start a game');
   await ada.getByLabel('Your name').fill('Ada');
+  // The game is there, but the answer that says so gets lost. She finds it, and does not make another.
+  const made = [];
+  await ada.route('**/api/games', async (route) => {
+    const answer = await route.fetch();
+    made.push((await answer.json()).code);
+    if (made.length < 2) return route.abort();
+    return route.fulfill({ response: answer });
+  });
   await ada.press('Make the game');
   await ada.locator('.big-code').waitFor();
   const code = new URL(ada.url()).pathname.slice(1);
+  assert.deepEqual(made, [code, code], 'one tap made two games');
   for (const [page, name, site] of [[bob, 'Bob', line.url], [cat, 'Cat', SITE]]) {
     await page.goto(`${site}/${code}`);
     await page.getByLabel('Your name').fill(name);

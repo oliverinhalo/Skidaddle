@@ -51,7 +51,7 @@ const across = (z: Zone) => wide(zoneWidth(z));
 
 export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
-  const { gps, me } = useMe();
+  const { gps, me, quiet } = useMe();
   const panel = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const [start, setStart] = useState<LatLng | null>(null);
@@ -142,7 +142,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
       <LobbyPanel map={map} panel={panel}>
         <LobbyHead state={state} />
 
-        {!game.practice && !referee && gps !== 'ok' && <LocationCard gps={gps} />}
+        {!game.practice && !referee && gps !== 'ok' && (!quiet || gps === 'denied') && <LocationCard gps={gps} />}
         {!referee && <BackgroundCard state={state} />}
         <SoundCard state={state} wrong />
         {you.host && !game.practice && <Where settings={game.settings} />}

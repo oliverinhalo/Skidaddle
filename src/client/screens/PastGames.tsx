@@ -72,7 +72,6 @@ export function PastList({ games, onPick }: { games: PastGame[]; onPick: (game: 
 
 /** Everything this phone kept of one game. */
 export function PastSheet({ game, onClose, onForget }: { game: PastGame; onClose: () => void; onForget: () => void }) {
-  const [sure, setSure] = useState(false);
   const me = mine(game);
   const lines = useMemo(() => logLines(game), [game]);
   const facts = [
@@ -104,13 +103,8 @@ export function PastSheet({ game, onClose, onForget }: { game: PastGame; onClose
           ))}
         </ul>
       </section>
-      <p className="aside" role="status">{sure ? 'Remove this game for good? You cannot get it back.' : game.play ? 'Kept only on this phone.' : 'Kept only on this phone, with your route and nobody else\'s.'}</p>
-      <div className="record-end">
-        {sure && <button type="button" className="button" onClick={() => setSure(false)}>Keep it</button>}
-        <button type="button" className={`button ${sure ? 'danger' : ''}`} onClick={() => (sure ? onForget() : setSure(true))}>
-          {sure ? 'Yes, remove it' : 'Remove this game'}
-        </button>
-      </div>
+      <p className="aside">{game.play ? 'Kept only on this phone.' : 'Kept only on this phone, with your route and nobody else\'s.'}</p>
+      <div className="record-end"><button type="button" className="button" onClick={onForget}>Remove this game</button></div>
     </Sheet>
   );
 }

@@ -95,14 +95,17 @@ export function pastGames(): PastGame[] {
   });
 }
 
-export function forgetGame(id: string) {
-  store.set('history', known().filter((was) => was !== id));
-  store.drop(keyOf(id));
-}
-
-export function forgetGames() {
-  for (const id of known()) store.drop(keyOf(id));
-  store.set('history', []);
+/** What comes back puts them where they were. */
+export function forgetGames(gone = known()): () => void {
+  const ids = known();
+  const kept = gone.map((id) => [id, store.get<unknown>(keyOf(id), null)] as const);
+  store.set('history', ids.filter((id) => !gone.includes(id)));
+  for (const id of gone) store.drop(keyOf(id));
+  return () => {
+    for (const [id, past] of kept) if (past) store.set(keyOf(id), past);
+    // One may have been played since.
+    store.set('history', [...known().filter((id) => !ids.includes(id)), ...ids]);
+  };
 }
 
 /** Whether the side that this phone's player began on won. A referee has none. */

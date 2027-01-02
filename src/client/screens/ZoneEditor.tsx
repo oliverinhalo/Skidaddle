@@ -5,12 +5,13 @@ import { OFF_LIMITS, type Zone, ZONE_LIMITS, baseRing, checkZone, insideBase, la
 import { areasOf, finish, moveCorner, remove, takeShape, tapArea, undo } from '../areas';
 import { useBack } from '../back';
 import { play } from '../fx';
+import { UNDO_KEY, useKey } from '../keys';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { findPlaces } from '../places';
 import { endWords, minutes, onFoot, wide } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { Fold, IconButton, Segmented, useClearance } from '../ui/kit';
+import { Fold, IconButton, Key, Segmented, useClearance } from '../ui/kit';
 import { type Named, type SavedZone, nameFor, notePlace, savedZones, zoneWidth } from '../zones';
 import { ShapeOffer, useTapped } from './ShapeOffer';
 import { YourZones } from './YourZones';
@@ -123,6 +124,9 @@ export function ZoneEditor({ map, zone, near, finalPct, wander, onSave, onCancel
     : !areas.list.length ? 'Tap a pond or a building, or add corners'
     : areas.list.length < OFF_LIMITS.most ? 'Tap one to change it, or mark another' : 'Tap one to change it';
 
+  const back = () => (marking ? setAreas(undo) : setPoints(points.slice(0, -1)));
+  useKey('z', back, { mod: true, on: marking ? areas.past.length > 0 : !ending && mode === 'polygon' && points.length > 0 });
+
   return (
     <>
       <h1 className="unseen" ref={title} tabIndex={-1}>Draw the zone</h1>
@@ -172,7 +176,7 @@ export function ZoneEditor({ map, zone, near, finalPct, wander, onSave, onCancel
             </div>
           ) : marking ? (
             <div className="shape-tools">
-              <button type="button" className="button" disabled={!areas.past.length} onClick={() => setAreas(undo)}><Icon name="undo" /> Undo</button>
+              <button type="button" className="button" disabled={!areas.past.length} onClick={back}><Icon name="undo" /> Undo <Key>{UNDO_KEY}</Key></button>
               {area && <button type="button" className="button" onClick={() => setAreas(remove)}><Icon name="trash" /> Remove</button>}
               {area && !begun && !problem && <button type="button" className="button" onClick={() => setAreas(finish)}><Icon name="check" /> Done</button>}
             </div>
@@ -189,7 +193,7 @@ export function ZoneEditor({ map, zone, near, finalPct, wander, onSave, onCancel
             </label>
           ) : (
             <div className="shape-tools">
-              <button type="button" className="button" disabled={!points.length} onClick={() => setPoints(points.slice(0, -1))}><Icon name="undo" /> Undo</button>
+              <button type="button" className="button" disabled={!points.length} onClick={back}><Icon name="undo" /> Undo <Key>{UNDO_KEY}</Key></button>
               <button type="button" className="button" disabled={!points.length} onClick={() => setPoints([])}><Icon name="trash" /> Clear</button>
             </div>
           )}

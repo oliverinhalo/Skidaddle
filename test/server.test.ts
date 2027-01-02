@@ -146,6 +146,20 @@ it('keeps the smoke-tested practice game free and publicly joinable', async () =
   expect(await page.text()).toContain('id="root"');
 });
 
+it('makes one game however often a phone with little signal asks for it', async () => {
+  const make = async (key?: string, practice = true) => {
+    const res = await fetch(`${URL}/api/games`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ practice, key }) });
+    return { status: res.status, ...await res.json() as { code: string; hostKey: string } };
+  };
+  const key = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  const first = await make(key);
+  expect(first.status).toBe(201);
+  expect(await make(key)).toEqual(first);
+  const others = [await make(`${key.slice(1)}0`), await make('short'), await make('short'), await make()];
+  expect(new Set([first, ...others].map((it) => it.code)).size).toBe(5);
+  expect(others.every((it) => it.status === 201)).toBe(true);
+});
+
 it('turns away codes that do not exist', async () => {
   expect((await fetch(`${URL}/api/games/BBBBB`)).status).toBe(404);
   expect((await fetch(`${URL}/api/games/hello`)).status).toBe(404);

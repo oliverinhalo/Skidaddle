@@ -36,6 +36,8 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Back to the start**: when the game ends, an arrow and a distance lead you back to where you all set off.
 - **What happened** is a log of the whole game, minute by minute: every catch, who set whom free, scans, ghosts, objectives, pauses, and who lost their signal. Tap a line to watch it on the map.
 - **Past games**, on the first screen, keeps that log for your last 100 games, with the result, the zone and your own route. Play the route animation, scrub through what you did, or read the game log. It also adds up your games, catches and distance, tells you when you beat your own best, and shows who you play with most and which of you catches the other. It is all kept only on your phone, and you can remove one game or clear everything.
+- **Undo.** A past game or a saved zone goes with one tap, and for seven seconds another tap brings it back.
+- **On a computer**, Ctrl Z or ⌘Z takes back the last corner of a zone, Space plays and pauses the replay, and Escape goes back.
 
 The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
 
@@ -83,6 +85,7 @@ Six options change the game outdoors:
 - The game goes on by the clock on your phone, and shows where everyone was last seen and how long ago that was.
 - Where no line stays open, everything goes back and forth in single short requests instead, which often still get through.
 - Once you are back, you are told what you missed.
+- A tap on **Start a game** never makes two. If the answer gets lost on the way, asking again finds the same game.
 - If a call for help cannot go out, you can send where you are as a text message, which often gets through when nothing else does.
 
 To try it alone, choose **Play against bots** and tap the map to walk.

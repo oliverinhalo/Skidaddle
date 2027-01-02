@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Theme } from '../map/style';
-import { native, store } from '../platform';
+import { Shell, native, shellCan, store } from '../platform';
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
 let choice = store.get<Theme | null>('theme', null);
@@ -12,18 +12,14 @@ const subs = new Set<() => void>();
 
 const current = (): Theme => hidden ? 'night' : choice ?? (dark.matches || outside ? 'night' : 'day');
 
-/** What the clock and battery sit on in the apps, when it is not the plain background. */
-let under: 'light' | 'dark' | null = null;
-export function statusBarOn(shade: typeof under) {
-  under = shade;
-  paintStatusBar();
-}
+/** In the apps: the clock and battery, and what is behind them. */
 function paintStatusBar() {
   if (!native) return;
-  const dark = under ? under === 'dark' : current() === 'night';
+  const night = current() === 'night';
   void import('@capacitor/status-bar').then(({ StatusBar, Style }) =>
-    StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light }),
+    StatusBar.setStyle({ style: night ? Style.Dark : Style.Light }),
   ).catch(() => {});
+  if (shellCan('paint')) void Shell.paint({ colour: night ? '#0e0e0e' : '#ffffff' });
 }
 
 function apply() {

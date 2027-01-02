@@ -182,6 +182,15 @@ describe('your record', () => {
     expect(near([], 30, 50, 80, 100, 100)).toBeCloseTo(2, 0);
   });
 
+  it('has the totals back if clearing them was a mistake', () => {
+    count(game(1, player('me', 'runner', { distance: 500 })));
+    const was = readTally();
+    const undo = clearTally();
+    expect(readTally().games).toBe(0);
+    undo();
+    expect(readTally()).toEqual(was);
+  });
+
   it('starts again when cleared, without counting an old game twice', () => {
     const one = game(1, player('me', 'runner', { distance: 500 }));
     count(one);

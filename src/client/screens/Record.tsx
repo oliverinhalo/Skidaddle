@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { type PastGame, forgetGame, forgetGames, pastCount, pastGames } from '../history';
+import { type PastGame, forgetGames, pastCount, pastGames } from '../history';
 import { clearTally, inFull, inShort, readTally } from '../record';
 import { Icon } from '../ui/icons';
-import { Sheet, toast } from '../ui/kit';
+import { Sheet, undoable } from '../ui/kit';
 import { PastList, PastSheet, Rivals } from './PastGames';
 import './record.css';
 
@@ -17,30 +17,38 @@ export function PastGames() {
   const [games, setGames] = useState<PastGame[] | null>(null);
   const [all, setAll] = useState(false);
   const [picked, setPicked] = useState<PastGame | null>(null);
-  const [sure, setSure] = useState(false);
   if (!tally.games && !count) return null;
   const close = () => {
     setGames(null);
     setAll(false);
-    setSure(false);
   };
   const clear = () => {
-    clearTally();
-    forgetGames();
+    const undo = [clearTally(), forgetGames()];
+    const show = () => {
+      setTally(readTally());
+      setCount(pastCount());
+    };
     close();
-    setTally(readTally());
-    setCount(0);
-    toast('Your past games are cleared');
+    show();
+    undoable('Your past games are cleared', () => {
+      for (const back of undo) back();
+      show();
+    });
   };
   const forget = (id: string) => {
-    forgetGame(id);
+    const undo = forgetGames([id]);
     setPicked(null);
     setCount(pastCount());
     // The totals stay: the game was still played.
     const left = pastGames();
     if (left.length || tally.games) setGames(left);
     else close();
-    toast('The game is removed');
+    undoable('The game is removed', () => {
+      undo();
+      setCount(pastCount());
+      // Unless they have closed the list by now.
+      setGames((open) => open && pastGames());
+    });
   };
   return <>
     <button type="button" className="menu-row" onClick={() => setGames(pastGames())}>
@@ -55,13 +63,8 @@ export function PastGames() {
         {games.length > 0 && <PastList games={all ? games : games.slice(0, FIRST)} onPick={setPicked} />}
         {!all && games.length > FIRST && <button type="button" className="button past-more" onClick={() => setAll(true)}>Show all {games.length}</button>}
         <Rivals games={games} />
-        <p className="aside" role="status">{sure ? 'Clear every game and your totals for good? You cannot get them back.' : 'Kept only on this phone.'}</p>
-        <div className="record-end">
-          {sure && <button type="button" className="button" onClick={() => setSure(false)}>Keep them</button>}
-          <button type="button" className={`button ${sure ? 'danger' : ''}`} onClick={() => (sure ? clear() : setSure(true))}>
-            {sure ? 'Yes, clear them' : 'Clear past games'}
-          </button>
-        </div>
+        <p className="aside">Kept only on this phone.</p>
+        <div className="record-end"><button type="button" className="button" onClick={clear}>Clear past games</button></div>
       </Sheet>
     )}
   </>;

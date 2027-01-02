@@ -24,7 +24,10 @@ export interface BackgroundUse {
 
 /** The Android app's own abilities, in ShellPlugin.java. */
 export interface ShellPlugin {
-  about(): Promise<{ version: number; shell: string; allowed: boolean; quiet: boolean }>;
+  /** `back` is whether Android shows where back leads while the finger is still on its way. Apps from before that do not say. */
+  about(): Promise<{ version: number; shell: string; allowed: boolean; quiet: boolean; back?: boolean }>;
+  /** Such as #0e0e0e, for behind the clock. In older versions of Android's browser the page does not reach that far. */
+  paint(o: { colour: string }): Promise<void>;
   allow(): Promise<{ allowed: boolean }>;
   download(o: { url: string; version: number }): Promise<void>;
   install(o: { version: number }): Promise<void>;
@@ -60,6 +63,7 @@ const can = (plugin: string, what: string): boolean => {
   const { PluginHeaders } = Capacitor as { PluginHeaders?: { name: string; methods: { name: string }[] }[] };
   return native && !!PluginHeaders?.find((p) => p.name === plugin)?.methods.some((m) => m.name === what);
 };
+export const appCan = (what: string): boolean => can('App', what);
 export const shellCan = (what: keyof ShellPlugin): boolean => can('Shell', what);
 
 /** What someone sees of the game while the app is not in front. */

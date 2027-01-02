@@ -3,7 +3,7 @@ import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../.
 import { ACCOUNT_TITLE, LEGAL_MENU, SITE_NAME } from '../../shared/vars';
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
 import { canDraw } from '../map/can';
-import { net, useNet } from '../net';
+import { lostAnswer, net, useNet } from '../net';
 import { awaited, refreshAccount, useAccount } from '../account';
 import { APK_URL, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
@@ -290,7 +290,7 @@ function AppLine({ code }: { code: string }) {
 }
 
 const explain = (e: unknown) =>
-  e instanceof TypeError ? 'Could not reach the server. Check your signal.' : (e as Error).message;
+  lostAnswer(e) ? 'Could not reach the server. Check your signal.' : (e as Error).message;
 
 export function NameForm({ action, onDone }: { action: string; onDone: (name: string) => void }) {
   const [name, setName] = useState(savedName);

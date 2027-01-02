@@ -46,8 +46,12 @@ export function readTally(): Tally {
   };
 }
 
-/** Which games were counted is kept, or one of them could be counted again. */
-export const clearTally = () => store.set('record', { seen: readTally().seen });
+/** Which games were counted is kept, or one of them could be counted again. What comes back puts the totals back. */
+export function clearTally(): () => void {
+  const was = readTally();
+  store.set('record', { seen: was.seen });
+  return () => void store.set('record', was);
+}
 
 /** The game's closest shave may be someone else's. This leaves only the hunters, and so finds your own. */
 function closest(me: PublicPlayer, game: GameView, players: PublicPlayer[], replay: Replay): number | null {
