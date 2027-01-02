@@ -29,14 +29,25 @@ const useDesk = () => useSyncExternalStore((fn) => {
 }, () => desk.matches);
 
 export function Home() {
-  const { code, link, bye } = useNet();
+  const { code: there, link, bye } = useNet();
   const { account } = useAccount();
   const update = useAppUpdate();
   const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'admin' | 'more' | null>(
     () => (new URLSearchParams(location.search).has('payment') || (!account && awaited()?.open) ? 'account' : null),
   );
   const [problem, setProblem] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [asking, setBusy] = useState(false);
+  /** My new game has its code, and I am on my way in. Until then this screen stays, and not the one to join somebody else's. */
+  const [mine, setMine] = useState(false);
+  const busy = asking || mine;
+  const code = busy ? null : there;
+  useEffect(() => {
+    if (!mine) return;
+    if (!there || link === 'idle') return setMine(false);
+    // With a poor signal there should be a way out.
+    const timer = setTimeout(() => setMine(false), 6000);
+    return () => clearTimeout(timer);
+  }, [mine, there, link === 'idle']);
   /** Whoever wanted to start a game and first needs an account or a pass. It is made as soon as they have one. */
   const [wanted, setWanted] = useState<string | null>(() => (open === 'account' && awaited()?.hosting && savedName()) || null);
   const atDesk = useDesk();
@@ -69,6 +80,7 @@ export function Home() {
     setBusy(true);
     try {
       await net.create(name, practice);
+      setMine(true);
     } catch (e) {
       if (e instanceof Error && (e.message.startsWith('Sign in to host') || e.message.startsWith('Buy a single-game'))) {
         setWanted(name);
@@ -356,7 +368,9 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
   const [typed, setTyped] = useState('');
   const code = cleanCode(typed);
   const [problem, setProblem] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { link } = useNet();
+  const [asking, setBusy] = useState(false);
+  const busy = asking || link === 'connecting';
   const form = useRef<HTMLFormElement>(null);
   const [scanning, setScanning] = useState(false);
   const [game, setGame] = useState<GameInfo | null>(null);
@@ -449,7 +463,7 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
           {mayScan && <button type="button" className="button" onClick={() => setScanning(true)}><Icon name="qr" /> Scan it instead</button>}
         </div>
         <NameField value={name} onChange={setName} />
-        <button className="slab go" disabled={busy}>Join</button>
+        <button className="slab go" disabled={busy}>{busy ? <Busy>Joining</Busy> : 'Join'}</button>
       </form>
     </Sheet>
   );

@@ -2681,20 +2681,20 @@ async function saved() {
   await sheet.getByLabel('Password').fill('correct horse battery');
   await sheet.getByRole('checkbox').check();
   await sheet.locator('.slab.go').click();
+  await sheet.getByLabel('Email code').waitFor();
   await sheet.getByLabel('Email code').fill(out.code('saved@example.com'));
   await sheet.locator('.slab.go').click();
   await ann.getByText('Your free game pass is ready.').first().waitFor();
 
   await ann.goto(SITE);
+  // Their name is known, so they go straight in, and not by way of the form for joining somebody else's game.
+  await ann.evaluate(() => {
+    window.forms = 0;
+    new MutationObserver(() => document.querySelector('.home-join') && window.forms++).observe(document.body, { childList: true, subtree: true });
+  });
   await ann.press('Start a game');
-  const name = ann.getByLabel('Your name');
-  const lobby = ann.locator('.big-code');
-  await name.or(lobby).first().waitFor();
-  if (await name.isVisible()) {
-    await name.fill('Ann');
-    await ann.press('Make the game');
-  }
-  await lobby.waitFor();
+  await ann.locator('.big-code').waitFor();
+  assert.equal(await ann.evaluate(() => window.forms), 0, 'the host was asked to join their own game');
   const code = new URL(ann.url()).pathname.slice(1);
   await ann.press('Indoors');
   await bea.goto(`${SITE}/${code}`);
