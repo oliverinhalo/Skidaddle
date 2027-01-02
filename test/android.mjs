@@ -213,6 +213,7 @@ async function play() {
     sh([finger('DOWN', 0.005), finger('MOVE', 0.08), finger('MOVE', 0.2), finger('MOVE', 0.4)].join('; '));
     await until('the menu follows the finger that goes back', () => ada.run(() => new DOMMatrix(getComputedStyle(document.querySelector('dialog.sheet')).transform).m42 > 20), 5000);
     shot('back');
+    assert.equal(await ada.run(() => getSelection().toString()), '', 'the finger selected words');
     sh([finger('MOVE', 0.5), finger('UP', 0.5)].join('; '));
     await ada.hides('dialog.sheet');
     await ada.press('Menu');
