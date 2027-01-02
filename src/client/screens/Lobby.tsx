@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NOISES, TRY_EVERY, type Noise, type Pin, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
-import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, mayTeam, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
+import { PRESETS, RANGES, type Settings, huntersAmong, infectionOn, mayTeam, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import { SITE_NAME } from '../../shared/vars';
 import { type Zone, finalRadius, inPlay, lastCircle } from '../../shared/zone';
 import { useBack } from '../back';
@@ -191,8 +191,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
 
         <Players state={state} />
         <TalkLine state={state} />
-        {you.host ? <Rules state={state} playerCount={playing.length} hunting={hunting} talk={!game.practice} />
-          : <RulesSummary s={game.settings} zone={game.zone} referee={refereeLine(state)} hunters={hunting ?? huntersFor(game.settings, playing.length)} />}
+        {you.host ? <Rules state={state} pins={playing.map((p) => p.pin)} hunting={hunting} talk={!game.practice} />
+          : <RulesSummary s={game.settings} zone={game.zone} referee={refereeLine(state)} hunters={hunting ?? huntersAmong(game.settings, playing.map((p) => p.pin))} />}
 
         <YourPhone state={state} />
 
@@ -495,12 +495,12 @@ export function Players({ state }: { state: StateMsg }) {
   );
 }
 
-function Rules({ state, playerCount, hunting, talk }: { state: StateMsg; playerCount: number; hunting: number | null; talk: boolean }) {
+function Rules({ state, pins, hunting, talk }: { state: StateMsg; pins: string[]; hunting: number | null; talk: boolean }) {
   const { settings, zone } = state.game;
   const [s, set] = useSettings(settings);
   const [more, setMore] = useState(false);
   const goals = objectivesFor(s);
-  const hunt = hunting ?? huntersFor(s, playerCount);
+  const hunt = hunting ?? huntersAmong(s, pins);
   const hunters = `${hunt} hunter${hunt === 1 ? '' : 's'}`;
   const active = PRESETS.find((p) => Object.entries(p.settings).every(([k, v]) => s[k as keyof Settings] === v));
   return (
@@ -528,7 +528,7 @@ function Rules({ state, playerCount, hunting, talk }: { state: StateMsg; playerC
       <Fold open={more}>
         <div className="rows">
           <Stepper label="Game length" value={s.duration} shown={minutes(s.duration)} steps={DURATIONS} onChange={(duration) => set({ duration })} />
-          {!s.teams && <Stepper label="Hunters" value={s.hunters} shown={s.hunters ? String(s.hunters) : `Auto, ${huntersFor(s, playerCount)}`} steps={upTo(0, Math.max(1, Math.min(RANGES.hunters[1], playerCount - 1), s.hunters))} onChange={(hunters) => set({ hunters })} />}
+          {!s.teams && <Stepper label="Hunters" value={s.hunters} shown={s.hunters ? String(s.hunters) : `Auto, ${hunt}`} steps={upTo(0, Math.max(1, Math.min(RANGES.hunters[1], pins.length - 1), s.hunters))} onChange={(hunters) => set({ hunters })} />}
           <Stepper label="Ping runners every" value={s.pingEvery} shown={seconds(s.pingEvery)} steps={PINGS} onChange={(pingEvery) => set({ pingEvery })} />
           <Stepper label="Head start for runners" value={s.headStart} shown={s.headStart ? seconds(s.headStart) : 'None'} steps={HEAD_STARTS} onChange={(headStart) => set({ headStart })} />
           <h3>Zone</h3>

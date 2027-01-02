@@ -3,7 +3,7 @@ import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
 import { type ClientMsg, type GameEvent, HOUSE_RULES_LENGTH, LINES_KEPT, OBJECTIVES_OPEN, PLAN_AHEAD } from '../src/shared/protocol';
 import { type Ask } from '../src/shared/questions';
-import { DEFAULTS, type Settings, huntersFor, mergeSettings, objectivesFor, rescueOn, vipOn } from '../src/shared/settings';
+import { DEFAULTS, type Settings, huntersAmong, huntersFor, mergeSettings, objectivesFor, rescueOn, vipOn } from '../src/shared/settings';
 import { insideBase } from '../src/shared/zone';
 
 const CENTER = { lat: 51.5073, lng: -0.1657 };
@@ -873,6 +873,11 @@ describe('number of hunters', () => {
     expect([2, 3, 5, 7, 8, 12, 13, 50].map((n) => huntersFor(DEFAULTS, n))).toEqual([1, 1, 1, 1, 2, 2, 3, 10]);
     expect(huntersFor({ ...DEFAULTS, hunters: 4 }, 10)).toBe(4);
     expect(huntersFor({ ...DEFAULTS, hunters: 4 }, 3)).toBe(2);
+    // Whoever the host picks counts, and the rest only make up the number.
+    expect(huntersAmong(DEFAULTS, ['hunter', 'hunter', 'auto', 'auto'])).toBe(2);
+    expect(huntersAmong({ ...DEFAULTS, hunters: 3 }, ['hunter', 'runner', 'auto', 'auto', 'auto'])).toBe(3);
+    expect(huntersAmong({ ...DEFAULTS, hunters: 3 }, ['runner', 'runner', 'runner', 'auto'])).toBe(1);
+    expect(huntersAmong(DEFAULTS, ['runner', 'runner'])).toBe(0);
     for (let i = 0; i < 9; i++) game.join(`P${i}`, undefined, now);
     send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
     send(ada, { t: 'start' });

@@ -33,6 +33,8 @@ export default async function questions() {
   await ada.getByText('1 min', { exact: true }).first().waitFor();
   for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
   await ada.press('Less: Ping runners every');
+  // Both of those who were picked, though a game of four starts with one.
+  await ada.getByText(/^2 hunters, ping every 45 sec/).waitFor();
   await ada.locator('.modes').scrollIntoViewIfNeeded();
   await ada.screenshot({ path: `${SHOTS}/questions-modes.png` });
   await ada.press('Start the game');

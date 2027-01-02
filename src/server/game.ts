@@ -70,7 +70,7 @@ import {
   newest,
 } from '../shared/protocol';
 import { ASKS, ASKS_EACH, type Ask, type Asking, type Clue, askRange, isYes, mayBe } from '../shared/questions';
-import { DEFAULTS, type Settings, huntersFor, infectionOn, mergeSettings, objectivesFor, playersNeeded, rescueOn, vipOn } from '../shared/settings';
+import { DEFAULTS, type Settings, huntersAmong, huntersFor, infectionOn, mergeSettings, objectivesFor, playersNeeded, rescueOn, vipOn } from '../shared/settings';
 import { TEAM_NAMES, type Team, newTeams } from '../shared/teams';
 import {
   type Zone,
@@ -1253,10 +1253,7 @@ export class Game {
       if (hunters.length === playing.length) return `Everyone is in ${name}. Someone has to run.`;
       return null;
     }
-    const pinned = here.filter((p) => p.pin === 'hunter').length;
-    const auto = here.filter((p) => p.pin === 'auto').length;
-    const want = huntersFor(d.settings, playing.length);
-    const hunters = pinned + Math.min(auto, Math.max(0, want - pinned));
+    const hunters = huntersAmong(d.settings, playing.map((p) => p.pin));
     if (!hunters) return this.nobody('hunter');
     if (hunters === playing.length) return this.nobody('runner');
     return null;

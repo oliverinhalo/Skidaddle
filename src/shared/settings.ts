@@ -135,6 +135,13 @@ const wanted = (s: Settings, players: number) => (s.play === 'sardines' ? player
 /** How many hunters a game of this many players starts with. */
 export const huntersFor = (s: Settings, players: number) => Math.max(1, Math.min(wanted(s, players), players - 1));
 
+/** The same once the host has picked sides, by the mark next to everyone who plays. Whoever is picked to hunt hunts, however many that are. */
+export function huntersAmong(s: Settings, pins: string[]): number {
+  const marked = (pin: string) => pins.filter((p) => p === pin).length;
+  const picked = marked('hunter');
+  return picked + Math.min(marked('auto'), Math.max(0, huntersFor(s, pins.length) - picked));
+}
+
 /** Not where everyone plays for themselves. */
 export const mayTeam = (s: Settings) => !s.indoors || s.play === 'hide' || s.play === 'freeze';
 
