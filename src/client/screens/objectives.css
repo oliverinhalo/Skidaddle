@@ -14,4 +14,6 @@
 .goal-line:not(:has(> .goal-mark)) { padding-left: var(--s3); }
 .line.here { background: color-mix(in srgb, var(--course) 13%, var(--paper)); }
 /* How much of it is done fills the row from the left, under the words. */
+/* On the colour that fills it, grey is hard to read. */
+.goal-line.here small { color: inherit; }
 .line > .goal-fill { position: absolute; inset: 0; background: var(--course); opacity: 0.22; transform-origin: left; transition: transform 0.5s linear; }

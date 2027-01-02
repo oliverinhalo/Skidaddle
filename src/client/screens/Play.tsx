@@ -26,7 +26,7 @@ import { type Way, sideName } from '../indoors';
 import { clock, metres, useClock } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon, type IconName } from '../ui/icons';
-import { Colours, Digits, Fold, HoldButton, IconButton, Segmented, Sheet, Toasts, Toggle, letGo, springy, toast, useClearance, useDialog, wide } from '../ui/kit';
+import { Colours, Digits, Fold, HoldButton, IconButton, Segmented, Sheet, Toasts, Toggle, arrive, letGo, springy, toast, useClearance, useDialog, wide } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { canSpeak, setVoice, speak, voiceOn } from '../voice';
 import { BackgroundLine } from './Background';
@@ -476,7 +476,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
               <b><Digits label={hiding ? 'Head start' : 'Time left'}>{clock(deadline - now)}</Digits></b>
             </div>
             <div className="side">
-              <h1 className={`side-chip side-${you.role}`}>{you.role === 'hunter' ? 'Hunter' : runner ? (game.vip === you.id ? 'VIP' : 'Runner') : waiting ? 'Caught' : referee ? 'Referee' : 'Watching'}</h1>
+              <h1 className={`side-chip side-${you.role}`} ref={arrive} tabIndex={-1}>{you.role === 'hunter' ? 'Hunter' : runner ? (game.vip === you.id ? 'VIP' : 'Runner') : waiting ? 'Caught' : referee ? 'Referee' : 'Watching'}</h1>
               <small>{pause ? 'Paused' : hiding ? 'Head start' : settling ? (game.awaits?.length ? 'Waiting for signal' : 'Settling a catch') : `${left} runner${left === 1 ? '' : 's'} left`}</small>
             </div>
             {/* Only whichever comes first. The map shows the zone closing. */}

@@ -30,9 +30,11 @@ export class Safety extends Component<{ children: ReactNode }, { broken: boolean
   render() {
     if (!this.state.broken) return this.props.children;
     return (
-      <main className="broken" role="alert">
-        <h1>Something went wrong</h1>
-        <p>Your game is still running. Open the page again to get back in.</p>
+      <main className="broken">
+        <div role="alert">
+          <h1>Something went wrong</h1>
+          <p>Your game is still running. Open the page again to get back in.</p>
+        </div>
         <button type="button" className="slab go" onClick={() => location.reload()}>Get back in</button>
         <button type="button" className="slab ink" onClick={() => location.assign('/')}>Go to the start</button>
       </main>

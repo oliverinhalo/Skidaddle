@@ -16,7 +16,7 @@ import { canTurnUp, turnUp, useHush } from '../sound';
 import { myTeam, withMe } from '../teams';
 import { clock, initialOf, useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { Digits, HoldButton, IconButton, Sheet, toast } from '../ui/kit';
+import { Digits, HoldButton, IconButton, Sheet, arrive, toast } from '../ui/kit';
 import { speak } from '../voice';
 import { CatchSheet, ClaimSheets, FreeSheet, catchWords } from './Catching';
 import { HouseRules } from './HouseRules';
@@ -141,7 +141,7 @@ export function IndoorPlay({ state }: { state: StateMsg }) {
               <b><Digits label={hiding ? 'Head start' : 'Time left'}>{clock(deadline - now)}</Digits></b>
             </div>
             <div className="side">
-              <h1 className={`side-chip side-${you.role}`}>{frozen ? 'Frozen' : referee ? 'Referee' : you.role === 'out' ? 'Watching' : game.vip === you.id ? 'VIP' : sideName(settings, you.role)}</h1>
+              <h1 className={`side-chip side-${you.role}`} ref={arrive} tabIndex={-1}>{frozen ? 'Frozen' : referee ? 'Referee' : you.role === 'out' ? 'Watching' : game.vip === you.id ? 'VIP' : sideName(settings, you.role)}</h1>
               <small>{pause ? 'Paused' : hiding ? 'Head start' : settling ? (game.awaits?.length ? 'Waiting for signal' : 'Settling a catch') : standing(state, now)}</small>
             </div>
             {game.swapAt > 0 && !hiding && <div className={`next ${game.swapAt - now < 10_000 ? 'soon' : ''}`}>

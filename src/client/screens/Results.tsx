@@ -16,7 +16,7 @@ import { amReferee } from '../referee';
 import { standingLine, standings } from '../teams';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { IconButton, Sheet, TallCard, toast, useClearance } from '../ui/kit';
+import { IconButton, Sheet, TallCard, arrive, toast, useClearance } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { Confetti } from './Confetti';
 import { KeepLine, whatStays } from './KeepGame';
@@ -225,7 +225,7 @@ export function Results({ map, state, onKeep }: { map: MapEngine; state: StateMs
     {cheer && <Confetti from={card} />}
     <TallCard className="results" leaf={card} lower={lower}>
       <header className={`verdict side-${game.winner === 'hunters' ? 'hunter' : 'runner'}`}>
-        <h1>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
+        <h1 ref={arrive} tabIndex={-1}>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
         <p>{verdictOf(game, players) ?? (game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`)}</p>
         {game.teams && <p>{standingLine(standings(state))}</p>}
         {best && <p className="best">{best}</p>}
