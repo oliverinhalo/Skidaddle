@@ -53,6 +53,17 @@ it('numbers everything upwards, also in one millisecond, after a restart, and wh
   expect(next.add(text('d'), 1000, false)!.n).toBeGreaterThan(NOW + 5000);
 });
 
+it('says when a message was written, by the clock of the server', () => {
+  const box = new Outbox();
+  const { n } = box.add(text('a'), 60_000, true)!;
+  box.add({ t: 'ghost' }, 60_000, true);
+  vi.setSystemTime(NOW + 20_000);
+  // However much later it goes, and also when the phone's own clock is five minutes slow.
+  expect(box.due(300_000)).toEqual([{ ...text('a'), n, when: NOW + 300_000 }, { t: 'ghost', n: n + 1 }]);
+  // No word from the server yet, so there is nothing to compare the clock with.
+  expect(box.due(null)[0]).toEqual({ ...text('a'), n });
+});
+
 it('replaces only what cannot have left yet', () => {
   const box = new Outbox();
   box.add({ t: 'mark', at: null }, 1000, false);

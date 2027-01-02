@@ -2364,14 +2364,15 @@ describe('a game on poor signal', () => {
   it('puts a message where it was written, not where it got through', () => {
     begin({ patchy: true });
     wait(120);
-    game.handle(bob.id, { t: 'text', to: 'team', text: 'Nonsense', ago: 1e9 }, now);
-    game.handle(bob.id, { t: 'text', to: 'team', text: 'A while ago', ago: 90 }, now);
-    game.handle(bob.id, { t: 'text', to: 'team', text: 'From the future', ago: -50 }, now);
+    game.handle(bob.id, { t: 'text', to: 'team', text: 'Nonsense', when: -1e9 }, now);
+    game.handle(bob.id, { t: 'text', to: 'team', text: 'A while ago', when: now - 90 * T }, now);
+    game.handle(bob.id, { t: 'text', to: 'team', text: 'From the future', when: now + 50 * T }, now);
+    game.handle(bob.id, { t: 'text', to: 'team', text: 'A moment ago', when: now - 400 }, now);
     const when = Object.fromEntries(game.linesFor(cat).map((l) => [l.text, now - l.at]));
-    expect(when).toMatchObject({ 'A while ago': 90 * T, 'From the future': 0 });
+    expect(when).toMatchObject({ 'A while ago': 90 * T, 'From the future': 0, 'A moment ago': 0 });
     expect(when.Nonsense).toBeLessThanOrEqual(600 * T);
     // And how long it waited, so that it is still news to whoever gets it.
     const late = Object.fromEntries(game.linesFor(cat).map((l) => [l.text, l.late]));
-    expect(late).toEqual({ Nonsense: when.Nonsense, 'A while ago': 90 * T, 'From the future': undefined });
+    expect(late).toEqual({ Nonsense: when.Nonsense, 'A while ago': 90 * T, 'From the future': undefined, 'A moment ago': undefined });
   });
 });

@@ -83,11 +83,15 @@ export default async function patchy() {
   await bob.screenshot({ path: `${SHOTS}/patchy-none.png` });
   assert.equal(await ada.locator('dialog').count(), 0);
   // However long it waited, it is news to Cat, who is told how old it is. Both at once, because it is only on the screen for a few seconds.
-  await bob.waitForTimeout(Math.max(0, written + 12_000 - Date.now()));
-  const arrives = Promise.all([ada.getByText('Bob needs help').first().waitFor({ timeout: 30_000 }), cat.getByText(/^Bob, 0:\d\d ago: At the old oak$/).waitFor({ timeout: 30_000 })]);
+  await bob.waitForTimeout(Math.max(0, written + 14_000 - Date.now()));
+  const arrives = Promise.all([cat.getByText(/^Bob, 0:\d\d ago: At the old oak$/).textContent({ timeout: 30_000 }), ada.getByText('Bob needs help').first().waitFor({ timeout: 30_000 })]);
+  const waited = Date.now() - written;
   line.dead = false;
   line.delay = 0;
-  await arrives;
+  const [news] = await arrives;
+  // All of it counts, also what it then spent on its way.
+  const age = Number(news.match(/0:(\d\d)/)[1]);
+  assert.ok(age >= Math.floor(waited / 1000) && age <= Math.ceil((Date.now() - written) / 1000), `${age} s old, after ${waited} ms without signal`);
   await band.waitFor({ state: 'detached' });
   await bob.press('I am OK now');
   await ada.press('Carry on');

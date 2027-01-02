@@ -109,6 +109,13 @@ export default async function talk() {
   await cat.press('Send');
   await bob.getByRole('log').getByText('On my way').waitFor();
   await bob.screenshot({ path: `${SHOTS}/messages.png` });
+  // Words on the screen do not get in the way of a finger that rests there. What somebody wrote can be copied.
+  const marked = async (what) => {
+    await what.click({ clickCount: 3 });
+    return bob.evaluate(() => getSelection().toString().trim());
+  };
+  assert.equal(await marked(bob.getByRole('heading', { name: 'Messages' })), '');
+  assert.equal(await marked(bob.getByRole('log').getByText('On my way')), 'On my way');
   // What was said is there as well, marked as said, and a long talk grows where it is.
   const oak = cat.getByRole('listitem').filter({ hasText: 'old oak' });
   await oak.locator('.icon').waitFor();

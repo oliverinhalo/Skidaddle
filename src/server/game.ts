@@ -677,7 +677,7 @@ export class Game {
 
   // ---- messages --------------------------------------------------------------
 
-  handle(id: string, m: ClientMsg & Pick<Sent, 'ago'>, now: number) {
+  handle(id: string, m: ClientMsg & Pick<Sent, 'when'>, now: number) {
     const p = this.player(id);
     if (!p) return;
     const { d } = this;
@@ -969,7 +969,7 @@ export class Game {
         break;
       }
       case 'text':
-        return this.write(p, m.to, m.text, now, Math.min(LONGEST_WAIT, Math.max(0, Number(m.ago) || 0)) * 1000);
+        return this.write(p, m.to, m.text, now, Number.isFinite(m.when) ? now - m.when! : 0);
       case 'ask': {
         const { asking, speakers } = d.floor;
         if (m.on !== true) {
@@ -1030,13 +1030,15 @@ export class Game {
   }
 
   /** `now` is when they wrote it, however long it then took to get here. */
-  private write(p: Player, to: Channel, said: unknown, got: number, late: number) {
+  private write(p: Player, to: Channel, said: unknown, got: number, waited: number) {
     const { d } = this;
     if (to !== 'team' && to !== 'all') return;
     const text = cleanLine(said);
     if (!text) return;
     const barred = this.barred(p, to);
     if (barred) throw new Refused(barred);
+    // Everything is on its way for a moment, and phones do not know the time to the millisecond.
+    const late = waited < 1000 ? 0 : Math.min(waited, LONGEST_WAIT * 1000);
     const now = got - late;
     const wroteAt = Math.max(p.wroteAt, now - WRITE_BURST) + WRITE_EVERY;
     if (wroteAt > now) throw new Refused('Not so fast. Wait a moment, then send it again.');

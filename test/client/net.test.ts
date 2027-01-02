@@ -300,9 +300,10 @@ describe('what somebody does without signal', () => {
     await vi.advanceTimersByTimeAsync(slow + 1);
   };
 
-  it('waits, and goes in order as soon as there is some, with how long ago it was', async () => {
+  it('waits, and goes in order as soon as there is some, with when each was written', async () => {
     const net = await inGame();
     await lose(5000);
+    const wrote = Date.now();
     expect(net.send(text('one'))).toBe(true);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(net.send(text('two'))).toBe(true);
@@ -310,7 +311,8 @@ describe('what somebody does without signal', () => {
     await back();
     const [one, two] = numbered();
     expect([one, two]).toMatchObject([text('one'), text('two')]);
-    expect(one.ago).toBeGreaterThanOrEqual(30);
+    // By the clock of the server, as far as it can be read from here. What it says takes `slow` to arrive.
+    expect([one.when, two.when]).toEqual([wrote - slow, wrote + 30_000 - slow]);
     expect(two.n).toBeGreaterThan(one.n as number);
     expect(net.get().link).toBe('open');
     await hear({ t: 'got', n: one.n });
@@ -324,11 +326,11 @@ describe('what somebody does without signal', () => {
     net.send(text('on its way'));
     net.send(text('there already'));
     const [first, second] = numbered();
-    expect(first).not.toHaveProperty('ago');
     await lose(3000);
     signal = 'good';
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(numbered().map((m) => m.n)).toEqual([first.n, second.n]);
+    // Word for word, so it does not look any newer than it is.
+    expect(numbered()).toEqual([first, second]);
     await hear({ t: 'got', n: first.n });
     await lose(3000);
     await back();

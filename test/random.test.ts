@@ -301,7 +301,7 @@ function play(seed: number) {
             else if (!d.chance(0.1)) continue;
             away(p);
             if (!p.online) {
-              if (d.chance(0.5) && game.player(p.id)) act(p, Object.assign(move(d, game, p, near), { ago: d.upTo(90) }));
+              if (d.chance(0.5) && game.player(p.id)) act(p, Object.assign(move(d, game, p, near), { when: now - d.upTo(90) * 1000 }));
               continue;
             }
           }

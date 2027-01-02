@@ -506,9 +506,10 @@ export type ClientMsg =
 
 /**
  * A message that has to get through is numbered, and is sent again until the server says it has it. The numbers only go up,
- * so the server can tell when it gets one twice. `ago` is how many seconds it has waited for signal.
+ * so the server can tell when it gets one twice. `when` is when it was written, in the server's time, because it can be on its
+ * way for long too. A phone that does not know the server's time leaves it out.
  */
-export type Sent = ClientMsg & { n?: number; ago?: number };
+export type Sent = ClientMsg & { n?: number; when?: number };
 /** The most seconds that any message waits. */
 export const LONGEST_WAIT = 600;
 /** The most messages in one letter. */
