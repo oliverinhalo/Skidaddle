@@ -9,6 +9,7 @@ import { Icon } from '../ui/icons';
 import { Fold, Stepper, Toggle } from '../ui/kit';
 import { HEAD_STARTS, LobbyHead, Players, WayOut, YourPhone, upTo } from './Lobby';
 import { refereeLine } from './Referee';
+import { HouseRules, WriteHouseRules } from './HouseRules';
 import { SoundCard } from './Sound';
 import { TalkLine } from './Talk';
 import { SwapStepper, Where, rememberIndoors, whenSwaps } from './Where';
@@ -38,7 +39,8 @@ export function IndoorLobby({ state }: { state: StateMsg }) {
           <LobbyHead state={state} />
           <SoundCard state={state} wrong />
           {you.host ? <Where settings={settings} /> : <p className="waiting-line">Waiting for {host?.name ?? 'the host'} to start.</p>}
-          {you.host ? <Rules settings={settings} playerCount={playing.length} hunters={hunters} /> : <Summary s={settings} hunters={hunters} referee={refereeLine(state)} />}
+          {!you.host && <HouseRules state={state} />}
+          {you.host ? <Rules state={state} playerCount={playing.length} hunters={hunters} /> : <Summary s={settings} hunters={hunters} referee={refereeLine(state)} />}
           <Players state={state} />
           <TalkLine state={state} />
           <YourPhone state={state} />
@@ -68,6 +70,7 @@ function blockerOf({ game, players }: StateMsg, hunting: number | null): string 
 function StartBar({ state, hunting }: { state: StateMsg; hunting: number | null }) {
   const { game, you, players } = state;
   const blocker = blockerOf(state, hunting);
+  const tag = game.settings.play === 'tag';
   const silent = players.filter((p) => !isReferee(p, game.phase) && p.mute);
   const empty = players.filter((p) => !isReferee(p, game.phase) && p.battery !== null);
   return (
@@ -76,7 +79,8 @@ function StartBar({ state, hunting }: { state: StateMsg; hunting: number | null 
         : silent.length ? `Nobody would hear ${silent[0].id === you.id ? 'your' : `${silent[0].name}’s`} phone. Its sound is off.`
         : empty.length > 1 ? `${empty.length} phones have little battery left.`
         : empty.length ? `${empty[0].id === you.id ? 'Your' : `${empty[0].name}’s`} battery is at ${empty[0].battery}%.`
-        : game.settings.play === 'tag' ? 'Agree on which rooms are in.' : 'Agree on which rooms are in, and turn your phones up.')}</p>
+        : game.houseRules ? (tag ? 'Everyone can read your house rules.' : 'Turn your phones up.')
+        : tag ? 'Agree on which rooms are in.' : 'Agree on which rooms are in, and turn your phones up.')}</p>
       <button type="button" className="slab go" disabled={!!blocker} onClick={() => {
         rememberIndoors(game.settings);
         net.send({ t: 'start' });
@@ -85,8 +89,8 @@ function StartBar({ state, hunting }: { state: StateMsg; hunting: number | null 
   );
 }
 
-function Rules({ settings, playerCount, hunters }: { settings: Settings; playerCount: number; hunters: number }) {
-  const [s, set] = useSettings(settings);
+function Rules({ state, playerCount, hunters }: { state: StateMsg; playerCount: number; hunters: number }) {
+  const [s, set] = useSettings(state.game.settings);
   const [more, setMore] = useState(false);
   const way = WAYS[s.play];
   const many = s.play === 'sardines' ? 'One hides and everyone else looks' : s.play === 'tag' ? `${hunters === 1 ? 'One is' : `${hunters} are`} it` : `${hunters} hunter${hunters === 1 ? '' : 's'}`;
@@ -102,9 +106,13 @@ function Rules({ settings, playerCount, hunters }: { settings: Settings; playerC
         ))}
       </div>
       <p className="aside now">{lines.filter(Boolean).join(' ')}</p>
-      <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
-        {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
-      </button>
+      <div className="rule-tools">
+        <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
+          {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
+        </button>
+        <WriteHouseRules state={state} />
+      </div>
+      <HouseRules state={state} />
       <Fold open={more}>
         <div className="rows">
           <Stepper label="Game length" value={s.duration} shown={minutes(s.duration)} steps={LENGTHS} onChange={(duration) => set({ duration })} />

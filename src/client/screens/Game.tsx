@@ -240,6 +240,8 @@ function announce(e: GameEvent, s: StateMsg) {
       return toast(`${e.name} left`);
     case 'late':
       return toast(`${name(e.id)} joined late`);
+    case 'houseRules':
+      return toast(`${name(s.game.hostId)} wrote down the house rules`);
     case 'host':
       return toast(mine(e.id) ? 'You are the host now' : `${name(e.id)} is the host now`);
     case 'started':

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
-import { type ClientMsg, type GameEvent, LINES_KEPT, OBJECTIVES_OPEN } from '../src/shared/protocol';
+import { type ClientMsg, type GameEvent, HOUSE_RULES_LENGTH, LINES_KEPT, OBJECTIVES_OPEN } from '../src/shared/protocol';
 import { DEFAULTS, type Settings, huntersFor, objectivesFor, rescueOn, vipOn } from '../src/shared/settings';
 import { insideBase } from '../src/shared/zone';
 
@@ -86,6 +86,27 @@ describe('lobby', () => {
     expect(view(ada).players.find((p) => p.id === cat.id)?.archiveConsent).toBe(false);
     begin();
     expect(() => send(cat, { t: 'archive', on: false })).toThrow(/already started/);
+  });
+
+  it('shows everyone what the host wrote down, also whoever comes late, and keeps it for the next round', () => {
+    const read = (p: Player) => view(p).game.houseRules;
+    expect(read(bob)).toBe('');
+    expect(() => send(bob, { t: 'houseRules', text: 'Mine' })).toThrow(/Only the host/);
+    send(ada, { t: 'houseRules', text: '  No bikes,\n\n and not in the shops. ' });
+    expect(read(bob)).toBe('No bikes, and not in the shops.');
+    expect(events(bob)).toContainEqual({ kind: 'houseRules' });
+    expect(events(ada)).not.toContainEqual({ kind: 'houseRules' });
+    begin();
+    const dan = game.join('Dan', undefined, now);
+    expect(read(dan)).toBe('No bikes, and not in the shops.');
+    expect(() => send(ada, { t: 'houseRules', text: 'Bikes' })).toThrow(/already started/);
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    expect(read(bob)).toBe('No bikes, and not in the shops.');
+    send(ada, { t: 'houseRules', text: 'x'.repeat(5000) });
+    expect(read(bob)).toHaveLength(HOUSE_RULES_LENGTH);
+    send(ada, { t: 'houseRules', text: 7 } as unknown as ClientMsg);
+    expect(read(bob)).toBe('');
   });
 
   it('lets whoever came late opt out as well, until they have a side', () => {

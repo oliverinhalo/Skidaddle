@@ -44,6 +44,8 @@ The host can change the game length, number of hunters (or leave it on automatic
 - Runners see, hear and set free only their own team. Nobody changes sides when they are caught.
 - Points count for the whole team, with 2 for the last team standing if nobody gets away. Once every team has hunted equally often, there is a winner.
 
+**House rules.** Before the game the host can write down what you agreed, such as which rooms are in or where you meet. Everyone can read it in the lobby and in the menu, and so can whoever comes late.
+
 **Referee.** Tap **Add a referee** in the lobby for a teacher, a leader or anyone who does not want to run. They can be the host or somebody else, and their own location stays off.
 
 - A referee sees everyone live, whoever has strayed, lost signal or is low on battery first. Everyone is told so in the lobby, before the game starts.

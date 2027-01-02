@@ -20,6 +20,7 @@ import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard,
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
+import { HouseRules, WriteHouseRules } from './HouseRules';
 import { COMPASS_ONLY, Modes, PATCHY, VIP, mustReach } from './objectives';
 import { DarkLine } from './DarkLine';
 import { SaveMap } from './SaveMap';
@@ -178,13 +179,14 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
             <p className="waiting-line">
               Waiting for {host?.name ?? 'the host'} to start.
             </p>
+            <HouseRules state={state} />
             <section className="zone-cards">{game.zone && <><DarkLine settings={game.settings} zone={game.zone} /><SaveMap map={map} zone={game.zone} /></>}</section>
           </>
         )}
 
         <Players state={state} />
         <TalkLine state={state} />
-        {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={playing.length} hunting={hunting} talk={!game.practice} />
+        {you.host ? <Rules state={state} playerCount={playing.length} hunting={hunting} talk={!game.practice} />
           : <RulesSummary s={game.settings} zone={game.zone} referee={refereeLine(state)} hunters={hunting ?? huntersFor(game.settings, playing.length)} />}
 
         <YourPhone state={state} />
@@ -472,7 +474,8 @@ export function Players({ state }: { state: StateMsg }) {
   );
 }
 
-function Rules({ settings, zone, playerCount, hunting, talk }: { settings: Settings; zone: Zone | null; playerCount: number; hunting: number | null; talk: boolean }) {
+function Rules({ state, playerCount, hunting, talk }: { state: StateMsg; playerCount: number; hunting: number | null; talk: boolean }) {
+  const { settings, zone } = state.game;
   const [s, set] = useSettings(settings);
   const [more, setMore] = useState(false);
   const goals = objectivesFor(s);
@@ -494,9 +497,13 @@ function Rules({ settings, zone, playerCount, hunting, talk }: { settings: Setti
         {hunters}, ping every {seconds(s.pingEvery)}{active ? '' : `, ${minutes(s.duration)}`}.
         {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{vipOn(s) && ` ${VIP}`} {onceCaught(s)}{s.patchy && ` ${PATCHY}`}
       </p>
-      <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
-        {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
-      </button>
+      <div className="rule-tools">
+        <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
+          {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
+        </button>
+        <WriteHouseRules state={state} />
+      </div>
+      <HouseRules state={state} />
       <Fold open={more}>
         <div className="rows">
           <Stepper label="Game length" value={s.duration} shown={minutes(s.duration)} steps={DURATIONS} onChange={(duration) => set({ duration })} />

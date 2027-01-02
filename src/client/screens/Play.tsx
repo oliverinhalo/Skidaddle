@@ -31,6 +31,7 @@ import { canSpeak, setVoice, speak, voiceOn } from '../voice';
 import { BackgroundLine } from './Background';
 import { CatchSheet, ClaimSheets, GrabAlarm } from './Catching';
 import { Compass, LeadReadout, NO_PING } from './Compass';
+import { HouseRules } from './HouseRules';
 import { Latecomer } from './Latecomer';
 import { SaveToggle } from './Lobby';
 import { ObjectiveLine, useHeld } from './objectives';
@@ -542,7 +543,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             ? `This game started without you. ${you.host ? 'Give yourself a side in the menu' : `${byId.get(game.hostId)?.name ?? 'The host'} can give you a side`}, and the map comes alive.`
             : 'You are out of this one. Watch the hunt from here.'}</p>
         )}
-        {you.role === 'out' && !referee && players.find((p) => p.id === you.id)?.startRole === 'out' && <SaveToggle state={state} />}
+        {you.role === 'out' && !referee && players.find((p) => p.id === you.id)?.startRole === 'out' && <><HouseRules state={state} /><SaveToggle state={state} /></>}
         {you.role === 'out' && !referee && <TalkKey state={state} />}
         </>}
       </div>
@@ -937,6 +938,7 @@ export function Menu({ state, onClose }: { state: StateMsg; onClose: () => void 
         }}>Hold if you need help</HoldButton>
         <p className="aside">{indoors ? 'This stops the game and tells everyone.' : 'This stops the game and shows everyone playing where you are.'}</p>
       </>}
+      <HouseRules state={state} />
       <div className="menu-tools">
         <button type="button" className="button" onClick={() => { setSound(!sound); setSoundState(!sound); }}>
           <Icon name={sound ? 'sound' : 'mute'} /> {sound ? 'Sound on' : 'Sound off'}

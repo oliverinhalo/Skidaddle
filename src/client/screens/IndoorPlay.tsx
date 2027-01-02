@@ -19,6 +19,7 @@ import { Icon } from '../ui/icons';
 import { Digits, HoldButton, IconButton, Sheet, toast } from '../ui/kit';
 import { speak } from '../voice';
 import { CatchSheet, ClaimSheets, FreeSheet, catchWords } from './Catching';
+import { HouseRules } from './HouseRules';
 import { Latecomer } from './Latecomer';
 import { SaveToggle } from './Lobby';
 import { LastSeconds, Menu, NoHelp, PausePanel, Pocket, Power, RoleReveal, useWaits } from './Play';
@@ -176,7 +177,7 @@ export function IndoorPlay({ state }: { state: StateMsg }) {
               : referee ? 'You see who is on which side, and can stop the game.'
               : neverIn ? `This game started without you. ${you.host ? 'Give yourself a side in the menu' : `${players.find((p) => p.id === game.hostId)?.name ?? 'The host'} can give you a side`}.`
               : 'You are out of this one.'}</p>
-            {neverIn && !referee && <SaveToggle state={state} />}
+            {neverIn && !referee && <><HouseRules state={state} /><SaveToggle state={state} /></>}
             {referee ? <div className="actions">
               <TalkKey state={state} small />
               <button type="button" className="button primary" onClick={() => net.send({ t: 'pause' })}><Icon name="pause" /> Pause the game</button>

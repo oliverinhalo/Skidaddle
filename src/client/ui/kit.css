@@ -121,10 +121,11 @@ input[type='range']::-moz-range-thumb { width: 28px; height: 28px; border: 0; bo
 
 .field { display: block; min-width: 0; }
 .field > span:first-child { display: block; margin-bottom: var(--s2); font-size: var(--t-note); font-weight: 600; }
-.field > input, .field > select { width: 100%; min-height: 52px; padding: 0 var(--s4); border: 0; border-radius: var(--r-control); background: var(--well); font-size: max(16px, var(--t-body)); outline: 0; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow 0.15s; }
-.field > input:focus { box-shadow: inset 0 0 0 2px var(--ink); }
+.field > input, .field > select, .field > textarea { width: 100%; min-height: 52px; padding: 0 var(--s4); border: 0; border-radius: var(--r-control); background: var(--well); font-size: max(16px, var(--t-body)); outline: 0; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow 0.15s; }
+.field > textarea { display: block; padding-block: 13px; line-height: 1.4; resize: none; }
+.field > :is(input, textarea):focus { box-shadow: inset 0 0 0 2px var(--ink); }
 .field > input[data-wrong] { box-shadow: inset 0 0 0 2px var(--stop); }
-.field > input::placeholder { color: var(--soft); opacity: 1; }
+.field > :is(input, textarea)::placeholder { color: var(--soft); opacity: 1; }
 
 /* Always dark on white, because that is what cameras look for. */
 .qr { display: block; width: min(100%, 340px, 58dvh); justify-self: center; border-radius: var(--r-card); }
