@@ -299,7 +299,8 @@ describe('the game this phone is in', () => {
       planned: [{ code: 'BCDFG', at: later - DAY, host: 'Ada' }, { code: 'GHJKL', at: later, host: 'Ada' }],
     });
     signal = 'refused';
-    expect((await net.unfinished()).planned).toEqual([{ code: 'GHJKL', at: later, host: '' }, { code: 'BCDFG', at: moved, host: '' }]);
+    // It has learnt the new time.
+    expect((await net.unfinished()).planned).toEqual([{ code: 'BCDFG', at: later - DAY, host: '' }, { code: 'GHJKL', at: later, host: '' }]);
   });
 });
 

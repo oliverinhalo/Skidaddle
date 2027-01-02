@@ -25,7 +25,7 @@ More: [Phone apps](docs/apps.md) · [Privacy](docs/privacy.md) · [How it works]
 4. **Start.** Runners get a head start, and then the hunters are let go.
 5. **Play again** with the same code. Points add up from round to round.
 
-**Not now?** Tap **Later** and pick a day and a time, up to a month ahead. Friends join with the same link, and everyone can add the game to their calendar and get directions to the zone. Until then it waits on the first screen. It starts without whoever has not come, and lets them in when they do.
+**Not now?** Tap **Later** and pick a day and a time, up to a month ahead. Friends join with the same link, and everyone can add the game to their calendar and get directions to the zone. **Notify me** tells you half an hour before, and in a browser also if the time changes, when the page is closed. On an iPhone that takes the app, or the website on the home screen. Until then the game waits on the first screen. It starts without whoever has not come, and lets them in when they do.
 
 ### Catching
 

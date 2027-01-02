@@ -19,6 +19,7 @@ import { prepareArchivedRun } from './accounts';
 import { type Env, freeHosting } from './env';
 import { calendarFile } from './calendar';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
+import { type Notice, sendNotice } from './push';
 import { Scribe, type Speaker } from './scribe';
 
 const TICK = 1000;
@@ -574,7 +575,23 @@ export class GameRoom extends DurableObject<Env> {
     }
     this.checkTalks();
     if (game.dirty || game.fresh.size || game.outbox.length || game.post.length) this.tellSoon();
+    if (game.notices.length) this.ctx.waitUntil(this.notify(game.notices.splice(0)).catch((e) => console.error('No notifications went out.', e)));
     this.run();
+  }
+
+  /** To the browsers of those who asked for it. */
+  private async notify(notices: Notice[]) {
+    if (!this.env.ACCOUNTS) return;
+    const keys = await this.env.ACCOUNTS.getByName('global').pushKeys();
+    await Promise.all(notices.map(async (notice) => {
+      // A service that is down costs this one message, and not the address.
+      if (await sendNotice(keys, notice, Date.now()).catch(() => true)) return;
+      const p = this.game?.player(notice.id);
+      if (!p?.push || p.push.endpoint !== notice.to.endpoint) return;
+      delete p.push;
+      this.game!.dirty = true;
+      this.tellSoon();
+    }));
   }
 
   /** Full states are big, and one person tapping fast must not swamp everyone else's phone. */

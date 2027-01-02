@@ -8,6 +8,7 @@ import {
   type Line,
   type LivePositions,
   type Replay,
+  SOON,
   type Sent,
   type ServerMsg,
   type StateMsg,
@@ -15,7 +16,6 @@ import {
 } from '../shared/protocol';
 import { carryOn } from './alone';
 import { Outbox, type Unsent, called, worth } from './outbox';
-import { SOON } from './plans';
 import { SERVER, post, store } from './platform';
 
 declare const __BUILD__: string;
@@ -197,6 +197,7 @@ class Net {
         }
         if (!res.ok) return kept;
         const { phase, practice, meetAt, host } = (await res.json()) as GameInfo;
+        if (!practice && phase === 'lobby') this.notePlan({ code, meetAt: meetAt ?? 0 });
         return practice || phase === 'ended' ? null : { code, at: meetAt ?? 0, host };
       } catch {
         return kept;
@@ -225,10 +226,15 @@ class Net {
   }
 
   /** So that the first screen can say when it is, also where there is no signal. */
-  private notePlan({ code, meetAt }: StateMsg['game']) {
+  private notePlan({ code, meetAt }: Pick<StateMsg['game'], 'code' | 'meetAt'>) {
     const mine = this.tokens()[code];
-    if (mine && (mine.meet ?? 0) !== meetAt) this.remember(code, mine.token, meetAt);
+    if (!mine || (mine.meet ?? 0) === meetAt) return;
+    this.remember(code, mine.token, meetAt);
+    this.update({});
   }
+
+  /** When a game this phone is in was planned for, as far as it knows. 0 if it is not in it, or it has begun. */
+  planOf = (code: string) => this.tokens()[code]?.meet ?? 0;
 
   /** Points the app at a code, and slips straight back in if we were already playing. */
   visit(code: string | null) {

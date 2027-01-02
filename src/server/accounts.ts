@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { COUNTS_FROM, type Replay, type StateMsg, wonBy } from '../shared/protocol';
 import { same } from './password';
+import { type PushKeys, newPushKeys } from './push';
 import { newSecret, stepOf } from './totp';
 
 export interface Account extends Record<string, string | number> {
@@ -461,6 +462,18 @@ export class AccountStore extends DurableObject<Env> {
     if (made) return made;
     const fresh = crypto.randomUUID();
     await this.ctx.storage.put('salt', fresh);
+    return fresh;
+  }
+
+  /** What the browsers' push services know this website by. Made once too, as every address they give out goes with it. */
+  async pushKeys(): Promise<PushKeys> {
+    const made = await this.ctx.storage.get<PushKeys>('pushKeys');
+    if (made) return made;
+    const fresh = await newPushKeys();
+    // Somebody else may have asked in the meantime.
+    const first = await this.ctx.storage.get<PushKeys>('pushKeys');
+    if (first) return first;
+    await this.ctx.storage.put('pushKeys', fresh);
     return fresh;
   }
 

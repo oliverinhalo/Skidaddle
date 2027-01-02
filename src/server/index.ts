@@ -89,6 +89,8 @@ async function api(request: Request, env: Env, url: URL, path: string): Promise<
     return json(known ? { lat, lng } : {});
   }
 
+  if (path === '/api/push') return json({ key: (await env.ACCOUNTS.getByName('global').pushKeys()).publicKey });
+
   if (path === '/api/places') {
     const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
     if (!q) return json({ places: [] });

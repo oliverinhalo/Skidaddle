@@ -28,6 +28,17 @@ export interface GameInfo {
 
 /** How far ahead a game can be planned, in milliseconds. */
 export const PLAN_AHEAD = 31 * 24 * 3600_000;
+/** From this long before a planned game, its lobby is one like any other, and whoever asked for it is reminded. */
+export const SOON = 30 * 60_000;
+
+/** Where a browser can be reached when the page is closed, as the browser itself gives it out. */
+export interface PushTo {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+}
+/** What it is then told: the game has another time, can begin at any moment, begins soon, or has begun. */
+export type Note = { code: string; host: string } & ({ kind: 'meet' | 'soon'; at: number } | { kind: 'now' | 'began' });
 
 /** A frozen position handed to the other side. */
 export interface Ping extends LatLng {
@@ -160,6 +171,8 @@ export interface You {
   warmth: Warmth | null;
   /** Once it is over: this round is in your account. */
   saved: boolean;
+  /** You hear about a planned game when the page is closed. */
+  reminded: boolean;
   /** In freeze tag: a friend's phone is right beside a frozen one. From 0 to 1, for those two and nobody else. */
   thaw: { id: string; held: number } | null;
 }
@@ -491,6 +504,8 @@ export type ClientMsg =
   | { t: 'houseRules'; text: string }
   /** By the host, before the game: when it is. 0 is as soon as everyone is there. */
   | { t: 'meet'; at: number }
+  /** Where to reach this browser about a planned game, or null to be left alone. */
+  | { t: 'remind'; to: PushTo | null }
   | { t: 'kick'; id: string }
   | { t: 'bots'; n: number }
   | { t: 'start' }

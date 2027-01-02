@@ -27,6 +27,8 @@ import {
   type LogEntry,
   MAX_PLAYERS,
   PLAN_AHEAD,
+  type PushTo,
+  SOON,
   type Mark,
   NAME_LENGTH,
   NEAR_DBM,
@@ -69,6 +71,7 @@ import {
   judgeTime,
   newest,
 } from '../shared/protocol';
+import { type Notice, cleanPush } from './push';
 import { ASKS, ASKS_EACH, type Ask, type Asking, type Clue, askRange, isYes, mayBe } from '../shared/questions';
 import { DEFAULTS, type Settings, huntersAmong, huntersFor, infectionOn, mergeSettings, objectivesFor, playersNeeded, rescueOn, vipOn } from '../shared/settings';
 import { TEAM_NAMES, type Team, newTeams } from '../shared/teams';
@@ -108,6 +111,8 @@ const KEEP_IDLE = 24 * 3600_000;
 /** In a game that was planned: whoever has not been seen for this long has not come, and the host may be this late. */
 const ABSENT_AFTER = 3600_000;
 const HOST_LATE = 600_000;
+/** How many times at most somebody hears about a planned game while the page is closed. */
+const NOTICES = 20;
 const TAG_TRIES = 5;
 const TAG_LOCK = 30_000;
 const SAY_EVERY = 1500;
@@ -162,6 +167,8 @@ export interface Player {
   mute?: boolean;
   /** What their phone sounds like indoors, if not like everyone's. */
   noise?: Noise;
+  /** Where to reach their browser until the game begins, and how often that has been done. Nobody else ever sees this. */
+  push?: PushTo & { sent: number };
   bot: boolean;
   fix: Fix | null;
   /** Last point counted towards distance, so GPS jitter does not add up. */
@@ -311,6 +318,8 @@ export interface GameData {
   houseRules: string;
   /** When the game is, if it was planned for later. 0 once it starts. */
   meetAt: number;
+  /** The time that everybody has been reminded of already. */
+  reminded: number;
   /** As many as there can be. The first `settings.teams` of them play. */
   teams: Team[];
   /** The team that hunts. Until the start, null unless the host picked one. */
@@ -343,6 +352,8 @@ export class Game {
   outbox: Outgoing[] = [];
   /** Lines just written, for the people they are for. */
   post: { to: string; line: Line }[] = [];
+  /** For browsers that do not have the page open. */
+  notices: Notice[] = [];
   /** Players who need a fresh state when nobody else does. */
   fresh = new Set<string>();
   tracks: Step[] = [];
@@ -397,6 +408,7 @@ export class Game {
     d.hunting ??= null;
     d.houseRules ??= '';
     d.meetAt ??= 0;
+    d.reminded ??= 0;
     d.swapAt ??= 0;
     d.winners ??= null;
     d.turns ??= [];
@@ -453,6 +465,7 @@ export class Game {
       rounds: 0,
       houseRules: '',
       meetAt: 0,
+      reminded: 0,
       away: [],
       objectives: null,
       asking: null,
@@ -534,6 +547,20 @@ export class Game {
     const at = Math.max(0, this.played(p.fix.at));
     log.splice(log.findLastIndex((e) => e.at <= at) + 1, 0, { kind: 'quiet', id: p.id, at });
   }
+
+  /** To those who asked to hear about a planned game. Whoever has the page open sees no notification. */
+  private notice(what: { kind: 'meet' | 'soon'; at: number } | { kind: 'now' | 'began' }, worth: number, but: string, players = this.d.players) {
+    const { code, hostId } = this.d;
+    const note = { ...what, code, host: this.player(hostId)?.name ?? '' };
+    for (const { id, push } of players) {
+      // A host who cannot make up their mind should not ring somebody's phone all day.
+      if (!push || id === but || push.sent >= NOTICES) continue;
+      push.sent++;
+      const { sent, ...to } = push;
+      this.notices.push({ id, to, note, ttl: Math.ceil(worth / 1000) });
+    }
+  }
+
   /** How far into the round a moment was. A pause is no time at all, so all of it is the moment it began. */
   private played(when: number): number {
     const { startedAt, stops } = this.d;
@@ -864,6 +891,18 @@ export class Game {
         if (m.at > now + PLAN_AHEAD) throw new Refused('Pick a day within a month.');
         d.meetAt = Math.round(m.at);
         this.tell({ kind: 'meet', at: d.meetAt }, (q) => q.id !== id);
+        // This soon, one message says it all.
+        if (d.meetAt - now <= SOON) d.reminded = d.meetAt;
+        this.notice(d.meetAt ? { kind: 'meet', at: d.meetAt } : { kind: 'now' }, d.meetAt ? d.meetAt - now : SOON, id);
+        break;
+      }
+      case 'remind': {
+        lobby();
+        if (d.practice || p.bot) return;
+        const to = m.to && cleanPush(m.to);
+        if (m.to && !to) throw new Refused('Your browser cannot be reached when this page is closed.');
+        if (to) p.push = { ...to, sent: p.push?.sent ?? 0 };
+        else delete p.push;
         break;
       }
       case 'bots':
@@ -1270,6 +1309,7 @@ export class Game {
     const { d } = this;
     const blocker = this.startBlocker(now);
     if (blocker) throw new Refused(blocker);
+    const asked = d.players.filter((p) => p.push);
     // They can still come back, like anyone else who is late.
     this.putAside(d.players.filter((p) => this.absent(p, now)));
     d.meetAt = 0;
@@ -1330,6 +1370,8 @@ export class Game {
     d.vip = vipOn(s) ? this.pickVip() : null;
     if (d.vip) this.note({ kind: 'vip', id: d.vip }, now);
     this.tell({ kind: 'started' });
+    this.notice({ kind: 'began' }, SOON, d.hostId, asked);
+    for (const p of asked) delete p.push;
     this.changed(now);
   }
 
@@ -1456,6 +1498,10 @@ export class Game {
       const before = d.hostId;
       this.passHost(before);
       if (d.hostId !== before) this.dirty = true;
+    }
+    if (d.phase === 'lobby' && d.meetAt !== d.reminded && now >= d.meetAt - SOON) {
+      if (now < d.meetAt) this.notice({ kind: 'soon', at: d.meetAt }, d.meetAt - now, '');
+      d.reminded = d.meetAt;
     }
     if (!this.running) return;
     if (d.pause) {
@@ -3014,6 +3060,7 @@ export class Game {
         warmth: this.running ? viewer.warmth : null,
         thaw: this.thawFor(viewer),
         saved: this.savedFor(viewer),
+        reminded: !!viewer.push,
       },
       players: d.players.map((p): PublicPlayer => ({
         id: p.id,
@@ -3058,10 +3105,11 @@ export class Game {
 
   /** The next time `advance` must run even if nobody sends anything. An empty game has only its end to wait for. */
   nextWake(now: number, empty: boolean): number {
-    const { pause, endsAt } = this.d;
+    const { pause, endsAt, meetAt, reminded, players } = this.d;
     if (this.running) return empty ? Math.max(now + 1000, pause ? pause.at + PAUSE_LIMIT : endsAt) : now + 30_000;
-    const waiting = this.d.players.some((p) => p.online && !p.bot);
-    return Math.max(now + 1000, waiting ? Math.min(this.expiresAt(), this.hostGoneAt) : this.expiresAt());
+    const waiting = players.some((p) => p.online && !p.bot);
+    const remind = this.d.phase === 'lobby' && meetAt !== reminded && players.some((p) => p.push) ? meetAt - SOON : Infinity;
+    return Math.max(now + 1000, Math.min(remind, this.expiresAt(), waiting ? this.hostGoneAt : Infinity));
   }
 }
 
