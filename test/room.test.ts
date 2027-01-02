@@ -615,6 +615,25 @@ it('plays on by letter with somebody whose line will not open', async () => {
   expect((await letter(bob))!.state.you.role).toBe('out');
 });
 
+it.each([['the others are there', false], ['nobody else is there either', true]])('counts a catch from before time was up that comes by letter after it, when %s', async (_, alone) => {
+  await begin(3, { headStart: 0, patchy: true, duration: 5 });
+  const [ada, bob, cat] = phones;
+  await walk(250);
+  const caughtAt = Date.now();
+  const tag = bob.state.you.tag!;
+  for (const p of alone ? phones : [ada]) await p.hangUp();
+  await sleep((cat.state.game.endsAt - Date.now()) / 1000 + 20);
+  // The server can be updated at any time, also just then.
+  await room.wake();
+  const words = { t: 'catch', tag, n: 1, when: caughtAt } as never;
+  const answer = (await letter(ada, { sent: [words] }))!;
+  expect(answer).toMatchObject({ got: 1, problems: [], state: { game: { phase: 'active', awaits: [ada.id] } } });
+  expect(answer.state.players.find((p) => p.id === bob.id)).toMatchObject({ role: 'out', caughtBy: ada.id });
+  await sleep(10);
+  expect((await letter(ada, { sent: [words] }))!.state.game).toMatchObject({ phase: 'ended', winner: 'runners' });
+  expect((await letter(cat))!.state.players.find((p) => p.id === bob.id)!.caughtBy).toBe(ada.id);
+});
+
 it('answers no letter from somebody it does not know, and survives any', async () => {
   await begin(2);
   const [, bob] = phones;

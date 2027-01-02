@@ -26,7 +26,7 @@ const CENTER = { lat: 51.5, lng: -0.16 };
 const circle = { c: CENTER, r: 100 };
 const game = (outsideSince: number | null, more: object = {}, you: object = {}) => ({
   game: {
-    phase: 'active', pause: null, ...more,
+    phase: 'active', pause: null, endsAt: Infinity, ...more,
     live: { base: { type: 'circle', center: CENTER, radius: 100 }, from: circle, to: circle, stage: 0, stages: 0, start: 0, end: 0, reveal: 0 },
   },
   you: { role: 'runner', outsideSince, ...you },
@@ -72,6 +72,16 @@ describe('the alarm outside the zone', () => {
       pass(10);
     }
     expect(world.rung).toEqual([]);
+  });
+
+  it('stops when time is up, also where nobody can tell this phone', () => {
+    world.link = 'lost';
+    world.state = game(null, { endsAt: Date.now() + 20_000 });
+    for (let i = 0; i < 40; i++) {
+      world.me = near(150);
+      pass(1);
+    }
+    expect([world.rung.length, world.quiet]).toEqual([4, 1]);
   });
 
   it('works without signal, both ways', () => {

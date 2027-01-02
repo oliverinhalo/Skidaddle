@@ -272,6 +272,8 @@ export interface GameView {
   vip: string | null;
   pause: Pause | null;
   claims: Claim[];
+  /** Once time is up in a game on poor signal: the hunters without any, who may have caught somebody before that. The end waits for them. */
+  awaits?: string[];
   /** What people agreed on before the game, in the host's words. Empty if nobody wrote it down. */
   houseRules: string;
   /** Once it is over: how many players have it in their account, with everyone's route who did not opt out. */
@@ -506,8 +508,8 @@ export type ClientMsg =
 
 /**
  * A message that has to get through is numbered, and is sent again until the server says it has it. The numbers only go up,
- * so the server can tell when it gets one twice. `when` is when it was written, in the server's time, because it can be on its
- * way for long too. A phone that does not know the server's time leaves it out.
+ * so the server can tell when it gets one twice. `when` is when it was written or done, in the server's time, because it can be on
+ * its way for long too. A phone that does not know the server's time leaves it out.
  */
 export type Sent = ClientMsg & { n?: number; when?: number };
 /** The most seconds that any message waits. */

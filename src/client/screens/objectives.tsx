@@ -51,7 +51,7 @@ export const mustReach = (n: number) =>
   `Runners must reach ${n === 1 ? 'the objective' : `all ${n} objectives`} before time is up, or the hunters win.`;
 export const COMPASS_ONLY = 'Hunters get a direction and a distance at each ping, not a spot on the map.';
 
-export const PATCHY = 'There is longer to answer a catch, time outside the zone waits for the signal, and a missed ping comes as soon as the phone is back.';
+export const PATCHY = 'There is longer to answer a catch, time outside the zone waits for the signal, a missed ping comes as soon as the phone is back, and the end waits a minute for a last catch.';
 export const VIP = 'One runner is the VIP, and only the runners know who. If the hunters catch that one, they win.';
 
 /** In the lobby: the ways to make it a different game, in sight of anyone setting one up. */

@@ -1,5 +1,5 @@
 import type { ClientMsg, StateMsg } from '../shared/protocol';
-import { missed } from './alone';
+import { list, missed } from './alone';
 import { notify } from './fx';
 import { type Snapshot, net } from './net';
 import { clock } from './ui/format';
@@ -12,10 +12,17 @@ const LETTERS = 20_000;
 
 const things = (n: number) => (n === 1 ? '1 thing' : `${n} things`);
 
+/** Why it is not over yet although time is up, if that is because somebody else has no signal. */
+function waitsFor({ game, players, you }: StateMsg): string | null {
+  const names = players.filter((p) => p.id !== you.id && game.awaits?.includes(p.id)).map((p) => p.name);
+  if (!names.length) return null;
+  return `Time is up. Waiting a moment for ${list(names)}, who ${names.length > 1 ? 'have' : 'has'} no signal.`;
+}
+
 /** What there is to say about the signal, if anything. `route` is whether the way they walk is being kept. */
 export function bandFor({ link, unsent, lostAt, wordAt, state }: Snapshot, now: number, serverNow: number, route: boolean): string | null {
   const n = unsent.length;
-  if (link !== 'lost') return n ? `Weak signal. Still sending ${things(n)}.` : null;
+  if (link !== 'lost') return n ? `Weak signal. Still sending ${things(n)}.` : state && waitsFor(state);
   if (state?.game.phase === 'active' && !state.game.pause && serverNow >= state.game.endsAt) return 'Time is up. The result comes with the signal.';
   const quiet = now - wordAt;
   const then = n ? `${things(n)} to send.` : route ? 'Your route is kept for the replay.' : '';
