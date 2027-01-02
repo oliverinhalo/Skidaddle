@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { readFileSync, writeFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -30,6 +31,7 @@ export default defineConfig({
     },
   ],
   define: { __BUILD__: JSON.stringify(build), __SHELL__: JSON.stringify(shellId()) },
+  test: { dir: 'test' },
   server: { proxy: { '/api': { target: 'http://127.0.0.1:8787', ws: true } } },
   build: {
     chunkSizeWarningLimit: 1300,
