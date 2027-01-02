@@ -6,6 +6,7 @@ import {
   Map as MapLibre,
   Marker,
   MercatorCoordinate,
+  type Tile,
   type VectorTileSource,
   addProtocol,
   importScriptInWorkers,
@@ -21,8 +22,9 @@ import { net } from '../net';
 import { initialOf } from '../ui/format';
 import { aim } from './aim';
 import { Keeper, type View } from './keep';
-import { drew, fromKept, missed, viaKept } from './kept';
+import { drew, fromKept, viaKept } from './kept';
 import keptUrl from './kept.worker.js?url';
+import { Mender } from './mend';
 import { edges, shade } from './shade';
 import { type Theme, mapStyle } from './style';
 import { DEEPEST } from './tiles';
@@ -164,7 +166,11 @@ export class MapEngine {
     });
     this.map.getCanvas().after(this.ground);
     void importScriptInWorkers(keptUrl).catch(() => {});
-    this.map.on('error', (e) => missed(e.error));
+    this.map.on('error', (e) => {
+      console.error(e.error);
+      const { sourceId, tile } = e as { sourceId?: string; tile?: Tile };
+      if (sourceId === 'osm') this.mender.missed(tile?.tileID.canonical);
+    });
     this.map.on('sourcedata', ({ sourceId, tile }) => {
       if (sourceId !== 'osm' || !tile) return;
       const { z, x, y } = tile.tileID.canonical;
@@ -199,6 +205,7 @@ export class MapEngine {
   set asleep(on: boolean) {
     if (on === this.sleeping) return;
     this.sleeping = on;
+    this.mender.resting = on;
     // Hidden things do not animate either.
     this.map.getCanvasContainer().style.visibility = on ? 'hidden' : '';
     if (on) {
@@ -264,14 +271,17 @@ export class MapEngine {
     this.ready = false;
     this.sleeping = true;
     this.stopMoving();
+    this.mender.stop();
     this.map.remove();
   }
 
-  /** Fetches the map under it all again, or takes it from the phone. */
-  askAgain = () => {
+  private mender = new Mender((holes) => {
     const from = this.map.getSource('osm') as VectorTileSource | undefined;
-    from?.setUrl(from.url);
-  };
+    if (holes) this.map.refreshTiles('osm', holes);
+    else from?.setUrl(from.url);
+  });
+  /** There is signal again, so whatever is missing from the map is fetched, or taken from the phone. */
+  mend = () => this.mender.hurry();
 
   setTheme(theme: Theme) {
     if (theme === this.theme) return;

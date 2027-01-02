@@ -1745,7 +1745,10 @@ export class Game {
     return Math.max(120_000, this.d.settings.duration * 15_000);
   }
 
-  /** Keeps a few on the map, far from each other and from `last`, and not under anyone's feet. */
+  /**
+   * Keeps a few on the map, far from each other and from `last`, and not under anyone's feet. In a small zone fewer are
+   * open at a time: nobody can stand in two at once.
+   */
   private openObjectives(now: number, last: LatLng[] = []) {
     const o = this.d.objectives;
     if (!o) return;
@@ -1753,7 +1756,9 @@ export class Game {
     while (o.open.length < Math.min(OBJECTIVES_OPEN, o.total - o.taken)) {
       const others = [...o.open, ...last];
       const room = (at: LatLng) => Math.min(Infinity, ...others.map((q) => distance(at, q)));
-      const spots = Array.from({ length: others.length ? 12 : 1 }, () => this.randomSpot(now));
+      const tries = Array.from({ length: others.length ? 24 : 1 }, () => this.randomSpot(now));
+      const spots = tries.filter((at) => o.open.every((q) => distance(at, q) >= 2 * OBJECTIVE_RANGE));
+      if (!spots.length) break;
       const free = spots.filter((spot) => !this.runnersAt(spot, 2 * OBJECTIVE_RANGE, now).length);
       const at = (free.length ? free : spots).reduce((best, spot) => (room(spot) > room(best) ? spot : best));
       const until = Math.max(now, this.d.hideUntil) + lasts;

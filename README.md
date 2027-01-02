@@ -99,7 +99,7 @@ These can be combined, and are all off at first.
 
 | Mode | What changes |
 |---|---|
-| **Objectives** | 1 to 12 spots, at most one for each minute. A runner takes one by standing there for 15 seconds. The runners must take them all before time is up |
+| **Objectives** | 1 to 12 spots, at most one for each minute. Up to three are open at a time, fewer in a small zone. A runner takes one by standing there for 15 seconds. The runners must take them all before time is up |
 | **Compass only** | Hunters get a direction and a distance at each ping, and no spot on the map |
 | **Questions** | Hunters see no spots at all. At each ping every hunter can ask two questions, such as "north or south of me?" or "within 150 m of me?". All hunters get the answers, their map goes dark where nobody can have been, and runners hear what was found out about them. Not with **Compass only** |
 | **Rescue** | Caught runners wait where they were caught. A friend frees one by standing next to them for 10 seconds |

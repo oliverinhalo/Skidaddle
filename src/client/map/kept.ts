@@ -29,8 +29,6 @@ interface Planet {
 }
 /** What the map on the screen was told, so that the tiles kept are the ones it will ask for. */
 let planet: Promise<Planet> | null = null;
-/** Something the map asked for never came, so there may be a hole in it. */
-let holes = false;
 
 const kept = (url: string) => globalThis.caches?.match(url, { cacheName: CACHE }).catch(() => undefined);
 
@@ -58,12 +56,6 @@ export async function fromKept(asked: RequestParameters, { signal }: AbortContro
   return { data: await ((await kept(url)) ?? (await get(url, { signal }))).arrayBuffer() };
 }
 
-/** The map says that something it asked for never came. */
-export const missed = (error: unknown) => {
-  holes = true;
-  console.error(error);
-};
-
 /** Whether they have asked for the whole map of this zone. */
 export const askedFor = (zone: Zone) => store.get('mapFor', '') === JSON.stringify(zone) && Date.now() - store.get('mapAt', 0) < WEEK;
 
@@ -74,17 +66,10 @@ export function saveMap(zone: Zone): Promise<void> {
   return fill(zone, () => true);
 }
 
-/**
- * Keeps what there is of this zone, when the phone has nothing better to do. Then has the map ask again
- * for what it could not get, as it never does by itself. Returns a way to stop.
- */
-export function keepMap(zone: Zone, askAgain: () => void): () => void {
+/** Keeps what there is of this zone, when the phone has nothing better to do. Returns a way to stop. */
+export function keepMap(zone: Zone): () => void {
   let on = true;
-  const start = () => on && void fill(zone, () => on).then(() => {
-    if (!holes || !on) return;
-    holes = false;
-    askAgain();
-  }).catch(() => {
+  const start = () => on && void fill(zone, () => on).catch(() => {
     // No signal, or no room on the phone. The next time the signal comes back is soon enough to go on.
   });
   // iPhones cannot say when they are idle.
@@ -113,9 +98,19 @@ async function fill(zone: Zone, on: () => boolean) {
     if (!urls.has(url) && url !== PLANET) await cache.delete(url);
   }
   const left = [...wanted];
+  // Two more goes for each, or one bad moment would lose the lot.
+  const take = async (url: string, goes = 3): Promise<void> => {
+    try {
+      // The browser still has whatever was drawn, so that is not fetched twice.
+      await cache.put(url, await get(url, { cache: 'force-cache', priority: 'low' }));
+    } catch (e) {
+      if (goes === 1 || !on()) throw e;
+      await new Promise((done) => setTimeout(done, 1000));
+      return take(url, goes - 1);
+    }
+  };
   const next = async () => {
-    // The browser still has whatever was drawn, so that is not fetched twice.
-    for (let url = left.shift(); url && on(); url = left.shift()) await cache.put(url, await get(url, { cache: 'force-cache', priority: 'low' }));
+    for (let url = left.shift(); url && on(); url = left.shift()) await take(url);
   };
   await Promise.all([next(), next()]);
 }

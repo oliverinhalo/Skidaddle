@@ -189,7 +189,8 @@ function Outdoors({ state, running, onKeep }: { state: StateMsg; running: boolea
   }, [running, game.practice]);
   // The map of the zone, for places with no signal. Practice is played from one spot.
   const toKeep = game.zone && game.phase !== 'ended' && !game.practice && link === 'open' ? JSON.stringify(game.zone) : '';
-  useEffect(() => (map && toKeep ? keepMap(JSON.parse(toKeep) as Zone, map.askAgain) : undefined), [map, toKeep]);
+  useEffect(() => (map && toKeep ? keepMap(JSON.parse(toKeep) as Zone) : undefined), [map, toKeep]);
+  useEffect(() => (link === 'open' ? map?.mend() : undefined), [map, link]);
   return <>
     <div ref={box} className="map" />
     {map && (

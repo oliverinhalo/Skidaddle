@@ -13,17 +13,17 @@ const park: Zone = { type: 'circle', center: { lat: 51.5073, lng: -0.1657 }, rad
 const levels = (tiles: string[]) => [...new Set(tiles.map((t) => Number(t.split('/')[0])))];
 
 let signal = true;
+/** These fail the first time. */
+let flaky = new Set<string>();
 let week = 'week1';
 let asked: string[] = [];
 let how: unknown[] = [];
 let together = { now: 0, most: 0 };
-const again = vi.fn();
 let boxes: Record<string, Map<string, Response>> = {};
 
 beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers();
-  again.mockClear();
   [signal, week, asked, together, boxes, store] = [true, 'week1', [], { now: 0, most: 0 }, {}, {}];
   const box = (name: string) => {
     const all = (boxes[name] ??= new Map());
@@ -41,7 +41,7 @@ beforeEach(() => {
   vi.stubGlobal('window', {});
   vi.stubGlobal('navigator', {});
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (!signal) throw new TypeError('Failed to fetch');
+    if (!signal || flaky.delete(url)) throw new TypeError('Failed to fetch');
     asked.push(url);
     how.push(init?.cache);
     together.most = Math.max(together.most, ++together.now);
@@ -114,10 +114,10 @@ describe('keeping them', () => {
     [one, two, '14/1/1'].forEach(kept.drew);
     asked = [];
     how = [];
-    const stop = kept.keepMap({ ...park, radius: 900 } as Zone, again);
+    const stop = kept.keepMap({ ...park, radius: 900 } as Zone);
     await vi.advanceTimersByTimeAsync(3000);
     stop();
-    kept.keepMap(park, again);
+    kept.keepMap(park);
     await vi.advanceTimersByTimeAsync(3000);
     expect(asked).toEqual([]);
     await vi.advanceTimersByTimeAsync(10_000);
@@ -160,23 +160,27 @@ describe('keeping them', () => {
     await expect(ask('14/1/1')).rejects.toThrow('Failed to fetch');
   });
 
-  it('fills the holes in the map on the screen once there is signal', async () => {
+  it('finds out where the tiles are once there is signal, if the map could not', async () => {
     const kept = await load();
     signal = false;
     await expect(kept.fromKept(kept.viaKept(`${FROM}planet`), new AbortController())).rejects.toThrow();
-    // As the map library does with every part it could not get.
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    kept.missed(new Error('Failed to fetch'));
-    log.mockRestore();
     signal = true;
-    const stop = kept.keepMap(park, again);
+    const [one] = tilesFor(park);
+    kept.drew(one);
+    kept.keepMap(park);
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(again).toHaveBeenCalledTimes(1);
-    stop();
-    // With nothing missing there is nothing to ask for.
-    kept.keepMap(park, again);
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(again).toHaveBeenCalledTimes(1);
+    expect(asked).toEqual([`${FROM}planet`, tile(one)]);
+  });
+
+  it('is not put off by one bad moment', async () => {
+    const kept = await load();
+    await want(kept, `${FROM}planet`);
+    const tiles = tilesFor(park);
+    flaky = new Set([tile(tiles[0]), tile(tiles[3])]);
+    await save(kept, park);
+    expect(flaky.size).toBe(0);
+    signal = false;
+    for (const t of tiles) expect(await want(kept, tile(t))).toContain(t);
   });
 
   it('goes on where it was when the signal comes back', async () => {
@@ -185,12 +189,13 @@ describe('keeping them', () => {
     const saved = expect(kept.saveMap(park)).rejects.toThrow('Failed to fetch');
     await vi.advanceTimersByTimeAsync(120);
     signal = false;
-    await vi.advanceTimersByTimeAsync(1000);
+    // It tries each of them three times.
+    await vi.advanceTimersByTimeAsync(3000);
     await saved;
     const some = asked.length;
     expect(some).toBeLessThan(tilesFor(park).length);
     signal = true;
-    kept.keepMap(park, again);
+    kept.keepMap(park);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(new Set(asked).size).toBe(asked.length);
     expect(asked.length).toBe(tilesFor(park).length + 1);

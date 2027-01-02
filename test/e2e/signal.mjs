@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { runnerImport } from 'vite';
-import { SHOTS, SITE, metres, phone } from './kit.mjs';
+import { SHOTS, SITE, STREETS, metres, onMap, phone, readable } from './kit.mjs';
 
 /** A phone in a place with no signal has the map of the whole zone, also when the page is opened again. */
 export default async function signal() {
@@ -26,19 +26,7 @@ export default async function signal() {
   await ada.getByText(/^23 min to walk across, /).waitFor();
 
   const bob = await phone('signal-bob', { at: metres(60, 60) });
-  // The map keeps its picture, so that it can be read, and says when it was drawn. A screenshot will not do:
-  // on some computers the map is missing from it.
-  await bob.addInitScript(() => {
-    const open = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (kind, how) {
-      return open.call(this, kind, /webgl/.test(kind) ? { ...how, preserveDrawingBuffer: true } : how);
-    };
-    const draw = WebGL2RenderingContext.prototype.drawElements;
-    WebGL2RenderingContext.prototype.drawElements = function (...how) {
-      window.drawnAt = performance.now();
-      return draw.apply(this, how);
-    };
-  });
+  await readable(bob);
   await bob.goto(ada.url());
   await bob.getByLabel('Your name').fill('Bob');
   await bob.press('Join game');
@@ -62,20 +50,14 @@ export default async function signal() {
   assert.deepEqual(await missing(), [], 'not all of the map was saved');
   await bob.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
 
-  /** Waits until the map has drawn something new and then rested. A blank one with a zone on it has up to 750 colours, a real one over 2,900. */
+  /** Waits until the map has drawn something new and then rested. */
   const drawn = async (name, since, from = Date.now()) => {
     await bob.waitForFunction((since) => window.drawnAt > since && performance.now() - window.drawnAt > 1000, since);
-    const [colours, picture] = await bob.evaluate(() => {
-      const map = document.querySelector('.maplibregl-canvas');
-      const copy = Object.assign(document.createElement('canvas'), { width: map.width, height: map.height });
-      const pen = copy.getContext('2d');
-      pen.drawImage(map, 0, 0);
-      return [new Set(new Uint32Array(pen.getImageData(0, 0, map.width, map.height).data.buffer)).size, copy.toDataURL()];
-    });
+    const [colours, picture] = await onMap(bob);
     // A slow computer may rest before it has read the tiles.
-    if (colours <= 2000 && Date.now() - from < 15_000) return drawn(name, since, from);
+    if (colours <= STREETS && Date.now() - from < 15_000) return drawn(name, since, from);
     writeFileSync(`${SHOTS}/signal-${name}.png`, Buffer.from(picture.split(',')[1], 'base64'));
-    assert.ok(colours > 2000, `the map is blank without signal: ${name} has ${colours} colours, and these are not kept: ${await missing()}`);
+    assert.ok(colours > STREETS, `the map is blank without signal: ${name} has ${colours} colours, and these are not kept: ${await missing()}`);
   };
   const now = () => bob.evaluate(() => performance.now());
 
