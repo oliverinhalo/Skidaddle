@@ -33,6 +33,8 @@ export interface Ping extends LatLng {
 /** What a phone sounds like in its hiding place indoors. The first is everybody's until they pick another. */
 export const NOISES = ['squeak', 'quack', 'meow', 'cuckoo', 'ring', 'robot'] as const;
 export type Noise = (typeof NOISES)[number];
+/** Milliseconds. Long enough for any of them, and to look up who is next. */
+export const TRY_EVERY = 2600;
 
 export interface PublicPlayer {
   id: string;
@@ -67,6 +69,8 @@ export interface PublicPlayer {
   battery: number | null;
   /** Their phone may not run this in the background, so the game stops for them once it is put away. Said before and after a game. */
   stops: boolean;
+  /** Nobody would hear this phone, as far as it can tell. Said before and after a game. */
+  mute?: true;
   /** All non-bot players have agreed to save this game's full replay to their accounts. */
   archiveConsent?: boolean;
   /** Only in tag: how long they have been it in milliseconds, and since when they are it now. */
@@ -337,6 +341,8 @@ export type GameEvent =
   | Turn
   /** Indoors: every free runner's phone is heard now, unless it is not `loud`. */
   | { kind: 'squeak'; loud: boolean }
+  /** Before a game indoors: these phones are heard one after the other, `TRY_EVERY` apart. */
+  | { kind: 'try'; order: string[] }
   | { kind: 'ended'; winner: Side };
 
 /** Sides changed hands. */
@@ -433,6 +439,9 @@ export type ClientMsg =
   | { t: 'stops'; on: boolean }
   | { t: 'archive'; on: boolean }
   | { t: 'noise'; noise: Noise }
+  | { t: 'mute'; on: boolean }
+  /** For the host. See the event. */
+  | { t: 'try' }
   | { t: 'loc'; lat: number; lng: number; acc: number }
   /** Where this phone was while it had no signal, by server time. Only the replay and the distance use it. */
   | { t: 'trail'; steps: Track }

@@ -40,8 +40,8 @@ export async function look() {
   if (was !== level) changed();
 }
 
-/** Whether to bring it up in this game, kept up to date while somebody presses the buttons on the side of their phone. */
-export function useHush(code: string): Hush {
+/** Kept up to date while somebody presses the buttons on the side of their phone. */
+function useLevel() {
   useSyncExternalStore((fn) => {
     subs.add(fn);
     return () => void subs.delete(fn);
@@ -53,7 +53,18 @@ export function useHush(code: string): Hush {
     const every = setInterval(see, 1500);
     return () => clearInterval(every);
   }, []);
+}
+
+/** Whether to bring it up in this game. */
+export function useHush(code: string): Hush {
+  useLevel();
   return fine === code ? null : hush();
+}
+
+/** Whether nobody would hear this phone, also if that is how somebody wants it. */
+export function useMute(): boolean {
+  useLevel();
+  return !soundOn() || turnedDown();
 }
 
 export function playWithout(code: string) {

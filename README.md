@@ -54,6 +54,7 @@ The host can change the game length, number of hunters (or leave it on automatic
 
 - **Found by ear.** Every hidden phone squeaks together now and then, and a ring on each screen counts down to the next one. **Hush** keeps your phone quiet once, and hunters have a **Squeak** that sets them all off.
 - **A noise of your own.** Under **Your phone** in the lobby you can swap the squeak for a quack, a meow, a cuckoo, a ringing phone or a robot. Everyone sees whose is whose, so they can hear who it is.
+- **Try every phone.** The host can hear all of them in turn before the game, and sees whose it is. A phone with its sound off says so in the list of players.
 - **Hot and cold.** In the apps, with Bluetooth on, the screen says cold, warm or hot. Bluetooth feels how near somebody is, and not which way.
 - **Hide and seek.** Caught runners join the hunters, or sit out.
 - **Tag.** Whoever is tagged is it. The least time as it wins.

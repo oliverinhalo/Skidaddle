@@ -1600,6 +1600,18 @@ async function indoors() {
   await bob.press('Quack');
   await bob.getByRole('button', { name: 'Quack', pressed: true }).waitFor();
 
+  // One phone after the other, and everybody sees whose it is.
+  for (const page of all) await page.evaluate(() => void (window.notes = []));
+  await ada.press('Try every phone');
+  const turn = (page, name, noise) => page.locator('.players .trying', { hasText: name }).getByText(noise).waitFor();
+  await Promise.all([turn(ada, 'Ada', 'Squeak!'), turn(cat, 'Ada', 'Squeak!')]);
+  await Promise.all([turn(ada, 'Bob', 'Quack!'), turn(bob, 'Bob', 'Quack!')]);
+  await ada.screenshot({ path: `${SHOTS}/indoors-try.png` });
+  await turn(ada, 'Cat', 'Squeak!');
+  await ada.getByText('Did you hear them all?').waitFor();
+  const played = (page) => page.evaluate(() => [1100, 1250].map((n) => window.notes.includes(n)));
+  assert.deepEqual(await Promise.all(all.map(played)), [[true, false], [false, true], [true, false]]);
+
   // Sardines takes three, and only one of them hides.
   await ada.getByRole('button', { name: /^Sardines/ }).click();
   await ada.getByText(/One hides and everyone else looks/).waitFor();
@@ -1682,7 +1694,13 @@ async function indoors() {
 /** Tag in a house: the turn goes from hand to hand, and by itself when nobody is tagged for a minute. Then out again, to the map. */
 async function tag() {
   const { ada, bob, cat, all, places, gather, end } = await house('tag');
+  // Bob has had the sound off since some other game.
+  await bob.context().addInitScript(() => localStorage.getItem('skiddadle.sound') ?? localStorage.setItem('skiddadle.sound', 'false'));
   await gather();
+  await ada.getByText('Nobody would hear Bob’s phone. Its sound is off.').waitFor();
+  await ada.locator('.players li', { hasText: 'Bob' }).getByText('Sound off').waitFor();
+  await bob.press('Turn it on');
+  await ada.getByText('Nobody would hear').waitFor({ state: 'detached' });
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
   await ada.getByRole('button', { name: /^Tag/ }).click();
   await ada.getByRole('button', { name: /More rules/ }).click();
@@ -2793,8 +2811,10 @@ async function admin() {
   const file = `test-results/${download.suggestedFilename()}`;
   await download.saveAs(file);
   const copy = JSON.parse(readFileSync(file, 'utf8'));
-  assert.equal(copy.tables.accounts[0].email, 'boss@example.com');
-  copy.tables.accounts.push({ ...copy.tables.accounts[0], id: 'e'.repeat(32), email: 'back@example.com', name: 'Back Again' });
+  // Other games on this server may have made accounts too.
+  const mine = copy.tables.accounts.find((it) => it.email === 'boss@example.com');
+  assert.ok(mine, 'the copy lacks an account');
+  copy.tables.accounts.push({ ...mine, id: 'e'.repeat(32), email: 'back@example.com', name: 'Back Again' });
   writeFileSync(file, JSON.stringify(copy));
   await boss.getByLabel('Copy to put back').setInputFiles(file);
   await boss.getByText('Put back 1 missing entry.').first().waitFor();

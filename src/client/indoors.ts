@@ -1,4 +1,4 @@
-import type { GameView, Noise, PublicPlayer, Role, StateMsg } from '../shared/protocol';
+import { NOISES, type GameView, type Noise, type PublicPlayer, type Role, type StateMsg } from '../shared/protocol';
 import { type Play, type Settings, playOf } from '../shared/settings';
 import { clock } from './ui/format';
 
@@ -95,6 +95,8 @@ export const SOUNDS_LIKE: Record<Noise, { name: string; does: string; loud: stri
   ring: { name: 'Phone', does: 'rings', loud: 'Ring ring!' },
   robot: { name: 'Robot', does: 'beeps', loud: 'Beep boop!' },
 };
+
+export const noiseOf = (p: Pick<PublicPlayer, 'noise'> | undefined): Noise => p?.noise ?? NOISES[0];
 
 /** When the next squeak is, or null when the game is over before it. */
 export const nextSqueak = ({ nextPing, endsAt }: Pick<GameView, 'nextPing' | 'endsAt'>) => (nextPing < endsAt ? nextPing : null);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { NOISES, type Noise, type Pin, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
+import { NOISES, TRY_EVERY, type Noise, type Pin, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, mayTeam, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import { SITE_NAME } from '../../shared/vars';
@@ -15,7 +15,7 @@ import { Icon } from '../ui/icons';
 import { amReferee } from '../referee';
 import { roughly } from '../roughly';
 import { play } from '../fx';
-import { SOUNDS_LIKE, sideName } from '../indoors';
+import { SOUNDS_LIKE, noiseOf, sideName } from '../indoors';
 import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, loadQr, toast, useClearance } from '../ui/kit';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { BackgroundCard, BackgroundLine } from './Background';
@@ -292,6 +292,30 @@ function YourNoise({ mine }: { mine: Noise }) {
   );
 }
 
+/** Every phone is heard in turn, so that the host finds the one that is turned down. Says whose turn it is. */
+function useTrying(): string | null {
+  const [whose, setWhose] = useState<string | null>(null);
+  useEffect(() => {
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    const clear = () => timers.forEach(clearTimeout);
+    const stop = net.onEvent((e, { you }) => {
+      if (e.kind !== 'try') return;
+      clear();
+      timers = [...e.order, null].map((id, i) => setTimeout(() => {
+        setWhose(id);
+        const { state } = net.get();
+        if (id && id === you.id) play(noiseOf(state?.players.find((p) => p.id === id)));
+        if (!id && state?.you.host) toast('Did you hear them all? Turn up any that you did not.');
+      }, i * TRY_EVERY));
+    });
+    return () => {
+      stop();
+      clear();
+    };
+  }, []);
+  return whose;
+}
+
 /** What each person settles for themselves before a game. */
 export function YourPhone({ state }: { state: StateMsg }) {
   const { game, you, players } = state;
@@ -361,6 +385,7 @@ export function Players({ state }: { state: StateMsg }) {
   const [s, set] = useSettings(game.settings);
   const { teams } = game;
   const { indoors } = s;
+  const trying = useTrying();
   const called = (pin: Pin) => pinName(s, pin);
   const move = (p: PublicPlayer) => (teams?.list.length === 2 ? net.send({ t: 'team', id: p.id, team: 1 - p.team! }) : setMoving(p));
   const row = (p: PublicPlayer) => {
@@ -369,12 +394,13 @@ export function Players({ state }: { state: StateMsg }) {
             p.id === game.hostId && !game.practice && 'Host',
             p.bot ? 'Bot' : !p.online ? 'Offline' : !game.practice && !indoors && p.pin !== 'referee' && p.gps !== 'ok' && (p.gps === 'denied' ? 'Location blocked' : 'Location off'),
             !indoors && p.stops && p.pin !== 'referee' && 'Background use off',
+            indoors && p.mute && p.pin !== 'referee' && 'Sound off',
             p.battery !== null && `Battery ${p.battery}%`,
             game.rounds > 0 && !game.practice && (p.points > 0 || p.pin !== 'referee') && `${p.points} point${p.points === 1 ? '' : 's'}`,
           ].filter(Boolean);
-          const about = notes.length > 0 && <small>{notes.join(', ')}</small>;
+          const about = trying === p.id ? <small className="loud">{SOUNDS_LIKE[noiseOf(p)].loud}</small> : notes.length > 0 && <small>{notes.join(', ')}</small>;
           return (
-          <li key={p.id} className={p.online ? '' : 'away'}>
+          <li key={p.id} className={`${p.online ? '' : 'away'} ${trying === p.id ? 'trying' : ''}`}>
             <i className={`mark ${!teams || p.pin === 'referee' ? p.pin : p.team === teams.hunting ? 'hunter' : 'runner'}`} />
             <span className="who">
               {p.id === you.id
@@ -410,6 +436,7 @@ export function Players({ state }: { state: StateMsg }) {
       </> : <ul className="players">{players.map(row)}</ul>}
       <div className="player-tools">
         {you.host && teams && players.length - referees.length > 2 && <button type="button" className="text-button more" onClick={() => net.send({ t: 'shuffle' })}>Shuffle the teams</button>}
+        {you.host && indoors && players.length > 1 && <button type="button" className="text-button more" disabled={!!trying} onClick={() => net.send({ t: 'try' })}>Try every phone</button>}
         {you.host && !game.practice && <button type="button" className="text-button more" onClick={() => setPicking(true)}>{referees.length ? 'Change the referee' : 'Add a referee'}</button>}
         {you.host && players.some((p) => !p.bot && p.id !== you.id) && (
           <button type="button" className="text-button more" aria-pressed={tidying} onClick={() => setTidying(!tidying)}>{tidying ? 'Done' : 'Remove someone'}</button>
