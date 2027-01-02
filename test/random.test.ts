@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
-import { type ClientMsg, type GameEvent, SAYINGS, type StateMsg, isReferee } from '../src/shared/protocol';
+import { type ClientMsg, type GameEvent, OBJECTIVE_RANGE, SAYINGS, type StateMsg, isReferee } from '../src/shared/protocol';
 import { ASKS, ASKS_EACH } from '../src/shared/questions';
 import { DEFAULTS, PLAYS, RANGES, type Settings, infectionOn, rescueOn, vipOn } from '../src/shared/settings';
 
@@ -210,6 +210,10 @@ function sense(game: Game, now: number) {
     if (!count('hunter') || !count('runner')) throw new Error('nobody is left on one side');
     if (play === 'tag' && d.players.some((p) => game.tookPart(p) && !p.it)) throw new Error('nobody counts how long someone was it');
     if ((play === 'tag' || play === 'sardines') && d.players.some((p) => p.role === 'out' && p.caughtHow === 'tag')) throw new Error(`out in ${play}`);
+    const spots = d.objectives?.open ?? [];
+    if (d.objectives && !spots.length) throw new Error('there are objectives left, and none to go to');
+    // To the nearest metre, because they are rounded.
+    for (const a of spots) for (const b of spots) if (a !== b && distance(a, b) < 2 * OBJECTIVE_RANGE - 1) throw new Error(`two objectives ${distance(a, b)} m apart`);
     if (!vipOn(d.settings) && d.vip) throw new Error('a VIP in a game without one');
     if (d.vip && game.player(d.vip)?.role !== 'runner') throw new Error('the VIP is not running');
     for (const c of d.claims) {

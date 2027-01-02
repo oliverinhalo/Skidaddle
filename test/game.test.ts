@@ -1320,6 +1320,28 @@ describe('objectives', () => {
     expect(game.d.objectives!.taken).toBe(1);
   });
 
+  it('opens fewer in a small zone, so that nobody stands in two at once', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      game = new Game(Game.create('BCDFG', 'key', false, now), seeded(seed * 1e9));
+      [ada, bob] = ['Ada', 'Bob'].map((name, i) => game.join(name, i ? undefined : 'key', now));
+      send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 50 } });
+      send(ada, { t: 'settings', patch: { duration: 12, objectives: 12, shrinks: 4, headStart: 0 } });
+      send(ada, { t: 'pin', id: ada.id, pin: 'hunter' });
+      send(ada, { t: 'start' });
+      let taken = 0;
+      for (let s = 0; s < 400 && game.running; s++) {
+        go(ada, at(45));
+        go(bob, open()[0]);
+        wait(1);
+        if (!game.running) break;
+        expect(open().length).toBeGreaterThan(0);
+        for (const a of open()) for (const b of open()) if (a !== b) expect(distance(a, b)).toBeGreaterThan(49);
+        taken = game.d.objectives!.taken;
+      }
+      expect(taken).toBeGreaterThan(5);
+    }
+  });
+
   it('never opens one under the feet of a runner, who would be found there', () => {
     /** The same game each time, but for where Cat hides. */
     const opens = (hides: LatLng) => {
