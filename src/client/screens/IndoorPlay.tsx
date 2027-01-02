@@ -20,7 +20,7 @@ import { Digits, HoldButton, IconButton, Sheet, arrive, toast } from '../ui/kit'
 import { speak } from '../voice';
 import { CatchSheet, ClaimSheets, FreeSheet, catchWords } from './Catching';
 import { HouseRules } from './HouseRules';
-import { Latecomer } from './Latecomer';
+import { Latecomer, Returned } from './Latecomer';
 import { SaveToggle } from './Lobby';
 import { LastSeconds, Menu, NoHelp, PausePanel, Pocket, Power, RoleReveal, useWaits } from './Play';
 import { Asks, PocketTalk, TalkKey, TalkSheet, TalkTools } from './Talk';
@@ -166,6 +166,7 @@ export function IndoorPlay({ state }: { state: StateMsg }) {
 
       <div ref={panel} className="panel play">
         <Asks state={state} />
+        <Returned state={state} />
         <Latecomer state={state} />
         {pause ? <>
           <TalkKey state={state} />

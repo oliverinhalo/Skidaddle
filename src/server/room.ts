@@ -388,12 +388,27 @@ export class GameRoom extends DurableObject<Env> {
       }, ws);
     } else if (m.t === 'join') {
       this.apply(() => {
-        const p = game.join(m.name, m.hostKey, now);
+        const p = (accountId && game.backAs(m.name, (id) => this.accountPlayers[id] === accountId, now)) || game.join(m.name, m.hostKey, now);
         if (accountId) this.hasAccount(p.id, accountId);
         ws.serializeAttachment({ id: p.id, accountId: accountId });
         this.send(ws, { t: 'welcome', id: p.id, token: p.token });
         this.sendLines(ws, p);
       }, ws);
+    }
+  }
+
+  /** Somebody new turned out to be who was here before. Their phone takes that from the same message as when it comes back. */
+  private goOnAs(id: string, was: string) {
+    const p = this.game!.player(was);
+    if (!p) return;
+    this.endTalk(id);
+    const accountId = this.accountPlayers[id];
+    if (accountId && !this.accountPlayers[was]) this.hasAccount(was, accountId);
+    for (const [ws, owner] of this.sockets()) {
+      if (owner !== id) continue;
+      ws.serializeAttachment({ id: was, accountId: this.accountPlayers[was] ?? null });
+      this.send(ws, { t: 'welcome', id: was, token: p.token, got: p.got ?? 0 });
+      this.sendLines(ws, p);
     }
   }
 
@@ -573,6 +588,7 @@ export class GameRoom extends DurableObject<Env> {
       game.clearTracks = false;
       this.ctx.storage.sql.exec('DELETE FROM trail');
     }
+    for (const { id, was } of game.returned.splice(0)) this.goOnAs(id, was);
     this.checkTalks();
     if (game.dirty || game.fresh.size || game.outbox.length || game.post.length) this.tellSoon();
     if (game.notices.length) this.ctx.waitUntil(this.notify(game.notices.splice(0)).catch((e) => console.error('No notifications went out.', e)));

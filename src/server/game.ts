@@ -196,6 +196,8 @@ export interface Player {
   points: number;
   /** Rounds started as a hunter, so that everyone gets a turn. */
   hunts: number;
+  /** Who already had the name they asked for. Most likely that is them, on another phone. */
+  like?: string;
   /** Chose to go, or was removed, rather than just losing signal. */
   left?: boolean;
   /** Nothing heard of where they are for a while. */
@@ -354,6 +356,8 @@ export class Game {
   post: { to: string; line: Line }[] = [];
   /** For browsers that do not have the page open. */
   notices: Notice[] = [];
+  /** Whoever came back as who they were before, so that the line to their phone goes on as that. */
+  returned: { id: string; was: string }[] = [];
   /** Players who need a fresh state when nobody else does. */
   fresh = new Set<string>();
   tracks: Step[] = [];
@@ -571,7 +575,59 @@ export class Game {
   // ---- joining and leaving -------------------------------------------------
 
   join(name: string, hostKey: string | undefined, now: number): Player {
-    return this.enter(this.newPlayer(this.freeName(cleanName(name)), false), hostKey, now);
+    const asked = cleanName(name);
+    const p = this.newPlayer(this.freeName(asked), false);
+    if (!this.d.practice) p.like = this.named(asked)?.id;
+    return this.enter(p, hostKey, now);
+  }
+
+  private named = (name: string) => this.d.players.find((p) => !p.bot && !p.left && p.name.toLowerCase() === name.toLowerCase());
+
+  /** Somebody with an account comes in on another phone under the name they have here, while the one they had is gone. */
+  backAs(name: string, mine: (id: string) => boolean, now: number): Player | null {
+    const asked = cleanName(name);
+    const here = this.named(asked);
+    // Cleared away after a round, because their phone was off.
+    const asleep = !here && this.d.away.find((a) => mine(a.id) && a.name.toLowerCase() === asked.toLowerCase());
+    const old = asleep ? this.comeBack(asleep.token, now) : here && mine(here.id) && !here.online ? here : null;
+    if (!old) return null;
+    this.changePhone(old, this.newPlayer('', false), now);
+    return old;
+  }
+
+  private alike() {
+    const alike = this.d.players.flatMap((p) => {
+      const old = this.before(p);
+      return old ? [{ id: p.id, was: old.id }] : [];
+    });
+    return alike.length ? { alike } : null;
+  }
+
+  /** Who somebody new probably is. Only for as long as that one is gone, and they have no side of their own yet. */
+  private before(p: Player): Player | null {
+    const fresh = this.d.phase === 'lobby' || (this.running && p.role === 'out' && p.startRole === 'out' && !this.referee(p));
+    const old = p.like && p.online && fresh ? this.player(p.like) : null;
+    return old && !old.online && !old.left ? old : null;
+  }
+
+  /** They go on as who they were: the same side, points and code. */
+  private comeBackAs(p: Player, old: Player, now: number) {
+    const { d } = this;
+    d.players = d.players.filter((q) => q !== p);
+    this.offFloor(p.id);
+    if (d.hostId === p.id) d.hostId = old.id;
+    for (const l of d.lines) {
+      if (l.from === p.id) l.from = old.id;
+      l.for = l.for?.map((id) => (id === p.id ? old.id : id)) ?? null;
+    }
+    this.returned.push({ id: p.id, was: old.id });
+    this.changePhone(old, p, now);
+  }
+
+  /** What belongs to a phone and not to a person, its key above all: the old one does not get back in with the one it had. */
+  private changePhone(old: Player, { token, got, gps, battery, stops, mute, witness, push }: Player, now: number) {
+    Object.assign(old, { token, got, gps, battery, stops, mute, witness, push: push ?? old.push });
+    this.setOnline(old.id, true, now);
   }
 
   /** Lets someone back in who was asleep when the last round was cleared away. */
@@ -915,6 +971,15 @@ export class Game {
         host();
         if (m.id === id) return;
         return this.leave(m.id, now);
+      case 'same': {
+        host();
+        const q = this.player(m.id);
+        const old = q && this.before(q);
+        if (!old) return;
+        if (m.yes === true) this.comeBackAs(q, old, now);
+        else delete q.like;
+        break;
+      }
       case 'role': {
         host();
         const q = this.player(m.id);
@@ -1421,7 +1486,11 @@ export class Game {
 
   /** The same for everyone up to the last 8 digits, so that a phone can listen for all of them as one. */
   private newBeacon(p: Player) {
-    return this.d.beacons + (this.d.players.indexOf(p) + 1).toString(16).padStart(8, '0');
+    // Whoever came back on another phone is no longer on the list twice, so a place on it can have been somebody else's.
+    for (let n = this.d.players.indexOf(p) + 1; ; n++) {
+      const beacon = this.d.beacons + n.toString(16).padStart(8, '0');
+      if (!this.d.players.some((q) => q !== p && q.beacon === beacon)) return beacon;
+    }
   }
 
   private freeTag() {
@@ -3061,6 +3130,7 @@ export class Game {
         thaw: this.thawFor(viewer),
         saved: this.savedFor(viewer),
         reminded: !!viewer.push,
+        ...(d.hostId === viewer.id && this.alike()),
       },
       players: d.players.map((p): PublicPlayer => ({
         id: p.id,

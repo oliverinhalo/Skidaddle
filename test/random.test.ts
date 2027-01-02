@@ -31,7 +31,7 @@ type Dice = ReturnType<typeof dice>;
 const junk = (d: Dice) => d.pick<unknown>([null, undefined, NaN, -1, 1e308, '', 'x'.repeat(5000), [], {}, true, '__proto__', { lat: 'a', lng: null }, { lat: 1e9, lng: 1e9 }, [[]]]);
 
 const KINDS = [
-  'leave', 'name', 'gps', 'battery', 'stops', 'loc', 'trail', 'settings', 'zone', 'pin', 'role', 'team', 'shuffle', 'hunting', 'teamName', 'kick', 'bots',
+  'leave', 'name', 'gps', 'battery', 'stops', 'loc', 'trail', 'settings', 'zone', 'pin', 'role', 'team', 'shuffle', 'hunting', 'teamName', 'kick', 'same', 'bots',
   'start', 'end', 'again', 'pause', 'ok', 'carryOn', 'catch', 'caught', 'claim', 'answer', 'judge', 'witness', 'heard', 'ghost', 'decoy', 'scan', 'say',
   'mark', 'text', 'ask', 'grant', 'free', 'noise', 'mute', 'try', 'houseRules', 'meet', 'remind', 'question',
 ] as const;
@@ -57,6 +57,8 @@ function move(d: Dice, game: Game, p: Player, near: () => LatLng): ClientMsg {
     const yes = d.chance(0.5);
     return claim.judge === p.id ? { t: 'judge', by: claim.by, id: claim.id, yes } : { t: 'answer', by: claim.by, yes };
   }
+  const back = p.id === game.d.hostId && game.d.players.find((q) => q.like);
+  if (back && d.chance(0.5)) return { t: 'same', id: back.id, yes: d.chance(0.8) };
   switch (d.upTo(24)) {
     case 0: return { t: 'claim', id: other.id };
     case 1: return { t: 'catch', tag: d.chance(0.6) ? other.tag : String(d.upTo(10000)).padStart(4, '0') };
@@ -325,6 +327,14 @@ function play(seed: number) {
           if (d.chance(0.12) && game.player(p.id)) act(p, move(d, game, p, near));
         }
         if (d.chance(0.003) && game.d.players.length < 12) game.setOnline(game.join(d.pick(['Ivy', 'Jon', 'Bob']), undefined, now).id, true, now);
+        // Somebody's phone dies, and they are back on another one.
+        if (d.chance(0.006) && game.d.players.length < 12) {
+          const gone = d.pick(people());
+          game.setOnline(gone.id, false, now);
+          game.setOnline(game.join(gone.name, undefined, now).id, true, now);
+        }
+        if (new Set(game.d.players.map((p) => p.beacon || p.id)).size < game.d.players.length) throw new Error('two phones sound the same');
+        game.returned = [];
         game.advance(now);
         hear();
         check();

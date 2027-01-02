@@ -109,6 +109,23 @@ export default async function teams() {
   await ada.press('Let Fay watch');
   await ada.getByText('Fay came late').waitFor({ state: 'detached' });
 
+  // Eve's battery dies, and they go on with another phone: the same side, without a second Eve on the list.
+  await eve.context().close();
+  const other = await phone('teams-eve-again', { at: metres(0, 20) });
+  await other.goto(`${SITE}/${code}`);
+  await other.getByLabel('Your name').fill('Eve');
+  await other.press('Join game');
+  const returned = ada.getByRole('group', { name: 'Is Eve 2 the same person as Eve?' });
+  await returned.waitFor();
+  assert.equal(await ada.getByText('Eve 2 came late').count(), 0, 'the host was asked two things at once');
+  await ada.screenshot({ path: `${SHOTS}/came-back.png` });
+  await returned.getByRole('button', { name: 'Yes' }).click();
+  await other.locator('.reveal').getByText(/^You are with Blue\./).waitFor();
+  await returned.waitFor({ state: 'detached' });
+  await ada.locator('.pip-hunter').getByText('Eve', { exact: true }).waitFor();
+  // Once the news that somebody joined has gone by, there is only one Eve left.
+  await ada.getByText('Eve 2').waitFor({ state: 'detached' });
+
   const grab = async (page) => {
     await page.press('Caught?');
     const tag = await page.locator('.tag-code').textContent();
