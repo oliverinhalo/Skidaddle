@@ -1129,7 +1129,7 @@ async function rescue() {
   await cat.getByText('Bob: Hunter near me').waitFor();
   assert.equal(await ada.getByText('Bob: Hunter near me').count(), 0, 'the hunter heard a caught runner');
 
-  await cat.getByRole('button', { name: /^B Set Bob free/ }).waitFor();
+  await cat.getByRole('button', { name: /^Set Bob free/ }).waitFor();
   await cat.locator('.pip-waiting b').waitFor();
   await ada.locator('.pip-waiting b').waitFor();
   await cat.press('Compass');
@@ -1295,7 +1295,7 @@ async function teams() {
   await cat.locator('.side-chip').getByText('Watching').waitFor();
   await grab(bob);
   await bob.getByRole('heading', { name: 'Stay where you are' }).waitFor();
-  await dan.getByRole('button', { name: /^B Set Bob free/ }).waitFor();
+  await dan.getByRole('button', { name: /^Set Bob free/ }).waitFor();
   await grab(dan);
 
   await cat.getByRole('heading', { name: 'Hunters win' }).waitFor();
@@ -2497,10 +2497,11 @@ async function patchy() {
   await bob.getByText(/^Hunter, \d:\d\d ago$/).waitFor();
   await bob.screenshot({ path: `${SHOTS}/patchy-none.png` });
   assert.equal(await ada.locator('dialog').count(), 0);
+  // Both at once: what he wrote is only on Cat's screen for a few seconds.
+  const arrives = Promise.all([ada.getByText('Bob needs help').first().waitFor({ timeout: 30_000 }), cat.getByText('At the old oak').first().waitFor({ timeout: 30_000 })]);
   line.dead = false;
   line.delay = 0;
-  await ada.getByText('Bob needs help').first().waitFor({ timeout: 30_000 });
-  await cat.getByText('At the old oak').first().waitFor();
+  await arrives;
   await band.waitFor({ state: 'detached' });
   await bob.press('I am OK now');
   await ada.press('Carry on');

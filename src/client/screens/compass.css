@@ -30,9 +30,9 @@
 .aim-drop.lined .ahead { background: var(--ink); }
 .middle { position: absolute; inset: 0; margin: auto; width: calc(var(--unit) * 22); height: calc(var(--unit) * 22); background: linear-gradient(var(--soft), var(--soft)) center / 100% 1.5px no-repeat, linear-gradient(var(--soft), var(--soft)) center / 1.5px 100% no-repeat; opacity: 0.6; }
 .reading { grid-row: 3; min-width: 0; padding: 0 var(--gap); display: grid; justify-items: start; line-height: 1.2; }
-.who { max-width: 100%; display: flex; align-items: baseline; gap: var(--s2); font-size: var(--t-body); font-weight: 600; }
-.who > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.who small { flex: none; color: var(--soft); font-size: var(--t-note); font-weight: 400; font-variant-numeric: tabular-nums; }
+.reading .who { max-width: 100%; display: flex; align-items: baseline; gap: var(--s2); font-size: var(--t-body); font-weight: 600; }
+.reading .who > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reading .who small { flex: none; color: var(--soft); font-size: var(--t-note); font-weight: 400; font-variant-numeric: tabular-nums; }
 .reading b { font-family: var(--wide); font-size: min(4.25rem, 20vw); font-weight: 800; font-stretch: 80%; line-height: 1; letter-spacing: -0.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .which { color: var(--soft); font-size: var(--t-head); font-weight: 500; }
 /* With nobody to talk to, that corner is free, and the words go down next to the buttons. */
@@ -61,8 +61,8 @@
 @container compass (max-height: 400px) {
   .compass .reading, .compass:not(:has(~ .talk-row)) .reading { grid-row: 3; margin-right: 0; padding: 0 var(--gap); grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s3); align-items: center; }
   .reading b { grid-area: 1 / 1 / span 2; font-size: min(2.5rem, 13vw); }
-  .who { align-self: end; font-size: var(--t-note); }
-  .who small { font-size: var(--t-small); }
+  .reading .who { align-self: end; font-size: var(--t-note); }
+  .reading .who small { font-size: var(--t-small); }
   .which { align-self: start; font-size: var(--t-note); }
 }
 

@@ -29,7 +29,7 @@
 /* How long each lasted. The name and the time say it, and the bar lets you compare. */
 .lasted { display: grid; gap: var(--s4); margin-top: var(--s3); }
 .lasted li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s3); align-items: baseline; }
-.lasted b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.lasted b { overflow-wrap: anywhere; font-weight: 400; }
 .lasted .mine b { font-weight: 700; }
 .lasted span { font-weight: 600; font-variant-numeric: tabular-nums; }
 .lasted li > i { grid-column: 1 / -1; height: 10px; margin-top: 6px; border-radius: 2px 5px 5px 2px; background: var(--well); overflow: hidden; }
@@ -76,16 +76,17 @@
 
 /* Who is where. Names run on, so that twenty of them still fit. */
 .groups { display: grid; gap: var(--s2); }
-.groups > div { display: grid; grid-template-columns: minmax(6.4em, auto) minmax(0, 1fr); gap: var(--s3); align-items: baseline; }
+/* A heading stands beside its names, and over them when the letters are large. */
+.groups > div { display: flex; flex-wrap: wrap; gap: 0 var(--s3); align-items: baseline; }
 .groups > div + div { padding-top: var(--s2); border-top: 1px solid var(--line); }
-.groups dt { color: var(--soft); font-size: var(--t-note); }
+.groups dt { flex: none; min-width: 6.9em; color: var(--soft); font-size: var(--t-note); }
 .is-warm .groups dt, .is-hot .groups dt { color: inherit; }
-.groups dd { display: flex; flex-wrap: wrap; gap: 0 var(--s4); margin: 0; }
+.groups dd { flex: 1 1 10em; display: flex; flex-wrap: wrap; gap: 0 var(--s4); margin: 0; }
 .groups dd span { display: inline-flex; align-items: center; gap: var(--s2); min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .groups .mark { width: 13px; height: 13px; }
 .groups .mine, .ranking .mine b { font-weight: 700; }
 
-.ranking { display: grid; }
+.ranking { display: grid; grid-template-columns: minmax(0, 1fr); }
 .ranking li { display: flex; align-items: center; gap: var(--s3); min-height: 44px; }
 .ranking li + li { border-top: 1px solid var(--line); }
 .ranking b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
@@ -110,7 +111,7 @@
   .ring { grid-row: 1 / span 3; width: min(26vw, 50dvh); }
   .inside.frozen { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
   .inside-how { text-align: left; }
-  .groups > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .groups > div { display: block; }
 }
 @media (max-height: 640px) and (max-width: 599px) {
   .inside { gap: var(--s4); padding-top: calc(var(--hud) + var(--s3)); padding-bottom: calc(var(--deck) + 62px); }

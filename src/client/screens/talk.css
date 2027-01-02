@@ -11,7 +11,7 @@
 .talk [data-brief] .to { display: none; }
 .talk-mic { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: var(--act); color: var(--on-act); }
 .talk-key.small .talk:not(.on) .talk-mic { width: auto; height: 24px; background: none; color: inherit; }
-.talk-key.small .talk > small { color: inherit; line-height: 1.2; }
+.talk-key.small .talk > small { color: inherit; font-size: min(0.75rem, 13px); line-height: 1.2; }
 /* While it is held it covers the whole row, in the colour of whoever can hear. Nothing else there can be pressed by then. */
 .talk-key.small .talk.on { position: absolute; z-index: 2; inset: 0; width: auto; display: flex; gap: var(--s3); padding: 6px var(--s3) 6px 8px; font-size: inherit; animation: open-out 0.2s var(--out); }
 @keyframes open-out { from { clip-path: inset(0 calc(100% - 60px) 0 0 round 18px); } to { clip-path: inset(0 round 18px); } }

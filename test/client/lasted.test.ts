@@ -4,7 +4,7 @@ import type { Play } from '../../src/shared/settings';
 
 vi.hoisted(() => vi.stubGlobal('navigator', { language: 'en-GB' }));
 vi.mock('../../src/client/net', () => ({ net: {} }));
-const { lasted } = await import('../../src/client/lasted');
+const { lasted, together } = await import('../../src/client/lasted');
 
 const player = (id: string, startRole: 'hunter' | 'runner' | 'out', more: Partial<PublicPlayer> = {}) =>
   ({ id, name: id, startRole, caughtAt: null, catches: 0, ...more }) as PublicPlayer;
@@ -30,6 +30,13 @@ describe('how long everyone lasted', () => {
 
   it('puts the least time as it first in tag, and nobody who only watched', () => {
     expect(words(state('tag', [player('Ann', 'runner', { it: { time: 60_000, since: null } }), player('Bob', 'hunter', { it: { time: 5000, since: null } }), player('Dan', 'out')]))).toEqual(['Bob 0:05 0.05', 'Ann 1:00 0.60']);
+  });
+
+  it('puts a crowd that got away on one line, and you on your own', () => {
+    const many = ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay'].map((id) => player(id, 'runner'));
+    const bars = lasted(state('hide', [...many, player('Gus', 'runner', { caughtAt: 11_000 })]), replay());
+    expect(together(bars, 'Bob').map((b) => `${b.name}: ${b.words}`)).toEqual(['Ann, Cat, Dan and 2 others: Got away', 'Bob: Got away', 'Gus: 0:10']);
+    expect(together(bars.slice(0, 3), 'Zed')).toEqual(bars.slice(0, 3));
   });
 
   it('says when each found the first one in sardines', () => {

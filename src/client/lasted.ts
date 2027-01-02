@@ -1,4 +1,5 @@
 import type { PublicPlayer, Replay, StateMsg } from '../shared/protocol';
+import { listed } from './listed';
 import { clock } from './ui/format';
 
 export interface Lasted {
@@ -45,4 +46,16 @@ export function lasted({ game, players }: Pick<StateMsg, 'game' | 'players'>, re
     const away = p.caughtAt === null && game.winner === 'runners';
     return bar(p, 'runner', Math.max(0, until - from - frozen), away && !frozen ? 'Got away' : undefined);
   }).sort((a, b) => b.ms - a.ms));
+}
+
+/** Row after row of the same says no more than one of them. Who it is about keeps their own. */
+export function together(bars: Lasted[], you: string): Lasted[] {
+  const same = (a: Lasted, b: Lasted) => a.words === b.words && a.side === b.side && a.share === b.share;
+  return bars.flatMap((b) => {
+    if (b.id === you) return [b];
+    const all = bars.filter((other) => other.id !== you && same(other, b));
+    if (all.length < 4) return [b];
+    const more = all.length - 3;
+    return all[0] === b ? [{ ...b, name: listed([...all.slice(0, 3).map((other) => other.name), `${more} ${more === 1 ? 'other' : 'others'}`]) }] : [];
+  });
 }

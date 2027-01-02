@@ -39,7 +39,7 @@
 
 /* ---- lobby ---- */
 .practice-title { font-size: var(--t-title); padding: var(--s5) 0 0; }
-.lobby-head { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--s3); padding-top: var(--s4); margin-bottom: calc(var(--s3) * -1); }
+.lobby-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s3); padding-top: var(--s4); margin-bottom: calc(var(--s3) * -1); }
 .lobby-head .button { min-height: 52px; padding: 0 var(--gap); }
 .big-code { display: flex; align-items: center; gap: 0.06em; min-height: 56px; margin-left: -2px; font-family: var(--wide); font-size: min(2.75rem, 13vw); font-weight: 860; font-stretch: 78%; line-height: 1; letter-spacing: 0; }
 .big-code .icon { margin-left: var(--s3); color: var(--soft); }
@@ -194,7 +194,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 .badges { display: flex; flex-wrap: wrap; column-gap: var(--s3); }
 .badges i { font-style: normal; font-size: var(--t-small); font-weight: 600; }
 .results .start-bar { grid-template-columns: 1fr auto; align-items: center; }
-.results .start-bar p { text-align: left; }
+.results .start-bar p { font-size: min(var(--t-note), 4.4vw); text-align: left; }
 .results .start-bar .slab + .button { min-height: 54px; }
 
 /* ---- sheets ---- */
