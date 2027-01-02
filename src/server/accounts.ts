@@ -455,6 +455,15 @@ export class AccountStore extends DurableObject<Env> {
     return true;
   }
 
+  /** Made up once, and the same ever after. */
+  async salt(): Promise<string> {
+    const made = await this.ctx.storage.get<string>('salt');
+    if (made) return made;
+    const fresh = crypto.randomUUID();
+    await this.ctx.storage.put('salt', fresh);
+    return fresh;
+  }
+
   /** Which of these accounts are there no more. */
   gone(ids: string[]): string[] {
     return ids.filter((id) => !this.ctx.storage.sql.exec('SELECT id FROM accounts WHERE id = ?', id).toArray().length);

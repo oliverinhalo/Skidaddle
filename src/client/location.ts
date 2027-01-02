@@ -21,6 +21,8 @@ export interface Me extends LatLng {
 interface Snapshot {
   gps: Gps | 'asking';
   me: Me | null;
+  /** They have allowed it before, so for a moment there is nothing to ask of them. */
+  quiet: boolean;
 }
 
 const SEND_EVERY = 2000;
@@ -37,7 +39,7 @@ const WALK_SPEED = 4;
  * app sets for the length of a game and no longer.
  */
 class Locator {
-  private snap: Snapshot = { gps: 'none', me: null };
+  private snap: Snapshot = { gps: 'none', me: null, quiet: false };
   private subs = new Set<() => void>();
   private stopWatch: (() => void) | null = null;
   private sharing = false;
@@ -82,12 +84,18 @@ class Locator {
   /** Resumes quietly when permission was already given; never prompts on its own. */
   async resume() {
     if (this.stopWatch || native) return;
+    this.update({ quiet: true });
+    const ask = () => this.update({ quiet: false });
     try {
       const p = await navigator.permissions.query({ name: 'geolocation' });
-      if (p.state === 'granted') void this.start();
+      if (p.state === 'granted') {
+        void this.start();
+        return void setTimeout(ask, 5000);
+      }
     } catch {
       // Older Safari cannot say. The button is still there.
     }
+    ask();
   }
 
   async start(): Promise<void> {

@@ -26,7 +26,7 @@
 
 /* The result fills the top, edge to edge. */
 .page.results > .leaf { gap: var(--s5); }
-.page .verdict { display: grid; align-content: end; min-height: min(40dvh, 340px); margin: 0 calc(50% - 50cqw); padding: calc(var(--top) + var(--s5)) max(var(--gap), calc(50cqw - 310px + var(--gap))) var(--s5); border-radius: 0 0 var(--r-sheet) var(--r-sheet); }
+.page .verdict { display: grid; align-content: end; min-height: min(40dvh, 340px); margin: 0 calc(50% - 50cqw); padding: calc(var(--top) + var(--s5)) max(var(--gap), calc(50cqw - 310px + var(--gap))) var(--s5); border-radius: 0 0 var(--r-sheet) var(--r-sheet); corner-shape: var(--corner); }
 .page { container-type: inline-size; }
 .page .verdict small { color: inherit; font-size: var(--t-note); font-weight: 600; }
 .page .verdict h1 { margin-top: var(--s2); font-size: min(4.5rem, 17cqi); overflow-wrap: anywhere; }
@@ -97,7 +97,7 @@
 .ranking li { display: flex; align-items: center; gap: var(--s3); min-height: 44px; }
 .ranking li + li { border-top: 1px solid var(--line); }
 .ranking b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
-.ranking em { padding: 2px var(--s3); border-radius: var(--r-small); background: var(--hunter); color: var(--on-hunter); font-style: normal; font-size: var(--t-note); font-weight: 700; }
+.ranking em { padding: 2px var(--s3); border-radius: var(--r-small); corner-shape: var(--corner); background: var(--hunter); color: var(--on-hunter); font-style: normal; font-size: var(--t-note); font-weight: 700; }
 .ranking span { min-width: 3.2em; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Read at arm's length, by a friend in a hurry. */

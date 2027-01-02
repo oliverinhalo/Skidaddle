@@ -5,6 +5,7 @@ import { rescueOn, vipOn } from '../../shared/settings';
 import { baseRing, zoneRing, zoneStateAt } from '../../shared/zone';
 import { useBack } from '../back';
 import { useKept } from '../history';
+import { useKey } from '../keys';
 import { fateOf, logLines } from '../log';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { type Moment, chaseAt, closeUp, momentsOf } from '../moments';
@@ -133,6 +134,13 @@ export function Results({ map, state, onKeep }: { map: MapEngine; state: StateMs
     if (homing) follow();
     setHoming(false);
   };
+  const toggle = () => {
+    stopHoming();
+    if (at >= 1) setAt(0);
+    if (!playing) follow();
+    setPlaying(!playing);
+  };
+  useKey(' ', toggle, { on: !!replay });
   useEffect(() => {
     if (!back || !homing) return;
     stopHoming();
@@ -231,12 +239,7 @@ export function Results({ map, state, onKeep }: { map: MapEngine; state: StateMs
       )}
       {tookPart ? <>
         <div className="replay">
-          <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause replay' : 'Play replay'} onClick={() => {
-            stopHoming();
-            if (at >= 1) setAt(0);
-            if (!playing) follow();
-            setPlaying(!playing);
-          }} />
+          <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause replay' : 'Play replay'} keyName="Space" onClick={toggle} />
           <div className="scrub">
           <span className="ticks" aria-hidden="true">{moments.map((m) => <i key={m.kind} style={{ left: `${((m.at - game.startedAt) / span) * 100}%` }} />)}</span>
           <input type="range" min={0} max={1000} value={Math.round(at * 1000)} aria-label="Replay position"

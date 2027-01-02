@@ -19,7 +19,7 @@
 .rivals .none { color: var(--soft); font-weight: 400; }
 
 .past-when { margin-top: calc(var(--s4) * -1); color: var(--soft); }
-.past-way { display: block; width: 100%; max-height: 40dvh; border-radius: var(--r-card); background: var(--well); fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.past-way { display: block; width: 100%; max-height: 40dvh; border-radius: var(--r-card); corner-shape: var(--corner); background: var(--well); fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .past-way .ring { fill: var(--paper); stroke: var(--course); stroke-width: 2; }
 .past-way .off { fill: var(--course); fill-opacity: 0.14; stroke: var(--course); stroke-width: 1; }
 .past-way .way { stroke: var(--ink); stroke-width: 2; }

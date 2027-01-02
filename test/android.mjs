@@ -123,6 +123,8 @@ async function play() {
   adb('install', '-r', '-g', process.argv[2]);
   sh('settings put secure location_mode 3; input keyevent 82');
   stand(0, 0);
+  // Going back with a finger from the edge, as on any new phone.
+  sh('cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural');
   // Not on a charger, or it would never be as sleepy as a phone in a pocket. New phones start their screens again then.
   sh('dumpsys battery unplug');
   await settle();
@@ -200,6 +202,26 @@ async function play() {
   await sleep(1000);
   shot('game');
 
+  await part('back', async () => {
+    const [wide, high] = sh('wm size').match(/(\d+)x(\d+)\s*$/).slice(1).map(Number);
+    await ada.press('Menu');
+    await ada.shows('dialog.sheet');
+    await sleep(1000);
+    // Slowly, so that there is time to look.
+    const finger = spawn('adb', ['shell', `input swipe 2 ${Math.round(high / 2)} ${Math.round(wide * 0.6)} ${Math.round(high / 2)} 5000`], { stdio: 'ignore' });
+    const lifted = new Promise((done) => finger.once('exit', done));
+    await until('the menu follows the finger that goes back', () => ada.run(() => new DOMMatrix(getComputedStyle(document.querySelector('dialog.sheet')).transform).m42 > 20), 5000);
+    shot('back');
+    await lifted;
+    await ada.hides('dialog.sheet');
+    await ada.press('Menu');
+    await ada.shows('dialog.sheet');
+    sh('input keyevent 4');
+    await ada.hides('dialog.sheet');
+    assert.ok(await ada.sees('.side-chip'), 'back took her out of the game');
+    console.log('ok   back closes the menu, by finger and by button');
+  });
+
   const awake = () => sh('dumpsys power').includes('mWakefulness=Awake');
   await part('pocket', async () => {
     sh('input keyevent 223');
@@ -272,6 +294,17 @@ async function play() {
     await until('everyone sees the battery is low', () => bob.player('Ada').battery === 14);
     sh('dumpsys battery set level 80');
     await until('and that it is not any more', () => bob.player('Ada').battery === null);
+  });
+
+  await part('leaving', async () => {
+    const back = () => sh('input keyevent 4');
+    if (await ada.sees('dialog.sheet')) back();
+    await ada.hides('dialog.sheet');
+    back();
+    await ada.shows('.home');
+    await sleep(1500);
+    back();
+    await until('back on the first screen leaves the app', () => !/mCurrentFocus=.*app\.skiddadle/.test(sh('dumpsys window')));
   });
 }
 

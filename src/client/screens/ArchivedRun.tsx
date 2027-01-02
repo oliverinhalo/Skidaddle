@@ -7,6 +7,7 @@ import { lasted } from '../lasted';
 import { headline, logLines } from '../log';
 import { chaseAt } from '../moments';
 import { MapEngine, type Pip, type Trail } from '../map/engine';
+import { useKey } from '../keys';
 import { clock } from '../ui/format';
 import { IconButton, Sheet } from '../ui/kit';
 import { useTheme } from '../ui/theme';
@@ -108,14 +109,16 @@ function Chase({ run, onClose }: Props) {
     return () => cancelAnimationFrame(frame);
   }, [playing]);
 
+  const toggle = () => {
+    if (at >= 1) setAt(0);
+    setPlaying(!playing);
+  };
+  useKey(' ', toggle, { inside: true });
   return (
     <Sheet title="Past run replay" onClose={onClose} className="archived-run">
       <div ref={box} className="archive-map" role="img" aria-label="Map replay of the saved run" />
       <div className="replay">
-        <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause replay' : 'Play replay'} onClick={() => {
-          if (at >= 1) setAt(0);
-          setPlaying(!playing);
-        }} />
+        <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause replay' : 'Play replay'} keyName="Space" onClick={toggle} />
         <div className="scrub">
           <input type="range" min={0} max={1000} value={Math.round(at * 1000)} aria-label="Replay position"
             aria-valuetext={clock(at * span)} onChange={(e) => {

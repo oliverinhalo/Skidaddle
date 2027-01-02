@@ -99,10 +99,17 @@ export function lastGame(): (SavedZone & { settings: Settings }) | null {
 export const renameZone = (zone: Zone, name: string) =>
   save(savedZones().map((s) => (sameZone(s.zone, zone) ? { zone: s.zone, name: tidyName(name) } : s)));
 
-/** Gone means gone: the lobby does not offer it as the last game either. */
-export function forgetZone(zone: Zone): SavedZone[] {
-  const kept = savedZones().filter((s) => !sameZone(s.zone, zone));
+/** Gone means gone: the lobby does not offer it as the last game either. What comes back puts it where it was. */
+export function forgetZone(zone: Zone): () => SavedZone[] {
+  const all = savedZones();
+  const at = all.findIndex((s) => sameZone(s.zone, zone));
   const last = lastGame();
-  if (last && sameZone(last.zone, zone)) store.set('setup', null);
-  return save(kept);
+  const offered = last && sameZone(last.zone, zone) ? store.get<unknown>('setup', null) : null;
+  if (offered) store.set('setup', null);
+  save(all.filter((s) => !sameZone(s.zone, zone)));
+  return () => {
+    if (offered && !lastGame()) store.set('setup', offered);
+    const now = savedZones();
+    return at < 0 || now.some((s) => sameZone(s.zone, zone)) ? now : save([...now.slice(0, at), all[at], ...now.slice(at)]);
+  };
 }

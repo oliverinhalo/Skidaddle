@@ -68,7 +68,7 @@
 .play:has(.grabber) { padding-top: 20px; }
 
 .readout { display: grid; grid-template-columns: minmax(min-content, 1.35fr) minmax(0, 1fr); }
-.readout > div { min-width: 0; padding: var(--s1) var(--s3) var(--s2); border-radius: var(--r-card); transition: background-color 0.3s, color 0.3s; }
+.readout > div { min-width: 0; padding: var(--s1) var(--s3) var(--s2); border-radius: var(--r-card); corner-shape: var(--corner); transition: background-color 0.3s, color 0.3s; }
 .readout small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: min(var(--t-small), 4.6vw); white-space: nowrap; }
 .readout b, .targets span { display: flex; align-items: center; gap: var(--s1); height: 1.05em; font-family: var(--wide); font-size: var(--t-title); font-weight: 800; font-stretch: 76%; line-height: 1; letter-spacing: -0.01em; white-space: nowrap; transition: font-stretch 0.8s var(--out); }
 /* How far the nearest one is matters most, so it is the biggest. The rest stand on the same line. */
@@ -82,7 +82,7 @@
 .targets { display: flex; gap: var(--s1); overflow-x: auto; scrollbar-width: none; margin: 0 -10px; padding: 0 10px; scroll-padding: 10px; }
 .targets::-webkit-scrollbar { display: none; }
 .targets li { flex: 1 0 auto; }
-.targets button { display: block; width: 100%; height: 100%; min-width: 104px; padding: var(--s2) var(--s3); border-radius: var(--r-card); text-align: left; }
+.targets button { display: block; width: 100%; height: 100%; min-width: 104px; padding: var(--s2) var(--s3); border-radius: var(--r-card); corner-shape: var(--corner); text-align: left; }
 .targets button:active { background: var(--well); }
 .targets b { display: block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-note); line-height: 1.25; }
 .targets b > .mark { display: inline-block; width: 11px; height: 11px; margin-right: 3px; }
@@ -96,7 +96,7 @@
 /* Somewhere to go: what, for how long, which way and how far. */
 .lines { display: grid; }
 .lines.extra { margin-bottom: calc(var(--s2) * -1); }
-.line { position: relative; display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 52px; padding: 6px var(--s3) 6px 6px; border-radius: var(--r-card); text-align: left; overflow: hidden; }
+.line { position: relative; display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 52px; padding: 6px var(--s3) 6px 6px; border-radius: var(--r-card); corner-shape: var(--corner); text-align: left; overflow: hidden; }
 .line:active { background: var(--well); }
 .line > * { position: relative; }
 .line > span:not(.goal-marks) { flex: 1; min-width: 0; }
@@ -117,8 +117,8 @@
 
 /* What a thumb does without looking: always here, in the same places, whatever else is going on. */
 .actions { position: relative; display: flex; gap: var(--s2); }
-.actions .button { flex: 1; min-width: 0; min-height: 58px; padding: 0 var(--s2); border-radius: var(--r-card); }
-.power, .talk-key.small .talk:not(.on) { position: relative; flex: none; width: 60px; min-height: 58px; display: grid; place-items: center; align-content: center; gap: 1px; border-radius: var(--r-card); background: var(--well); font-size: min(var(--t-small), max(12px, 3.7vw)); font-weight: 600; line-height: 1.2; transition: background-color 0.15s, scale 0.15s ease-out; }
+.actions .button { flex: 1; min-width: 0; min-height: 58px; padding: 0 var(--s2); border-radius: var(--r-card); corner-shape: var(--corner); }
+.power, .talk-key.small .talk:not(.on) { position: relative; flex: none; width: 60px; min-height: 58px; display: grid; place-items: center; align-content: center; gap: 1px; border-radius: var(--r-card); corner-shape: var(--corner); background: var(--well); font-size: min(var(--t-small), max(12px, 3.7vw)); font-weight: 600; line-height: 1.2; transition: background-color 0.15s, scale 0.15s ease-out; }
 .power i { position: absolute; top: 5px; right: 8px; font-style: normal; font-size: min(0.75rem, 13px); }
 .power:disabled { color: var(--soft); }
 .power:disabled .icon { opacity: 0.55; }
@@ -137,7 +137,7 @@
 /* However many call for help, the scoreboard, a row of map buttons and the way to talk stay clear. The names scroll. */
 .play:has(.paused) { max-height: calc(100dvh - var(--hud) - 72px - var(--under)); }
 .play > .paused { flex: 0 1 auto; min-height: 0; }
-.paused { display: flex; flex-direction: column; border-radius: var(--r-card); background: var(--sun); color: var(--on-sun); overflow: hidden; }
+.paused { display: flex; flex-direction: column; border-radius: var(--r-card); corner-shape: var(--corner); background: var(--sun); color: var(--on-sun); overflow: hidden; }
 .paused.help { background: var(--stop); color: var(--on-stop); }
 .paused .calling { min-height: 0; overflow-y: auto; }
 .paused > :not(.calling) { flex: none; }
@@ -213,10 +213,10 @@
 /* What the phone does: a picture and a word each, and quiet when it is off. */
 .menu-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: var(--s2); }
 .menu-tools + .menu-tools { margin-top: calc(var(--s4) * -1); }
-.menu-tools .button { flex-direction: column; gap: 6px; min-height: 76px; padding: var(--s2) var(--s1); border-radius: var(--r-card); font-size: var(--t-small); }
+.menu-tools .button { flex-direction: column; gap: 6px; min-height: 76px; padding: var(--s2) var(--s1); border-radius: var(--r-card); corner-shape: var(--corner); font-size: var(--t-small); }
 .menu-end { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .menu-end .button { flex: 1 1 auto; padding-inline: var(--s3); }
-.help-button { min-height: 60px; border-radius: var(--r-card); font-size: var(--t-head); }
+.help-button { min-height: 60px; border-radius: var(--r-card); corner-shape: var(--corner); font-size: var(--t-head); }
 .help-button + .aside { margin-top: calc(var(--s4) * -1); }
 .player-row { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 56px; text-align: left; }
 .in-game li:has(.host-tools) { flex-wrap: wrap; }

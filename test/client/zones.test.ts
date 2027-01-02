@@ -139,11 +139,30 @@ describe('the last game', () => {
   it('goes when its zone is removed, and stays when another is', () => {
     play(circle());
     play(circle(5000));
-    expect(forgetZone(circle())).toEqual([{ zone: circle(5000) }]);
+    forgetZone(circle());
+    expect(savedZones()).toEqual([{ zone: circle(5000) }]);
     expect(lastGame()).not.toBeNull();
-    expect(forgetZone(circle(5000))).toEqual([]);
+    forgetZone(circle(5000));
     expect(lastGame()).toBeNull();
     expect(savedZones()).toEqual([]);
+  });
+
+  it('comes back where it was, with its name, and as the last game', () => {
+    for (const far of [0, 5000, 9000]) play(circle(far));
+    renameZone(circle(5000), 'Den');
+    const before = savedZones();
+    for (const far of [0, 5000, 9000]) {
+      const undo = forgetZone(circle(far));
+      expect(savedZones()).toHaveLength(2);
+      expect(undo()).toEqual(before);
+      expect(savedZones()).toEqual(before);
+      expect(lastGame()).toMatchObject({ zone: circle(9000) });
+    }
+    // Played again in the meantime, so it is there already.
+    const undo = forgetZone(circle());
+    play(circle());
+    expect(undo()).toHaveLength(3);
+    expect(lastGame()).toMatchObject({ zone: circle() });
   });
 
   it('goes for good on phones that never had a list', () => {
@@ -172,7 +191,7 @@ describe('broken data', () => {
       expect(savedZones()).toEqual([]);
       expect(lastGame()).toBeNull();
       expect(nameFor(circle())).toBeNull();
-      expect(forgetZone(circle())).toEqual([]);
+      expect(forgetZone(circle())()).toEqual([]);
       play(circle());
       expect(savedZones()).toHaveLength(1);
     }

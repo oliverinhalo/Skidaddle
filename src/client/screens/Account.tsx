@@ -30,7 +30,8 @@ interface RunSummary {
   distance: number;
 }
 
-const ArchivedRun = lazy(part(() => import('./ArchivedRun')));
+const loadRun = part(() => import('./ArchivedRun'));
+const ArchivedRun = lazy(loadRun);
 
 // Kept for the life of the page so reopening the sheet refreshes quietly instead of flashing empty.
 const runCache = new Map<string, RunSummary[]>();
@@ -457,7 +458,11 @@ function Runs({ account }: { account: AccountInfo }) {
   useEffect(() => {
     let here = true;
     setRuns(runCache.get(account.id) ?? null);
-    request<{ runs: RunSummary[] }>('/api/account/runs').then(({ runs }) => here && keep(runs), (e: Error) => {
+    request<{ runs: RunSummary[] }>('/api/account/runs').then(({ runs }) => {
+      if (here) keep(runs);
+      // So that it is there by the time they have picked one.
+      if (runs.length) void loadRun();
+    }, (e: Error) => {
       if (!here) return;
       setProblem(e.message);
       setRuns((current) => current ?? []);
@@ -468,7 +473,9 @@ function Runs({ account }: { account: AccountInfo }) {
     setProblem('');
     setOpening(id);
     try {
-      setPicked(await request<{ state: StateMsg; replay: Replay }>(runPath(id)));
+      // The row says that it opens until there is everything to show.
+      const [run] = await Promise.all([request<{ state: StateMsg; replay: Replay }>(runPath(id)), loadRun()]);
+      setPicked(run);
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -502,7 +509,7 @@ function Runs({ account }: { account: AccountInfo }) {
         </li>
       ))}
     </ul> : !problem && <p className="aside">Nothing here yet. Play a game with Save full replay on, and you can watch the whole chase again.</p>}
-    {picked && <Suspense fallback={<Sheet title="Loading replay" onClose={() => setPicked(null)}><p className="aside">Loading the map</p></Sheet>}>
+    {picked && <Suspense fallback={null}>
       <ArchivedRun run={picked} onClose={() => setPicked(null)} />
     </Suspense>}
   </>;

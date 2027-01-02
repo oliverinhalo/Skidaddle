@@ -56,6 +56,8 @@ interface Last {
 const LAST = 4 * 3600_000;
 /** An answer normally takes a fraction of this. Any longer and it is worth saying that something has not gone yet. */
 const SLOW_ANSWER = 2500;
+/** No answer, or only a part of one. It says nothing about whether the server did what it was asked. */
+export const lostAnswer = (e: unknown) => e instanceof TypeError || e instanceof SyntaxError || e instanceof DOMException;
 /** What a slow line takes to answer a ping, and how many such answers in a row make it one. */
 const SLOW_PING = 1200;
 const SLOW_TIMES = 3;
@@ -99,6 +101,7 @@ class Net {
   private slow = 0;
   private tickAt = Date.now();
   private writing = false;
+  private making: { practice: boolean; key: string } | null = null;
   private hurry = false;
   private wroteAt = 0;
   /** For a game as it was when the page closed: how old that is. */
@@ -212,17 +215,31 @@ class Net {
   }
 
   async create(name: string, practice: boolean) {
-    const res = await fetch(`${SERVER}/api/games`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ practice }),
+    // With little signal the answer can get lost when the game is there already. Asking again with the same key finds it.
+    if (this.making?.practice !== practice) this.making = { practice, key: [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('') };
+    const { key } = this.making;
+    const ask = async () => {
+      const res = await fetch(`${SERVER}/api/games`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ practice, key }),
+        // Safari has this from 16.
+        signal: AbortSignal.timeout?.(10_000),
+      });
+      if (res.status === 429) throw new Error('Too many new games at once. Wait a minute.');
+      if (!res.ok) {
+        const body = await res.json().catch(() => null) as { error?: string } | null;
+        throw new Error(body?.error || 'Could not make a game. Try again.');
+      }
+      return (await res.json()) as { code: string; hostKey: string };
+    };
+    const { code, hostKey } = await ask().catch(async (e) => {
+      // The server said no, and would say so again.
+      if (!lostAnswer(e)) throw e;
+      await new Promise((done) => setTimeout(done, 1000));
+      return ask();
     });
-    if (res.status === 429) throw new Error('Too many new games at once. Wait a minute.');
-    if (!res.ok) {
-      const body = await res.json().catch(() => null) as { error?: string } | null;
-      throw new Error(body?.error || 'Could not make a game. Try again.');
-    }
-    const { code, hostKey } = (await res.json()) as { code: string; hostKey: string };
+    this.making = null;
     this.update({ bye: null });
     this.visit(code);
     this.open({ t: 'join', name, hostKey });

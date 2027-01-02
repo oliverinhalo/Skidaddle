@@ -923,7 +923,8 @@ export function Menu({ state, onClose }: { state: StateMsg; onClose: () => void 
   const [buzz, setBuzzState] = useState(buzzOn);
   const [voice, setVoiceState] = useState(voiceOn);
   const [float, setFloatState] = useState(floatOn);
-  const [sure, setSure] = useState<'end' | 'leave' | null>(null);
+  /** What was asked for and needs a second tap: to end it, to leave, or to remove the player with this id. */
+  const [sure, setSure] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
   const order = (p: PublicPlayer) => (isReferee(p, game.phase) ? 3 : { runner: 0, hunter: 1, out: 2 }[p.role]);
@@ -988,12 +989,16 @@ export function Menu({ state, onClose }: { state: StateMsg; onClose: () => void 
             </>;
             return (
               <li key={p.id}>
-                {you.host ? <button type="button" className="player-row" aria-expanded={picked === p.id} onClick={() => setPicked(picked === p.id ? null : p.id)}>{row}</button> : row}
+                {you.host ? <button type="button" className="player-row" aria-expanded={picked === p.id} onClick={() => { setPicked(picked === p.id ? null : p.id); setSure(null); }}>{row}</button> : row}
                 <Fold open={picked === p.id}>
                   <div className="host-tools">
                     <Segmented label={`Side for ${p.name}`} value={p.role} onChange={(role) => act({ t: 'role', id: p.id, role })}
                       options={[{ value: 'runner', label: sideName(game.settings, 'runner') }, { value: 'hunter', label: sideName(game.settings, 'hunter') }, { value: 'out', label: 'Out' }]} />
-                    {p.id !== you.id && !p.bot && <button type="button" className="button" onClick={() => act({ t: 'kick', id: p.id })}>Remove</button>}
+                    {p.id !== you.id && !p.bot && (
+                      <button type="button" className={`button ${sure === p.id ? 'danger' : ''}`} onClick={() => (sure === p.id ? act({ t: 'kick', id: p.id }) : setSure(p.id))}>
+                        {sure === p.id ? `Yes, remove ${p.name}` : 'Remove'}
+                      </button>
+                    )}
                   </div>
                 </Fold>
               </li>

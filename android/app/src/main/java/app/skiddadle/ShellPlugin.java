@@ -105,6 +105,8 @@ public class ShellPlugin extends Plugin {
             about.put("allowed", allowed());
             // From Android 12, an app that may install apps can replace itself without asking each time.
             about.put("quiet", allowed() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S);
+            // See enableOnBackInvokedCallback in the manifest.
+            about.put("back", Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE);
             call.resolve(about);
         } catch (Exception e) {
             call.reject("Could not read the app version.", e);

@@ -4,10 +4,10 @@
 .game > .map { position: absolute; inset: 0; background: var(--ground); }
 /* The clock and battery stay readable on a busy map. */
 .game > .map::after { content: ''; position: absolute; z-index: 2; inset: 0 0 auto; height: calc(var(--top) * 1.4); background: linear-gradient(var(--ground), transparent); opacity: 0.8; pointer-events: none; }
-.panel { position: absolute; z-index: 5; left: calc(var(--edge) + var(--left)); right: calc(var(--edge) + var(--right)); bottom: var(--under); border-radius: var(--r-sheet); background: var(--paper); box-shadow: var(--lift); }
+.panel { position: absolute; z-index: 5; left: calc(var(--edge) + var(--left)); right: calc(var(--edge) + var(--right)); bottom: var(--under); border-radius: var(--r-sheet); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--lift); }
 .corner { position: absolute; z-index: 6; top: calc(var(--top) + 6px); left: calc(var(--edge) + var(--left)); right: calc(var(--edge) + var(--right)); display: flex; justify-content: space-between; pointer-events: none; }
 .corner > * { pointer-events: auto; }
-.offline { position: absolute; z-index: 30; left: 50%; top: calc(max(var(--top), var(--hud)) + var(--s2)); width: max-content; max-width: calc(100% - 2 * var(--edge)); transform: translateX(-50%); border-radius: var(--r-card); box-shadow: var(--lift); background: var(--sun); color: var(--on-sun); font-size: var(--t-note); font-weight: 600; padding: var(--s3) var(--s4); pointer-events: none; }
+.offline { position: absolute; z-index: 30; left: 50%; top: calc(max(var(--top), var(--hud)) + var(--s2)); width: max-content; max-width: calc(100% - 2 * var(--edge)); transform: translateX(-50%); border-radius: var(--r-card); corner-shape: var(--corner); box-shadow: var(--lift); background: var(--sun); color: var(--on-sun); font-size: var(--t-note); font-weight: 600; padding: var(--s3) var(--s4); pointer-events: none; }
 .game:has(.offline) ~ .toasts { margin-top: 54px; }
 .game .maplibregl-ctrl-top-left { top: calc(var(--top) + 56px); }
 .game.phase-ended .maplibregl-ctrl-top-left { top: calc(var(--top) + 2px); }
@@ -15,12 +15,13 @@
 .game .maplibregl-map { font-family: inherit; }
 /* Narrow letters keep the map credit on one line and off the map. */
 .game .maplibregl-ctrl-attrib.maplibregl-ctrl { font-family: var(--wide); font-stretch: 80%; font-size: min(11px, 3.1vw); letter-spacing: 0; border-radius: 12px; text-size-adjust: none; }
+.game .maplibregl-ctrl-attrib-button::after { content: ''; position: absolute; inset: -10px; }
 
 /*
  * The tall card. It rests half way up, and comes up over the map until only a strip of map is left. TallCard in kit.tsx
  * moves it. At rest a finger moves the card and not what is in it, so there is nothing for the browser to scroll.
  */
-.panel.tall { --rest: 48dvh; top: var(--rest); bottom: 0; left: 0; right: 0; border-radius: var(--r-sheet) var(--r-sheet) 0 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: none; }
+.panel.tall { --rest: 48dvh; top: var(--rest); bottom: 0; left: 0; right: 0; border-radius: var(--r-sheet) var(--r-sheet) 0 0; corner-shape: var(--corner); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: none; }
 .panel.tall:where([data-up]) { top: calc(var(--top) + 60px); touch-action: auto; }
 .panel.tall::-webkit-scrollbar { display: none; }
 .tall > .leaf { position: relative; display: flex; flex-direction: column; gap: var(--s6); min-height: 100%; min-height: calc(100% + 0px); padding: 0 var(--gap); }
@@ -46,7 +47,7 @@
 .big-code span { animation: rise 0.5s var(--out) both; animation-delay: calc(var(--i) * 45ms); }
 @keyframes rise { from { transform: translateY(40%); opacity: 0; } }
 
-.location-card { display: grid; gap: var(--s1); padding: var(--s4); border-radius: var(--r-card); background: var(--sun); color: var(--on-sun); font-size: var(--t-note); }
+.location-card { display: grid; gap: var(--s1); padding: var(--s4); border-radius: var(--r-card); corner-shape: var(--corner); background: var(--sun); color: var(--on-sun); font-size: var(--t-note); }
 .location-card b { font-size: var(--t-body); }
 .location-card .button { margin-top: var(--s3); border-radius: 10px; background: #111; color: #fff; }
 .location-card.quiet { margin-bottom: var(--s2); background: var(--well); color: inherit; }
@@ -78,7 +79,7 @@
 .who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.25; }
 .who small { display: block; }
 .who .edit { display: block; width: 100%; min-height: 48px; text-align: left; }
-.pin { flex: none; min-width: 84px; min-height: 44px; padding: 0 var(--s3); display: flex; align-items: center; justify-content: center; gap: var(--s2); border-radius: var(--r-control); font-size: var(--t-note); font-weight: 600; }
+.pin { flex: none; min-width: 84px; min-height: 44px; padding: 0 var(--s3); display: flex; align-items: center; justify-content: center; gap: var(--s2); border-radius: var(--r-control); corner-shape: var(--corner); font-size: var(--t-note); font-weight: 600; }
 button.pin { position: relative; background: var(--well); }
 button.pin::after { content: ''; position: absolute; inset: -5px 0; }
 span.pin { padding-right: 0; justify-content: flex-end; color: var(--soft); }
@@ -90,7 +91,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 /* Ready-made games, and the ways to make one different. What is on is filled in. */
 .presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
 .modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); margin-top: var(--s2); }
-.presets button, .modes button { padding: var(--s3); border-radius: var(--r-card); background: var(--well); text-align: left; transition: background-color 0.2s, color 0.2s, scale 0.15s ease-out; }
+.presets button, .modes button { padding: var(--s3); border-radius: var(--r-card); corner-shape: var(--corner); background: var(--well); text-align: left; transition: background-color 0.2s, color 0.2s, scale 0.15s ease-out; }
 .presets b, .modes b { display: block; font-size: min(var(--t-note), 6vw); line-height: 1.2; }
 .presets em { display: block; margin: var(--s1) 0 0; font-family: var(--wide); font-style: normal; font-size: var(--t-display); font-weight: 820; font-stretch: 76%; line-height: 1; transition: font-stretch 0.4s var(--out); }
 .presets small { font-size: min(var(--t-small), 5.4vw); }
@@ -109,7 +110,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 .keep-line .button { flex: none; }
 .rows .hint { padding: var(--s1) 0 0; }
 .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5em), 1fr)); gap: var(--s2); margin-bottom: var(--s4); }
-.summary div { padding: var(--s3); border-radius: var(--r-card); background: var(--well); }
+.summary div { padding: var(--s3); border-radius: var(--r-card); corner-shape: var(--corner); background: var(--well); }
 .summary dt { font-size: var(--t-small); color: var(--soft); }
 .summary dd { margin: 0; font-weight: 600; }
 .facts { display: grid; gap: var(--s3); padding-bottom: calc(var(--bottom) + var(--s5)); font-size: var(--t-note); }
@@ -118,7 +119,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 /* ---- zone editor ---- */
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding: 10px; }
 .editor .segmented button { min-height: 44px; font-size: min(var(--t-note), 4vw); }
-.editor .segmented { border-radius: var(--r-card); padding: 4px; }
+.editor .segmented { border-radius: var(--r-card); corner-shape: var(--corner); padding: 4px; }
 .editor .segmented > i { inset: 4px auto 4px 4px; width: calc((100% - 8px) / var(--of)); border-radius: 14px; }
 .editor-tip { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 var(--s4); min-height: 28px; padding: 0 var(--s2); color: var(--soft); font-size: var(--t-note); }
 /* The number goes under the words once there is no room beside them. */
@@ -134,7 +135,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 .shape-tools { flex-wrap: wrap; padding: 0; }
 .shape-tools .button { flex: 1; min-height: 48px; font-size: var(--t-note); white-space: nowrap; }
 .editor-actions { display: grid; grid-template-columns: 1fr 2fr; gap: var(--s2); }
-.editor-actions .button { min-height: 56px; border-radius: var(--r-card); }
+.editor-actions .button { min-height: 56px; border-radius: var(--r-card); corner-shape: var(--corner); }
 
 .place-search { position: absolute; z-index: 7; top: calc(var(--top) + 6px); left: calc(var(--edge) + var(--left)); right: calc(var(--edge) + var(--right)); border-radius: 26px; background: var(--paper); box-shadow: var(--lift); overflow: hidden; }
 .place-field { display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: 4px 4px 4px var(--s4); }
@@ -166,7 +167,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 /* Everything down to the share button shows at once, if that leaves the map a good third. */
 .panel.results.tall { --rest: clamp(38dvh, 100dvh - 470px - var(--bottom), 50dvh); scroll-behavior: smooth; }
 .happened { scroll-margin-top: var(--s4); }
-.verdict { margin: 0 calc(var(--gap) * -1); padding: var(--s5) var(--gap) var(--gap); border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--board); color: #fff; }
+.verdict { margin: 0 calc(var(--gap) * -1); padding: var(--s5) var(--gap) var(--gap); border-radius: var(--r-sheet) var(--r-sheet) 0 0; corner-shape: var(--corner); background: var(--board); color: #fff; }
 .verdict.side-hunter { background: var(--hunter); color: var(--on-hunter); }
 .verdict h1 { font-family: var(--wide); font-size: min(2.75rem, 13vw); font-weight: 880; line-height: 0.95; letter-spacing: -0.015em; animation: stretch-win 0.9s var(--out) both; }
 @keyframes stretch-win { from { font-stretch: 62%; } to { font-stretch: 92%; } }
@@ -181,7 +182,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 .ticks i { position: absolute; width: 4px; height: 16px; margin: -8px 0 0 -2px; border-radius: 2px; background: var(--course); }
 .moments { margin: 0 calc(var(--gap) * -1); padding: 0 var(--gap); display: flex; gap: var(--s2); overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding: var(--gap); }
 .moments::-webkit-scrollbar { display: none; }
-.moments button { flex: 1 0 auto; min-width: 148px; padding: var(--s3) var(--s4); border-radius: var(--r-card); background: var(--well); text-align: left; scroll-snap-align: start; }
+.moments button { flex: 1 0 auto; min-width: 148px; padding: var(--s3) var(--s4); border-radius: var(--r-card); corner-shape: var(--corner); background: var(--well); text-align: left; scroll-snap-align: start; }
 .moments button:active { background: var(--well-down); }
 .moments small { display: block; }
 .moments b { display: block; font-size: var(--t-head); line-height: 1.25; white-space: nowrap; }
@@ -203,7 +204,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 /* ---- sheets ---- */
 .qr-code-text { font-family: var(--wide); font-size: var(--t-huge); font-weight: 860; font-stretch: 78%; letter-spacing: 0.04em; line-height: 0.9; text-align: center; }
 .qr-sheet .aside { text-align: center; }
-.poster { display: block; width: min(100%, max(160px, (94dvh - 312px - var(--bottom)) * 0.8)); aspect-ratio: 4 / 5; justify-self: center; border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--line); }
+.poster { display: block; width: min(100%, max(160px, (94dvh - 312px - var(--bottom)) * 0.8)); aspect-ratio: 4 / 5; justify-self: center; border-radius: var(--r-card); corner-shape: var(--corner); box-shadow: 0 0 0 1px var(--line); }
 .poster-sheet .slab { position: sticky; bottom: 0; }
 
 /* ---- people and things on the map ---- */
@@ -258,7 +259,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
   :root { --side: calc(392px + var(--edge) + var(--left)); }
   .panel, .place-search { right: auto; width: calc(var(--side) - var(--edge) - var(--left)); }
   .corner { left: calc(var(--side) + var(--s2)); }
-  .panel.tall { top: calc(var(--top) + var(--edge)); bottom: var(--under); left: calc(var(--edge) + var(--left)); border-radius: var(--r-sheet); touch-action: auto; }
+  .panel.tall { top: calc(var(--top) + var(--edge)); bottom: var(--under); left: calc(var(--edge) + var(--left)); border-radius: var(--r-sheet); corner-shape: var(--corner); touch-action: auto; }
   .handle-bar { display: none; }
   .start-bar { padding-bottom: var(--s4); }
   /* News goes over the map, where there is most room. */

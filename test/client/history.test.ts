@@ -20,7 +20,7 @@ vi.mock('../../src/client/platform', () => ({
     drop: (key: string) => void saved.delete(key),
   },
 }));
-const { forgetGame, forgetGames, keepGame, pastCount, pastGames, won } = await import('../../src/client/history');
+const { forgetGames, keepGame, pastCount, pastGames, won } = await import('../../src/client/history');
 const { fateOf, headline, logLines } = await import('../../src/client/log');
 const { rivals } = await import('../../src/client/rivals');
 
@@ -104,10 +104,23 @@ describe('past games', () => {
 
   it('forgets one, or all', () => {
     for (const n of [1, 2, 3]) keepGame(game(n), null);
-    forgetGame('QKWRZ 12600000');
+    forgetGames(['QKWRZ 12600000']);
     expect(pastGames().map((g) => g.startedAt / MIN)).toEqual([300, 100]);
     forgetGames();
     expect([...saved]).toEqual([['history', '[]']]);
+  });
+
+  it('puts them back where they were, also after another one was played', () => {
+    for (const n of [1, 2, 3]) keepGame(game(n), null);
+    const before = pastGames();
+    const undo = forgetGames(['QKWRZ 12600000']);
+    expect(pastCount()).toBe(2);
+    undo();
+    expect(pastGames()).toEqual(before);
+    const undoAll = forgetGames();
+    keepGame(game(4), null);
+    undoAll();
+    expect(pastGames().map((g) => g.startedAt / MIN)).toEqual([400, 300, 200, 100]);
   });
 
   it('passes over whatever is damaged', () => {

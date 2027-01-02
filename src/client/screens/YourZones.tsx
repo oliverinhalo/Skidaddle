@@ -4,8 +4,8 @@ import type { Zone } from '../../shared/zone';
 import { useMe } from '../location';
 import { metres, wide } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { IconButton, Sheet } from '../ui/kit';
-import { type SavedZone, ZONE_NAME_LENGTH, forgetZone, offWords, renameZone, wayToZone, zoneWidth } from '../zones';
+import { IconButton, Sheet, undoable } from '../ui/kit';
+import { type SavedZone, ZONE_NAME_LENGTH, forgetZone, offWords, renameZone, savedZones, wayToZone, zoneWidth } from '../zones';
 import './zones.css';
 
 const across = (z: Zone) => wide(zoneWidth(z));
@@ -49,20 +49,27 @@ export function YourZones({ zones, onChange, onPick }: {
         </ul>
       </div>
       {changing && (
-        <ChangeZone saved={changing} onClose={() => setChanging(null)} onDone={(left) => {
+        <ChangeZone saved={changing} onClose={() => setChanging(null)} onRename={(name) => {
           setChanging(null);
-          onChange(left);
+          onChange(renameZone(changing.zone, name));
+        }} onRemove={() => {
+          setChanging(null);
+          const undo = forgetZone(changing.zone);
+          onChange(savedZones());
+          undoable(`${titleOf(changing)} is removed`, () => onChange(undo()));
         }} />
       )}
     </>
   );
 }
 
-function ChangeZone({ saved, onClose, onDone }: { saved: SavedZone; onClose: () => void; onDone: (left: SavedZone[]) => void }) {
+function ChangeZone({ saved, onClose, onRename, onRemove }: {
+  saved: SavedZone; onClose: () => void; onRename: (name: string) => void; onRemove: () => void;
+}) {
   const [name, setName] = useState(saved.name ?? '');
   const rename = (e: FormEvent) => {
     e.preventDefault();
-    onDone(renameZone(saved.zone, name));
+    onRename(name);
   };
   return (
     <Sheet title={titleOf(saved)} onClose={onClose}>
@@ -72,7 +79,7 @@ function ChangeZone({ saved, onClose, onDone }: { saved: SavedZone; onClose: () 
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={ZONE_NAME_LENGTH}
             autoComplete="off" autoCapitalize="sentences" enterKeyHint="done" placeholder={plainName(saved.zone)} />
         </label>
-        <button type="button" className="text-button" onClick={() => onDone(forgetZone(saved.zone))}><Icon name="trash" /> Remove this zone</button>
+        <button type="button" className="text-button" onClick={onRemove}><Icon name="trash" /> Remove this zone</button>
         <button className="slab go">Save the name</button>
       </form>
     </Sheet>

@@ -1,4 +1,4 @@
 .record { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
-.record div { padding: var(--s3) var(--s4); border-radius: var(--r-card); background: var(--well); }
+.record div { padding: var(--s3) var(--s4); border-radius: var(--r-card); corner-shape: var(--corner); background: var(--well); }
 .record dt { font-size: var(--t-small); color: var(--soft); }
 .record dd { margin: 2px 0 0; font-family: var(--wide); font-size: var(--t-title); font-weight: 820; font-stretch: 78%; line-height: 1.1; }

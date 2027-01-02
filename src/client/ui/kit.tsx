@@ -21,6 +21,8 @@ export interface Toast {
   said?: { who: string; size: 'big' | 'body' | 'small' };
   /** Only for people who listen to the screen. */
   unseen?: boolean;
+  /** Takes back what it says. */
+  undo?: () => void;
   /** On its way out. */
   leaves?: boolean;
 }
@@ -34,24 +36,35 @@ const setToasts = (next: Toast[]) => {
 
 /** As long as `leave` in kit.css. */
 const LEAVING = 160;
-const lasting = (t: Toast) => t.said || t.unseen;
+/** Long enough to read it, be startled and find the button. */
+const REGRET = 7000;
+const lasting = (t: Toast) => t.said || t.unseen || t.undo;
 const ends = new Map<number, number>();
 function show(next: Toast[], id: number, ms: number) {
   setToasts(next);
   clearTimeout(ends.get(id));
+  ends.set(id, window.setTimeout(() => end(id), ms));
+}
+function end(id: number) {
+  clearTimeout(ends.get(id));
+  setToasts(toasts.map((t) => (t.id === id ? { ...t, leaves: true } : t)));
   ends.set(id, window.setTimeout(() => {
-    setToasts(toasts.map((t) => (t.id === id ? { ...t, leaves: true } : t)));
-    ends.set(id, window.setTimeout(() => {
-      ends.delete(id);
-      setToasts(toasts.filter((t) => t.id !== id));
-    }, LEAVING));
-  }, ms));
+    ends.delete(id);
+    setToasts(toasts.filter((t) => t.id !== id));
+  }, LEAVING));
 }
 
 export function toast(text: string, tone: Toast['tone'] = 'plain') {
   const id = ++toastId;
   const old = toasts.filter((t) => !lasting(t) && t.text !== text).slice(-1);
   show([...toasts.filter(lasting), ...old, { id, text, tone }], id, 4200);
+}
+
+/** Something is gone, and a slip of the thumb can have it back. That is quicker than asking everybody first whether they are sure. */
+export function undoable(text: string, undo: () => void) {
+  const id = ++toastId;
+  // Only the last thing can be taken back.
+  show([...toasts.filter((t) => t.said || t.unseen), { id, text, tone: 'plain', undo }], id, REGRET);
 }
 
 /** What somebody says, with whatever is new of it on the end. Above the news, so that nothing moves it while it is being read. */
@@ -111,7 +124,12 @@ export function Toasts() {
         <div key={t.id} className={`toast tone-${t.tone} said ${t.said.size} ${t.leaves ? 'leaves' : ''}`} aria-hidden="true">
           <Icon name="mic" size={16} /><b>{t.said.who}</b><p><span>{t.text}</span></p>
         </div>
-      ) : <div key={t.id} className={`toast tone-${t.tone} ${t.leaves ? 'leaves' : ''}`}>{t.text}</div>))}
+      ) : (
+        <div key={t.id} className={`toast tone-${t.tone} ${t.undo ? 'undoable' : ''} ${t.leaves ? 'leaves' : ''}`}>
+          {t.text}
+          {t.undo && <button type="button" aria-label={`Undo: ${t.text}`} disabled={t.leaves} onClick={() => { t.undo!(); end(t.id); }}>Undo</button>}
+        </div>
+      )))}
     </div>
   );
 }
@@ -201,15 +219,18 @@ export function Colours() {
   );
 }
 
-export function IconButton({ icon, label, onClick, className = '', turn, size }: {
-  icon: IconName; label: string; onClick: () => void; className?: string; turn?: number; size?: number;
+/** The key that does the same. Only where there is a mouse, because then there is a keyboard. */
+export const Key = ({ children }: { children: string }) => <kbd aria-hidden="true">{children}</kbd>;
+
+export function IconButton({ icon, label, onClick, className = '', turn, size, keyName }: {
+  icon: IconName; label: string; onClick: () => void; className?: string; turn?: number; size?: number; keyName?: string;
 }) {
   // One picture makes way for another, but the first one is simply there.
   const shown = useRef({ icon, swaps: 0 });
   if (shown.current.icon !== icon) shown.current = { icon, swaps: shown.current.swaps + 1 };
   const { swaps } = shown.current;
   return (
-    <button type="button" className={`icon-button ${swaps ? 'swapped' : ''} ${className}`} aria-label={label} title={label} onClick={onClick}>
+    <button type="button" className={`icon-button ${swaps ? 'swapped' : ''} ${className}`} aria-label={label} title={keyName ? `${label} (${keyName})` : label} onClick={onClick}>
       <Icon key={swaps} name={icon} turn={turn} size={size} />
     </button>
   );
@@ -300,7 +321,7 @@ function usePull(ref: RefObject<HTMLDialogElement | null>, onClose: () => void) 
   useEffect(() => {
     const d = ref.current!;
     let from: { x: number; y: number; pulls: boolean } | null = null;
-    let [at, was, when, speed] = [0, 0, 0, 0];
+    let [at, was, when, speed, caught] = [0, 0, 0, 0, 0];
     /** Something here has been scrolled down, so a finger going down scrolls it back up. */
     const scrolled = (el: Element | null): boolean => !!el && el !== d && (el.scrollTop > 0 || scrolled(el.parentElement));
     const start = (on: Element, x: number, y: number) => {
@@ -317,7 +338,10 @@ function usePull(ref: RefObject<HTMLDialogElement | null>, onClose: () => void) 
           from = null;
           return false;
         }
-        from = { x, y, pulls: true };
+        // It may still be on its way up, or back. Then the finger takes it from where it is.
+        caught = new DOMMatrix(getComputedStyle(d).transform).m42;
+        for (const moving of d.getAnimations()) moving.cancel();
+        from = { x, y: y - caught, pulls: true };
         [was, when] = [y, t];
       }
       at = y - from.y;
@@ -334,7 +358,7 @@ function usePull(ref: RefObject<HTMLDialogElement | null>, onClose: () => void) 
       if (!pulled) return;
       // A finger that stopped before it let go did not flick.
       const flick = t - when > 90 ? 0 : speed * 160;
-      if (at > 0 && at + flick > Math.min(220, d.offsetHeight * 0.4)) {
+      if (at > 0 && at - caught + flick > Math.min(220, d.offsetHeight * 0.4)) {
         thrown = flick && speed;
         return close.current();
       }
@@ -372,6 +396,23 @@ function usePull(ref: RefObject<HTMLDialogElement | null>, onClose: () => void) 
       d.removeEventListener('pointerdown', mouseDown);
     };
   }, []);
+}
+
+/** How much of a sheet goes down while a finger only looks at what is behind it. */
+const PEEK = 0.3;
+/** Going back in the app starts with the finger, and can still be called off. `by` is from 0 to 1, or null for that. */
+function lean(d: HTMLDialogElement, by: number | null) {
+  if (calm.matches) return;
+  const far = d.offsetHeight * PEEK;
+  const at = new DOMMatrix(getComputedStyle(d).transform);
+  const how = (by: number) => (wide.matches ? `scale(${1 - 0.06 * by})` : `translateY(${far * by}px)`);
+  if (by !== null) {
+    for (const moving of d.getAnimations()) moving.cancel();
+    d.style.transform = how(by);
+    return;
+  }
+  d.style.transform = '';
+  d.animate(...letGo(wide.matches ? (1 - at.a) / 0.06 : at.m42 / far, 0, (by) => ({ transform: how(by) })));
 }
 
 /** How fast the finger was going that threw the sheet away, in pixels a millisecond. */
@@ -424,7 +465,7 @@ export function Sheet({ title, onClose, children, className = '' }: {
     return () => slideAway(d);
   }, []);
   useDialog(ref);
-  useBack(onClose);
+  useBack(onClose, true, (by) => lean(ref.current!, by));
   usePull(ref, onClose);
   useKeyboardRoom();
   return (
@@ -496,10 +537,9 @@ export function useClearance(map: MapEngine, panel: RefObject<HTMLElement | null
     const measure = () => {
       // A card that comes up over the map goes back, so where it rests is what counts.
       if (tall?.matches('[data-up], [data-moves]') && !wide.matches) return;
-      const r = el.getBoundingClientRect();
-      map.setPadding(
-        wide.matches ? { left: r.right, top: 16 } : { bottom: Math.max(0, document.documentElement.clientHeight - r.top), top: inset + top },
-      );
+      // And so does one that has only just come, wherever it is on its way.
+      const { top: y, right } = tall ? { top: tall.offsetTop, right: tall.offsetLeft + tall.offsetWidth } : el.getBoundingClientRect();
+      map.setPadding(wide.matches ? { left: right, top: 16 } : { bottom: Math.max(0, document.documentElement.clientHeight - y), top: inset + top });
       if (first) latest.current();
       first = false;
     };
