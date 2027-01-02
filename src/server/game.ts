@@ -28,6 +28,8 @@ import {
   type Mark,
   NAME_LENGTH,
   NEAR_DBM,
+  NOISES,
+  type Noise,
   LOW_BATTERY,
   OBJECTIVES_OPEN,
   OBJECTIVE_HOLD,
@@ -146,6 +148,8 @@ export interface Player {
   gps: Gps;
   battery?: number | null;
   stops?: boolean;
+  /** What their phone sounds like indoors, if not like everyone's. */
+  noise?: Noise;
   bot: boolean;
   fix: Fix | null;
   /** Last point counted towards distance, so GPS jitter does not add up. */
@@ -183,6 +187,8 @@ export interface Player {
   lead: Lead | null;
   /** Objectives they were there for. */
   took: number;
+  /** Points from the round that just ended. `points` adds up over all of them. */
+  earned?: number;
   wroteAt: number;
   askedAt: number;
   /** Caught, but not for good. `held` is in milliseconds, and `spot` is null until some phone knows where. */
@@ -240,7 +246,7 @@ export interface Speech extends Omit<Line, 'text' | 'said'> {
 }
 
 /** What is kept of someone whose phone was asleep when the next round was set up. */
-type Away = Pick<Player, 'id' | 'token' | 'name' | 'points' | 'hunts' | 'team' | 'pin' | 'got'>;
+type Away = Pick<Player, 'id' | 'token' | 'name' | 'points' | 'hunts' | 'team' | 'pin' | 'got' | 'noise' | 'archiveConsent'>;
 
 export interface GameData {
   code: string;
@@ -704,6 +710,14 @@ export class Game {
         if (p.bot || (p.archiveConsent !== false) === (m.on === true)) return;
         p.archiveConsent = m.on === true;
         break;
+      case 'noise': {
+        lobby();
+        const noise = NOISES.find((it) => it === m.noise);
+        if (!noise || noise === (p.noise ?? NOISES[0])) return;
+        if (noise === NOISES[0]) delete p.noise;
+        else p.noise = noise;
+        break;
+      }
       case 'name': {
         lobby();
         const name = cleanName(m.name);
@@ -1285,7 +1299,7 @@ export class Game {
     for (const p of d.players) if (p.hunted || (p.startRole === 'hunter' && d.settings.play !== 'tag')) p.hunts++;
     d.away = [...d.players.filter((p) => !p.online && !p.bot && !p.left), ...d.away]
       .slice(0, MAX_PLAYERS)
-      .map(({ id, token, name, points, hunts, team, pin, got }) => ({ id, token, name, points, hunts, team, pin, got }));
+      .map(({ id, token, name, points, hunts, team, pin, got, noise, archiveConsent }) => ({ id, token, name, points, hunts, team, pin, got, noise, archiveConsent }));
     d.phase = 'lobby';
     d.plan = null;
     d.drop = null;
@@ -1313,6 +1327,8 @@ export class Game {
         witness: p.witness,
         battery: p.battery,
         stops: p.stops,
+        noise: p.noise,
+        archiveConsent: p.archiveConsent,
         team: p.team,
         got: p.got,
       }));
@@ -2379,6 +2395,7 @@ export class Game {
       const catches = d.settings.play === 'tag' ? 0 : p.catches;
       earned.set(p, catches * POINTS.catch + p.took * POINTS.objective + p.rescues * POINTS.rescue + (away ? POINTS.away : 0) + (prize ? POINTS.vip : 0));
       p.points += earned.get(p)!;
+      p.earned = earned.get(p)!;
     }
     this.scoreTeams(earned);
     this.tell({ kind: 'ended', winner });
@@ -2775,6 +2792,7 @@ export class Game {
         team: d.settings.teams && !this.referee(p) ? p.team : null,
         stops: !this.running && !!p.stops,
         archiveConsent: p.archiveConsent !== false,
+        ...(p.noise && { noise: p.noise }),
         ...(p.it ? { it: p.it } : {}),
         battery: !this.running || p.id === viewer.id || this.together(p, viewer) || this.referee(viewer) ? p.battery ?? null : null,
       })),

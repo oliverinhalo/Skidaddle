@@ -1,4 +1,4 @@
-import type { GameView, PublicPlayer, Role, StateMsg } from '../shared/protocol';
+import type { GameView, Noise, PublicPlayer, Role, StateMsg } from '../shared/protocol';
 import { type Play, type Settings, playOf } from '../shared/settings';
 import { clock } from './ui/format';
 
@@ -85,6 +85,16 @@ export function inGroups({ game, players }: Pick<StateMsg, 'game' | 'players'>):
     { title: 'Out', side: 'out', members: gone },
   ];
 }
+
+/** What the phones of those who hide sound like, in words. */
+export const SOUNDS_LIKE: Record<Noise, { name: string; does: string; loud: string }> = {
+  squeak: { name: 'Squeak', does: 'squeaks', loud: 'Squeak!' },
+  quack: { name: 'Quack', does: 'quacks', loud: 'Quack!' },
+  meow: { name: 'Meow', does: 'meows', loud: 'Meow!' },
+  cuckoo: { name: 'Cuckoo', does: 'calls', loud: 'Cuckoo!' },
+  ring: { name: 'Phone', does: 'rings', loud: 'Ring ring!' },
+  robot: { name: 'Robot', does: 'beeps', loud: 'Beep boop!' },
+};
 
 /** When the next squeak is, or null when the game is over before it. */
 export const nextSqueak = ({ nextPing, endsAt }: Pick<GameView, 'nextPing' | 'endsAt'>) => (nextPing < endsAt ? nextPing : null);

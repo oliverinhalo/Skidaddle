@@ -129,8 +129,10 @@ export class Room {
     await ready;
   }
 
-  async phone(hello: ClientMsg) {
+  /** Signed in as `accountId`, if that is given. */
+  async phone(hello: ClientMsg, accountId?: string) {
     const socket = new Socket(this);
+    if (accountId) socket.serializeAttachment({ id: null, accountId });
     this.sockets.add(socket);
     await socket.say(hello);
     return socket;

@@ -30,6 +30,10 @@ export interface Ping extends LatLng {
   age: number;
 }
 
+/** What a phone sounds like in its hiding place indoors. The first is everybody's until they pick another. */
+export const NOISES = ['squeak', 'quack', 'meow', 'cuckoo', 'ring', 'robot'] as const;
+export type Noise = (typeof NOISES)[number];
+
 export interface PublicPlayer {
   id: string;
   name: string;
@@ -67,7 +71,12 @@ export interface PublicPlayer {
   archiveConsent?: boolean;
   /** Only in tag: how long they have been it in milliseconds, and since when they are it now. */
   it?: { time: number; since: number | null };
+  /** Only if they picked one, so that the others can hear who it is. */
+  noise?: Noise;
 }
+
+/** Minutes. A shorter round is saved, but is not on the leaderboard, or a host could win one after the other by ending them. */
+export const COUNTS_FROM = 2;
 
 /** Percent. A phone with more than this gets through a game. */
 export const LOW_BATTERY = 20;
@@ -423,6 +432,7 @@ export type ClientMsg =
   | { t: 'battery'; low: number | null }
   | { t: 'stops'; on: boolean }
   | { t: 'archive'; on: boolean }
+  | { t: 'noise'; noise: Noise }
   | { t: 'loc'; lat: number; lng: number; acc: number }
   /** Where this phone was while it had no signal, by server time. Only the replay and the distance use it. */
   | { t: 'trail'; steps: Track }

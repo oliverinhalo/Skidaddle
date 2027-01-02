@@ -994,6 +994,9 @@ async function vip() {
   await mode(/^VIP/).scrollIntoViewIfNeeded();
   await ada.screenshot({ path: `${SHOTS}/vip-lobby.png` });
   await ada.press('Start the game');
+  // From now on, because it goes again after a few seconds, and the pictures take a while on a busy computer.
+  const hunt = ada.getByText('The hunt is on').first().waitFor({ timeout: 60_000 });
+  hunt.catch(() => {});
 
   // All at once, because it is only there for a few seconds.
   const [[, adaTold], [bobIs, bobTold], [, catTold]] = await Promise.all([ada, bob, cat].map((page) =>
@@ -1007,7 +1010,7 @@ async function vip() {
   await star.waitForTimeout(500);
   await Promise.all([[ada, 'hunter'], [star, 'star'], [friend, 'friend']].map(([page, who]) => page.screenshot({ path: `${SHOTS}/vip-reveal-${who}.png` })));
   await Promise.all([ada, bob, cat].map((page) => page.locator('.reveal').waitFor({ state: 'detached' })));
-  await ada.getByText('The hunt is on').first().waitFor();
+  await hunt;
   assert.equal(await star.locator('.side-chip').textContent(), 'VIP');
   assert.equal(await friend.locator('.side-chip').textContent(), 'Runner');
   await friend.locator('.pip-runner', { hasText: 'VIP' }).locator('b').first().waitFor();
@@ -1582,7 +1585,7 @@ async function indoors() {
   const { ada, bob, cat, all, places, gather, end } = await house('indoors');
   await inTheApp(ada, { allowed: 'yes', on: true, sends: true, listens: true });
   await inTheApp(bob, { allowed: 'ask', on: true, sends: true, listens: true });
-  // What each phone plays, by its first note. A squeak starts at 1100.
+  // What each phone plays, by its first note. A squeak starts at 1100, and a quack at 1250.
   for (const page of all) await page.context().addInitScript(() => {
     window.notes = [];
     const real = AudioParam.prototype.setValueAtTime;
@@ -1594,6 +1597,8 @@ async function indoors() {
   await gather();
   await bob.press(/^Play hot and cold/);
   await bob.locator('.witness-line').waitFor({ state: 'detached' });
+  await bob.press('Quack');
+  await bob.getByRole('button', { name: 'Quack', pressed: true }).waitFor();
 
   // Sardines takes three, and only one of them hides.
   await ada.getByRole('button', { name: /^Sardines/ }).click();
@@ -1616,16 +1621,17 @@ async function indoors() {
   const bright = (page) => page.evaluate(() => getComputedStyle(document.querySelector('.inside')).backgroundColor);
   assert.equal(await bright(bob), 'rgb(14, 14, 14)');
   assert.equal(await bright(ada), 'rgb(255, 255, 255)');
-  await bob.getByText('Your phone squeaks in').waitFor();
+  await bob.getByText('Your phone quacks in').waitFor();
+  await ada.locator('.groups').getByText('Bobquack').waitFor();
   for (const page of [ada, bob, cat]) await page.evaluate(() => void (window.notes = []));
   // Cat keeps quiet this once.
   await cat.press(/^Hush/);
   await cat.getByText('Quiet in').waitFor();
-  await Promise.all([bob.getByText('Squeak!').waitFor({ timeout: 30_000 }), ada.getByText('Listen!').waitFor({ timeout: 30_000 }), ada.getByText('One phone kept quiet').waitFor({ timeout: 30_000 })]);
-  const squeaked = (page) => page.evaluate(() => window.notes.filter((n) => n === 1100).length);
-  await bob.waitForFunction(() => window.notes.includes(1100));
+  await Promise.all([bob.getByText('Quack!').waitFor({ timeout: 30_000 }), ada.getByText('Listen!').waitFor({ timeout: 30_000 }), ada.getByText('One phone kept quiet').waitFor({ timeout: 30_000 })]);
+  const squeaked = (page) => page.evaluate(() => window.notes.filter((n) => n === 1100 || n === 1250).length);
+  await bob.waitForFunction(() => window.notes.includes(1250));
   await bob.screenshot({ path: `${SHOTS}/indoors-squeak.png` });
-  assert.deepEqual(await bob.evaluate(() => [...new Set(window.notes)].filter((n) => n !== 1100 && n !== 3400)), [], 'a phone in a hiding place made another sound');
+  assert.deepEqual(await bob.evaluate(() => [...new Set(window.notes)].filter((n) => n !== 1250 && n !== 640)), [], 'a phone in a hiding place made another sound');
   assert.equal(await squeaked(ada), 0, 'the hunter squeaked');
   assert.equal(await squeaked(cat), 0, 'a phone that was hushed squeaked');
 
@@ -1661,7 +1667,7 @@ async function indoors() {
   await cat.press(/^Free Bob/);
   await type(cat, ice);
   await bob.getByText('Nobody can catch you').waitFor();
-  await bob.getByText('Your phone squeaks in').or(bob.getByText('Squeak!')).first().waitFor();
+  await bob.getByText('Your phone quacks in').or(bob.getByText('Quack!')).first().waitFor();
 
   await end();
   await ada.getByRole('heading', { name: 'Runners win' }).waitFor();
@@ -2665,6 +2671,84 @@ async function account() {
   await ann.getByText(/^Zone set/).waitFor();
 }
 
+/** An indoor game that ends up in an account, without whoever did not want to be in it. Also not the next time. */
+async function saved() {
+  const ann = await phone('saved-ann', { permissions: [] });
+  const bea = await phone('saved-bea', { permissions: [] });
+  const sheet = ann.locator('.account-sheet');
+  await ann.goto(SITE);
+  await ann.getByRole('button', { name: /^Accounts & scores/ }).click();
+  await sheet.getByRole('button', { name: 'Create account' }).first().click();
+  await sheet.getByLabel('Your name').fill('Ann');
+  await sheet.getByLabel('Email').fill('saved@example.com');
+  await sheet.getByLabel('Password').fill('correct horse battery');
+  await sheet.getByRole('checkbox').check();
+  await sheet.locator('.slab.go').click();
+  await sheet.getByLabel('Email code').waitFor();
+  await sheet.getByLabel('Email code').fill(out.code('saved@example.com'));
+  await sheet.locator('.slab.go').click();
+  await ann.getByText('Your free game pass is ready.').first().waitFor();
+
+  await ann.goto(SITE);
+  // Their name is known, so they go straight in, and not by way of the form for joining somebody else's game.
+  await ann.evaluate(() => {
+    window.forms = 0;
+    new MutationObserver(() => document.querySelector('.home-join') && window.forms++).observe(document.body, { childList: true, subtree: true });
+  });
+  await ann.press('Start a game');
+  await ann.locator('.big-code').waitFor();
+  assert.equal(await ann.evaluate(() => window.forms), 0, 'the host was asked to join their own game');
+  const code = new URL(ann.url()).pathname.slice(1);
+  await ann.press('Indoors');
+  await bea.goto(`${SITE}/${code}`);
+  await bea.getByLabel('Your name').fill('Bea');
+  await bea.press('Join game');
+  const saves = bea.getByRole('switch', { name: /^Save this game/ });
+  assert.equal(await saves.isChecked(), true);
+  await saves.click();
+  await ann.getByText(/who keep this on, 1 of 2 here/).waitFor();
+  await ann.getByRole('button', { name: /^Ann plays/ }).click();
+  await ann.press('Start the game');
+  await bea.locator('.reveal').waitFor();
+  for (const page of [ann, bea]) await page.locator('.reveal').waitFor({ state: 'detached' });
+  await ann.press('Menu');
+  await ann.press('End game');
+  await ann.press('End it for everyone');
+  await ann.getByRole('heading', { name: 'Runners win' }).waitFor();
+  await ann.press('Play again');
+  await saves.waitFor();
+  assert.equal(await saves.isChecked(), false, 'playing again put them back in');
+
+  // The second round is a run of its own.
+  await ann.press('Start the game');
+  await bea.locator('.reveal').waitFor();
+  for (const page of [ann, bea]) await page.locator('.reveal').waitFor({ state: 'detached' });
+  await ann.press('Menu');
+  await ann.press('End game');
+  await ann.press('End it for everyone');
+  await ann.getByRole('heading', { name: 'Runners win' }).waitFor();
+  await ann.press('Play again');
+  await saves.waitFor();
+
+  await ann.goto(SITE);
+  await ann.getByRole('button', { name: /^Signed in as/ }).click();
+  const runs = sheet.getByRole('button', { name: /^(Won|Played)/ });
+  await runs.first().waitFor();
+  assert.equal(await runs.count(), 2, 'not every round was saved');
+  await runs.first().click();
+  const run = ann.locator('.past-sheet');
+  await run.getByRole('heading', { name: 'Runners win' }).waitFor();
+  await run.getByText(/^Hide and seek, 0:\d\d$/).waitFor();
+  await run.locator('.lasted').getByText('Anonymous').waitFor();
+  assert.equal(await run.getByText('Bea').count(), 0, 'somebody is named who did not want to be');
+  assert.equal(await ann.locator('.archive-map').count(), 0);
+  await ann.screenshot({ path: `${SHOTS}/saved-run.png` });
+  // Both were over in seconds, and nobody gets on the leaderboard by that.
+  await run.getByRole('button', { name: 'Close' }).click();
+  await sheet.getByRole('button', { name: 'Scores' }).click();
+  await sheet.getByText('Nobody is on it yet. Rounds of 2 minutes or more count').waitFor();
+}
+
 /** The admin's password opens nothing until the code from the authenticator app does. Then a copy of everything, there and back. */
 async function admin() {
   const password = 'correct horse battery';
@@ -2860,7 +2944,7 @@ try {
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   // The longest first, so that every part of "2/4" gets one of those.
-  const runs = { rounds, compass, catching, signal, patchy, friends, rescue, teams, indoors, tag, practice, talk, bluetooth, layouts, updates, recovery, vip, door, account, admin, referee };
+  const runs = { rounds, compass, catching, signal, patchy, friends, rescue, teams, indoors, tag, practice, talk, bluetooth, layouts, updates, recovery, vip, door, account, admin, referee, saved };
   const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];
   const only = part ? Object.keys(runs).filter((_, i) => i % parts === part - 1) : process.argv.slice(2);
   for (const name of only.filter((n) => !runs[n])) {

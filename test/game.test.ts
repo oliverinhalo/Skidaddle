@@ -88,6 +88,21 @@ describe('lobby', () => {
     expect(() => send(cat, { t: 'archive', on: false })).toThrow(/already started/);
   });
 
+  it('remembers who opted out when they play again, also of a phone that was asleep', () => {
+    send(bob, { t: 'archive', on: false });
+    send(cat, { t: 'archive', on: false });
+    begin();
+    send(ada, { t: 'end' });
+    game.setOnline(cat.id, false, now);
+    send(ada, { t: 'again' });
+    const saves = (p: Player) => view(ada).players.find((q) => q.id === p.id)?.archiveConsent;
+    expect([saves(ada), saves(bob)]).toEqual([true, false]);
+    game.comeBack(cat.token, now);
+    expect(saves(cat)).toBe(false);
+    send(bob, { t: 'archive', on: true });
+    expect(saves(bob)).toBe(true);
+  });
+
   it('will not start without a zone, or with one side empty', () => {
     expect(() => send(ada, { t: 'start' })).toThrow(/zone/);
     send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
