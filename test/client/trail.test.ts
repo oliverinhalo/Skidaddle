@@ -4,6 +4,7 @@ type Steps = [number, number, number][];
 const world = vi.hoisted(() => ({
   saved: new Map<string, unknown>(), sent: [] as [number, number, number][][], subs: [] as (() => void)[], close: () => {},
   net: { code: 'BCDFG', link: 'open', state: { game: { phase: 'active' } } as object | null }, lively: true, kept: (_: number) => {},
+  cargo: [] as (() => { steps?: [number, number, number][] })[],
 }));
 vi.mock('../../src/client/platform', () => ({
   store: {
@@ -14,7 +15,7 @@ vi.mock('../../src/client/platform', () => ({
 }));
 vi.mock('../../src/client/net', () => ({
   net: {
-    get: () => world.net, now: () => Date.now(), get lively() { return world.lively; },
+    cargo: world.cargo, get: () => world.net, now: () => Date.now(), get lively() { return world.lively; },
     subscribe: (fn: () => void) => void world.subs.push(fn),
     send: (m: { steps: Steps }) => !!world.sent.push(m.steps),
     set onKept(fn: (until: number) => void) { world.kept = fn; },
@@ -23,6 +24,7 @@ vi.mock('../../src/client/net', () => ({
 
 const open = async () => {
   vi.resetModules();
+  world.cargo.length = 0;
   world.subs = [];
   vi.stubGlobal('window', { addEventListener: (_: string, fn: () => void) => void (world.close = fn) });
   return (await import('../../src/client/trail')).trail;
@@ -90,6 +92,20 @@ describe('the route without signal', () => {
     link('open');
     expect(world.sent.map((s) => s.length)).toEqual([200, 200, 100]);
     expect(Math.max(...world.sent.map((steps) => JSON.stringify({ t: 'trail', steps }).length))).toBeLessThan(8192);
+  });
+
+  it('goes along in a letter where no line will open, once there is enough of it and never too much at once', () => {
+    link('lost');
+    walk(20);
+    expect(world.cargo[0]()).toEqual({});
+    walk(600);
+    const first = world.cargo[0]().steps!;
+    expect(first).toHaveLength(60);
+    world.kept(first.at(-1)![0]);
+    const next = world.cargo[0]().steps!;
+    expect(next[0][0]).toBeGreaterThan(first.at(-1)![0]);
+    world.net = { ...world.net, code: 'QKWRZ' };
+    expect(world.cargo[0]()).toEqual({});
   });
 
   it('is of no use to another game, or to the next round', () => {

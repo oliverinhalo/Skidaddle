@@ -13,7 +13,9 @@ import { speakUnder } from './voice';
 /** Why this phone cannot talk. */
 export type Trouble = 'blocked' | 'unasked' | 'missing' | 'busy' | 'never' | 'old';
 /** Why someone stopped talking without letting go. */
-export type Cut = 'tapped' | 'long' | 'taken' | 'ready';
+export type Cut = 'tapped' | 'long' | 'taken' | 'ready' | 'weak';
+/** Frames left out of one go before it is worth saying so, which is about a second. */
+const TOO_WEAK = 6;
 
 export interface Talker {
   id: string;
@@ -161,6 +163,7 @@ class Radio {
   private down: Resampler | null = null;
   private frame = new Float32Array(VOICE.frame);
   private filled = 0;
+  private leftOut = 0;
   private waiting: Uint8Array<ArrayBuffer>[] = [];
   private level = 0;
   private unexplained = 0;
@@ -227,7 +230,7 @@ class Radio {
     const go = ++this.go;
     this.pressedAt = Date.now();
     this.told = false;
-    this.filled = 0;
+    this.filled = this.leftOut = 0;
     this.waiting = [];
     this.packer = new Packer();
     this.down = null;
@@ -344,7 +347,10 @@ class Radio {
 
   private pass() {
     const { to } = this.snap;
-    if (net.get().link !== 'open') this.waiting = this.waiting.slice(-KEEP);
+    if (net.get().link !== 'open') {
+      this.waiting.slice(0, -KEEP).forEach(() => this.lose());
+      this.waiting = this.waiting.slice(-KEEP);
+    }
     else {
       if (!this.told) this.told = net.send({ t: 'talk', to: to!, on: true });
       if (this.told) for (const frame of this.waiting.splice(0)) this.send(frame);
@@ -352,7 +358,12 @@ class Radio {
   }
 
   private send(frame: Uint8Array<ArrayBuffer>) {
-    net.sendVoice(frame);
+    if (!net.sendVoice(frame)) this.lose();
+  }
+
+  /** Nobody will hear this bit. They should know that once it is more than a crackle, and only once. */
+  private lose() {
+    if (++this.leftOut === TOO_WEAK) this.onCut('weak');
   }
 
   /** Keeps up with the signal, and with leaving the game. */

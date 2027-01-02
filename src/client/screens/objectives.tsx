@@ -51,6 +51,7 @@ export const mustReach = (n: number) =>
   `Runners must reach ${n === 1 ? 'the objective' : `all ${n} objectives`} before time is up, or the hunters win.`;
 export const COMPASS_ONLY = 'Hunters get a direction and a distance at each ping, not a spot on the map.';
 
+export const PATCHY = 'There is longer to answer a catch, time outside the zone waits for the signal, and a missed ping comes as soon as the phone is back.';
 export const VIP = 'One runner is the VIP, and only the runners know who. If the hunters catch that one, they win.';
 
 /** In the lobby: the ways to make it a different game, in sight of anyone setting one up. */
@@ -79,6 +80,9 @@ export function Modes({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
       </button>
       <button type="button" aria-pressed={vip} disabled={!!s.teams} onClick={() => twist({ vip: !vip })}>
         <b>VIP</b><small>{s.teams ? 'Not with teams' : 'One runner to protect'}</small>
+      </button>
+      <button type="button" aria-pressed={s.patchy} onClick={() => set({ patchy: !s.patchy })}>
+        <b>Poor signal</b><small>For woods, hills and crowds</small>
       </button>
     </div>
     {goals > 0 && (

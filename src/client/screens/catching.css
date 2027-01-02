@@ -18,6 +18,8 @@
 .claim-answers.two { grid-template-columns: 1fr 1fr; }
 .sheet .claim-answers .slab { min-height: 64px; margin: 0; border-radius: var(--r-card); font-size: var(--t-head); }
 
+.claim-going { padding: var(--s3) var(--s4); border-radius: var(--r-card); background: var(--sun); color: var(--on-sun); font-size: var(--t-note); font-weight: 600; line-height: 1.35; text-wrap: pretty; }
+
 /* ---- the 4 digits ---- */
 .tag-code { padding: var(--s2) 0 var(--s3); font-family: var(--wide); font-size: min(34vw, 40dvh, 150px); font-weight: 860; font-stretch: 70%; line-height: 0.84; letter-spacing: 0.02em; }
 .tag-entry { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); }

@@ -221,3 +221,6 @@
 .in-game li:has(.host-tools) { flex-wrap: wrap; }
 .host-tools { display: grid; gap: var(--s2); width: 100%; padding-bottom: var(--s3); }
 .in-game li > div { width: 100%; }
+
+/* A call for help that has not got through. Big enough to read out to somebody on the phone. */
+.no-help .spot { font-family: var(--wide); font-size: var(--t-title); font-weight: 700; font-stretch: 80%; font-variant-numeric: tabular-nums; user-select: text; }

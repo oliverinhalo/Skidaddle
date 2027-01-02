@@ -2,8 +2,9 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 /** The Android app: positions come from the system, which carries on while the page is hidden. */
 let fix: (p: object) => void;
-let line: { open: boolean; lively: boolean };
-const post = vi.fn(async (_: { data: object }) => {});
+let line: { open: boolean; lively: boolean; weak?: boolean };
+const write = vi.fn((_hurry?: boolean) => {});
+let cargo: (() => object)[] = [];
 const send = vi.fn(() => line.open);
 const beat = vi.fn();
 /** Who is watching where the phone is, by number. */
@@ -11,7 +12,6 @@ let watching: string[];
 let watches = 0;
 
 vi.mock('@capacitor/core', () => ({
-  CapacitorHttp: { post: (o: { data: object }) => post(o) },
   registerPlugin: () => ({
     addWatcher: async (_: object, fn: (p: object) => void) => {
       fix = fn;
@@ -22,11 +22,14 @@ vi.mock('@capacitor/core', () => ({
   }),
 }));
 vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: { requestPermissions: async () => {} } }));
-vi.mock('../../src/client/platform', () => ({ SERVER: 'https://game.test', native: true }));
+vi.mock('../../src/client/platform', () => ({ native: true }));
 const kept = vi.fn();
 vi.mock('../../src/client/trail', () => ({ trail: { add: (at: object) => kept(at) } }));
 vi.mock('../../src/client/net', () => ({
-  net: { subscribe: () => {}, send: () => send(), beat: () => beat(), get: () => ({ code: 'BCDFG' }), token: () => 'secret', get lively() { return line.lively; } },
+  net: {
+    get cargo() { return cargo; }, write: (hurry?: boolean) => write(hurry), subscribe: () => {}, send: () => send(), beat: () => beat(),
+    get: () => ({ code: 'BCDFG', weak: line.weak }), get lively() { return line.lively; },
+  },
 }));
 vi.mock('react', () => ({}));
 
@@ -45,6 +48,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   line = { open: true, lively: true };
   watching = [];
+  cargo = [];
   vi.stubGlobal('document', { hidden: true });
   vi.stubGlobal('window', { setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms), setInterval: () => 0 });
   ({ locator } = await import('../../src/client/location'));
@@ -57,7 +61,7 @@ it('keeps to one line in a pocket while that line works', async () => {
   expect(send.mock.calls.length).toBeGreaterThan(25);
   // Timers may be asleep in there, so every position checks the line too.
   expect(beat.mock.calls.length).toBe(send.mock.calls.length);
-  expect(post).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
   // Every position is offered for the route, whether or not it can be sent.
   expect(kept.mock.calls.length).toBeGreaterThanOrEqual(send.mock.calls.length);
 });
@@ -65,34 +69,41 @@ it('keeps to one line in a pocket while that line works', async () => {
 it.each([
   ['has gone quiet', { open: true, lively: false }],
   ['is gone', { open: false, lively: false }],
-])('goes through the system when the line %s, but not too often', async (_, state) => {
+])('writes a letter when the line %s, as timers may be asleep by then', async (_, state) => {
   line = state;
   await walk(60);
-  expect(post.mock.calls.length).toBeGreaterThanOrEqual(9);
-  expect(post.mock.calls.length).toBeLessThanOrEqual(12);
+  // How often one really goes is up to the net.
+  expect(write.mock.calls.length).toBeGreaterThan(25);
+  expect(write).not.toHaveBeenCalledWith(true);
+});
+
+it('says where it is half as often on a poor line', async () => {
+  line = { open: true, lively: true, weak: true };
+  await walk(60);
+  expect(send.mock.calls.length).toBeGreaterThanOrEqual(14);
+  expect(send.mock.calls.length).toBeLessThanOrEqual(16);
 });
 
 it('takes along what was heard over Bluetooth', async () => {
   line = { open: true, lively: false };
   const heard: [string, number][] = [['a-hunter', -60]];
   locator.heard = () => heard.splice(0);
-  await walk(12);
-  const bodies = post.mock.calls.map(([o]) => o.data);
-  expect(bodies[0]).toMatchObject({ acc: 5, heard: [['a-hunter', -60]] });
-  expect(bodies[1]).not.toHaveProperty('heard');
+  await walk(2);
+  expect(cargo[0]()).toMatchObject({ loc: { acc: 5 }, heard: [['a-hunter', -60]] });
+  expect(cargo[0]()).not.toHaveProperty('heard');
 });
 
 it('does not wait for its turn when asked to hurry, but only says where we are while the game is on', async () => {
   line = { open: true, lively: false };
   await walk(6);
-  const before = post.mock.calls.length;
-  locator.heard = () => [['a-hunter', -60]];
+  write.mockClear();
   locator.detour();
-  expect(post.mock.calls.length).toBe(before + 1);
-  expect(post.mock.lastCall![0].data).toHaveProperty('heard');
+  expect(write).toHaveBeenCalledExactlyOnceWith(true);
+  expect(cargo[0]()).toHaveProperty('loc');
   locator.share(false);
   locator.detour();
-  expect(post.mock.calls.length).toBe(before + 1);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(cargo[0]()).toEqual({});
 });
 
 it('has the location service start again without a moment in between, and stays off when it was off', async () => {

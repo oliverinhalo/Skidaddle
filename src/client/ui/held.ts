@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import type { ClientMsg } from '../../shared/protocol';
 import { type Settings, mergeSettings } from '../../shared/settings';
-import { net } from '../net';
+import { net, useNet } from '../net';
 
 /** Longer than a poor signal usually takes to answer. */
 const HOLD = 3000;
@@ -17,7 +18,9 @@ export function useSettings(said: Settings): [Settings, (patch: Partial<Settings
     const timer = setTimeout(() => setHeld(null), HOLD);
     return () => clearTimeout(timer);
   }, [held]);
-  return [held ? mergeSettings(said, held) : said, (patch) => {
+  // With no signal it takes longer than that, and then it is still what they chose.
+  const waiting = useNet().unsent.find((u) => u.m.t === 'settings')?.m as Extract<ClientMsg, { t: 'settings' }> | undefined;
+  return [held || waiting ? mergeSettings(said, { ...waiting?.patch, ...held }) : said, (patch) => {
     setHeld((was) => ({ ...was, ...patch }));
     net.send({ t: 'settings', patch });
   }];

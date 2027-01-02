@@ -18,7 +18,7 @@ import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { roughly } from './Game';
 import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
-import { COMPASS_ONLY, Modes, VIP, mustReach } from './objectives';
+import { COMPASS_ONLY, Modes, PATCHY, VIP, mustReach } from './objectives';
 import { DarkLine } from './DarkLine';
 import { SaveMap } from './SaveMap';
 import { SoundCard } from './Sound';
@@ -110,7 +110,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
       <ZoneEditor map={map} zone={game.zone} near={me ?? start} finalPct={shrinks ? finalPct : null} wander={game.settings.wander}
         onCancel={() => setEditing(false)}
         onSave={(zone) => {
-          if (!net.send({ t: 'zone', zone })) {
+          // It would only go out later, and until then there would be no zone to see.
+          if (net.get().link !== 'open' || !net.send({ t: 'zone', zone })) {
             toast('No signal. Keep this screen open and try again.', 'warn');
             return;
           }
@@ -399,7 +400,7 @@ function Rules({ settings, zone, playerCount, hunting, talk }: { settings: Setti
       <Modes s={s} set={set} />
       <p className="aside now">
         {hunters}, ping every {seconds(s.pingEvery)}{active ? '' : `, ${minutes(s.duration)}`}.
-        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{vipOn(s) && ` ${VIP}`} {onceCaught(s)}
+        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{vipOn(s) && ` ${VIP}`} {onceCaught(s)}{s.patchy && ` ${PATCHY}`}
       </p>
       <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
         {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
@@ -463,6 +464,7 @@ function RulesSummary({ s, zone, hunters, referee }: { s: Settings; zone: Zone |
         <li>{onceCaught(s)}</li>
         {s.autoCatch && <li>A hunter who stays right next to a runner for 5 seconds catches them.</li>}
         {s.drops && <li>Supply drops land in the zone. The first player there gets a power-up.</li>}
+        {s.patchy && <li>Made for poor signal. {PATCHY}</li>}
         {s.captions && <li>What you say out loud is also written down, for whoever has the sound off.</li>}
       </ul>
     </section>

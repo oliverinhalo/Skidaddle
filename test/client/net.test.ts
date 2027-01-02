@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** A server that may be out of reach: refused at once, or simply never answering. */
 let signal: 'good' | 'refused' | 'hangs' = 'good';
+/** How long a good one takes to answer, in milliseconds. */
+let slow = 10;
+/** Where no line opens, a single request may still get through. */
+let letters: Record<string, unknown>[] = [];
+let answer: null | (() => object | null) = null;
 let sockets: Socket[] = [];
 let store: Record<string, unknown> = {};
 let on: Record<string, (() => void)[]> = {};
@@ -34,7 +39,7 @@ class Socket {
     this.hear(JSON.stringify({ t: 'state', now: Date.now(), live: {}, game: { phase: 'active' } }));
   }
   hear(data: string) {
-    setTimeout(() => this.onmessage?.({ data }), 10);
+    setTimeout(() => this.onmessage?.({ data }), slow);
   }
   close() {
     this.readyState = 3;
@@ -48,7 +53,16 @@ class Socket {
 
 vi.mock('../../src/client/platform', () => ({
   SERVER: 'https://game.test',
-  store: { get: (k: string, d: unknown) => store[k] ?? d, set: (k: string, v: unknown) => void (store[k] = v) },
+  store: {
+    get: (k: string, d: unknown) => store[k] ?? d,
+    set: (k: string, v: unknown) => ((store[k] = JSON.parse(JSON.stringify(v))), true),
+    drop: (k: string) => void delete store[k],
+  },
+  post: async (path: string, token: string, letter: object) => {
+    letters.push({ path, token, ...JSON.parse(JSON.stringify(letter)) });
+    await new Promise((done) => setTimeout(done, slow));
+    return answer?.() ?? null;
+  },
 }));
 vi.mock('react', () => ({}));
 
@@ -72,6 +86,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', ask);
   vi.useFakeTimers();
   signal = 'good';
+  slow = 10;
+  letters = [];
+  answer = null;
   sockets = [];
   store = {};
   on = {};
@@ -262,4 +279,258 @@ describe('the game this phone is in', () => {
     signal = 'refused';
     expect(await net.unfinished()).toBeNull();
   });
+});
+
+describe('what somebody does without signal', () => {
+  const sent = (socket = sockets.at(-1)!) => socket.sent.filter((m) => m !== 'ping').map((m) => JSON.parse(m) as Record<string, unknown>);
+  const numbered = (socket?: Socket) => sent(socket).filter((m) => m.n);
+  const text = (words: string) => ({ t: 'text', to: 'team', text: words }) as const;
+  /** The line goes, and stays away for this long. */
+  const lose = async (ms: number) => {
+    signal = 'refused';
+    sockets.at(-1)!.drop();
+    await vi.advanceTimersByTimeAsync(ms);
+  };
+  const back = async () => {
+    signal = 'good';
+    await vi.advanceTimersByTimeAsync(12_000);
+  };
+  const hear = async (m: object) => {
+    sockets.at(-1)!.hear(JSON.stringify(m));
+    await vi.advanceTimersByTimeAsync(slow + 1);
+  };
+
+  it('waits, and goes in order as soon as there is some, with how long ago it was', async () => {
+    const net = await inGame();
+    await lose(5000);
+    expect(net.send(text('one'))).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(net.send(text('two'))).toBe(true);
+    expect(net.get().unsent.map((u) => u.m)).toEqual([text('one'), text('two')]);
+    await back();
+    const [one, two] = numbered();
+    expect([one, two]).toMatchObject([text('one'), text('two')]);
+    expect(one.ago).toBeGreaterThanOrEqual(30);
+    expect(two.n).toBeGreaterThan(one.n as number);
+    expect(net.get().link).toBe('open');
+    await hear({ t: 'got', n: one.n });
+    expect(net.get().unsent.map((u) => u.m)).toEqual([text('two')]);
+    await hear({ t: 'got', n: two.n });
+    expect(net.get().unsent).toEqual([]);
+  });
+
+  it('goes again when the line dies before the server has said it has it, and not once it has', async () => {
+    const net = await inGame();
+    net.send(text('on its way'));
+    net.send(text('there already'));
+    const [first, second] = numbered();
+    expect(first).not.toHaveProperty('ago');
+    await lose(3000);
+    signal = 'good';
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(numbered().map((m) => m.n)).toEqual([first.n, second.n]);
+    await hear({ t: 'got', n: first.n });
+    await lose(3000);
+    await back();
+    expect(numbered().map((m) => m.n)).toEqual([second.n]);
+    // The server can also say so when it greets this phone.
+    await hear({ t: 'welcome', id: 'me', token: 'secret', got: second.n });
+    expect(net.get().unsent).toEqual([]);
+  });
+
+  it('says nothing about it while the line is quick, and does when an answer takes long', async () => {
+    const net = await inGame();
+    net.send({ t: 'scan' });
+    expect(net.get().unsent).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(net.get().unsent).toHaveLength(1);
+    await hear({ t: 'got', n: numbered()[0].n });
+    expect(net.get().unsent).toEqual([]);
+  });
+
+  it('counts once when it is tapped again, and changes to the rules add up', async () => {
+    const net = await inGame();
+    await lose(2000);
+    for (let i = 0; i < 5; i++) net.send({ t: 'scan' });
+    net.send({ t: 'settings', patch: { duration: 20 } });
+    net.send({ t: 'settings', patch: { duration: 30, drops: false } });
+    for (const role of ['out', 'hunter'] as const) for (const id of ['a', 'b']) net.send({ t: 'role', id, role });
+    expect(net.get().unsent.map((u) => u.m)).toEqual([
+      { t: 'scan' }, { t: 'settings', patch: { duration: 30, drops: false } }, { t: 'role', id: 'a', role: 'hunter' }, { t: 'role', id: 'b', role: 'hunter' },
+    ]);
+  });
+
+  it('is given up once it is of no use any more, and they are told', async () => {
+    const net = await inGame();
+    const told: string[] = [];
+    net.onError((msg) => told.push(msg));
+    await lose(2000);
+    net.send({ t: 'scan' });
+    net.send({ t: 'pause', help: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(told).toEqual(['Your scan never got through. There was no signal for too long.']);
+    expect(net.get().unsent.map((u) => u.m.t)).toEqual(['pause']);
+    await back();
+    expect(numbered().map((m) => m.t)).toEqual(['pause']);
+  });
+
+  it('is not kept when there will soon be a newer one, or nothing to send it to', async () => {
+    const net = await inGame();
+    await lose(2000);
+    expect(net.send({ t: 'loc', lat: 1, lng: 2, acc: 3 })).toBe(false);
+    expect(net.send({ t: 'catch' })).toBe(false);
+    net.visit(null);
+    expect(net.send({ t: 'scan' })).toBe(false);
+    expect(net.get().unsent).toEqual([]);
+  });
+
+  it('has an end, so that the server never takes it for a flood', async () => {
+    const net = await inGame();
+    await lose(2000);
+    const went = Array.from({ length: 30 }, (_, i) => net.send(text(`line ${i}`)));
+    expect(went.filter(Boolean)).toHaveLength(20);
+    expect(went[19]).toBe(true);
+  });
+
+  it('is still there when the page was closed in between, and only in the same game', async () => {
+    const net = await inGame();
+    await lose(2000);
+    net.send(text('before it closed'));
+    on.pagehide.forEach((fn) => fn());
+    const again = async (code: string) => {
+      vi.resetModules();
+      vi.clearAllTimers();
+      const page = (await import('../../src/client/net')).net;
+      page.visit(code);
+      return page;
+    };
+    const kept = structuredClone(store);
+    store.games = { ...(store.games as object), GHJKL: { token: 'other', at: Date.now() } };
+    signal = 'good';
+    await again('GHJKL');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(numbered()).toEqual([]);
+    store = kept;
+    const page = await again('BCDFG');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(numbered()).toMatchObject([text('before it closed')]);
+    await hear({ t: 'got', n: numbered()[0].n });
+    expect(page.get().unsent).toEqual([]);
+    expect(store).not.toHaveProperty('unsent');
+  });
+
+  it('asks only for the lines it does not have all of', async () => {
+    const net = await inGame();
+    await hear({ t: 'lines', lines: [{ id: 3, text: 'Hello' }] });
+    await hear({ t: 'said', lines: [{ id: 4, text: 'I am', said: 'part' }, { id: 5, text: 'Me too', said: 'whole' }] });
+    await lose(1000);
+    await back();
+    expect(sent()[0]).toEqual({ t: 'resume', token: 'secret', since: 3 });
+    await hear({ t: 'said', lines: [{ id: 4, text: 'I am here', said: 'whole' }] });
+    expect(net.get().lines.map((l) => l.text)).toEqual(['Hello', 'I am here', 'Me too']);
+  });
+});
+
+describe('where no line will open', () => {
+  const state = (more: object = {}) => ({ t: 'state', now: Date.now(), live: { bob: [1, 2, 3] }, game: { phase: 'active', ...more } });
+  const noLine = async () => {
+    const net = await inGame();
+    signal = 'hangs';
+    sockets.at(-1)!.drop();
+    return net;
+  };
+
+  it('keeps the game going with letters, one at a time', async () => {
+    const net = await noLine();
+    net.cargo.push(() => ({ loc: { lat: 1, lng: 2, acc: 3 } }));
+    net.send({ t: 'caught' });
+    const { n } = net.get().unsent[0];
+    answer = () => ({ state: state({ winner: null }), lines: [{ id: 1, text: 'Hi' }], got: n, problems: ['Too late.'] });
+    const told: string[] = [];
+    net.onError((msg) => told.push(msg));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(letters.length).toBeGreaterThanOrEqual(9);
+    expect(letters.length).toBeLessThanOrEqual(13);
+    expect(letters[0]).toMatchObject({ path: '/api/games/BCDFG/letter', token: 'secret', loc: { lat: 1 }, sent: [{ t: 'caught', n }] });
+    expect(letters[1]).toMatchObject({ sent: [], since: 1 });
+    // It is not a line, and the screen says so.
+    expect(net.get()).toMatchObject({ link: 'lost', unsent: [], lines: [{ text: 'Hi' }], state: { game: { winner: null } } });
+    expect(net.get().wordAt).toBeGreaterThan(net.get().lostAt);
+    expect(net.live).toEqual({ bob: [1, 2, 3] });
+    expect(told[0]).toBe('Too late.');
+    slow = 18_000;
+    letters = [];
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(letters.length).toBeLessThanOrEqual(4);
+  });
+
+  it('opens a line at once when a letter is answered', async () => {
+    const net = await inGame();
+    signal = 'refused';
+    sockets.at(-1)!.drop();
+    await vi.advanceTimersByTimeAsync(90_000);
+    answer = () => ({ state: state(), lines: [], got: 0, problems: [] });
+    signal = 'good';
+    for (let s = 0; s < 6 && net.get().link !== 'open'; s++) await vi.advanceTimersByTimeAsync(1000);
+    expect(net.get().link).toBe('open');
+  });
+
+  it('never goes back to an older state, or to a game that was left', async () => {
+    const net = await noLine();
+    answer = () => ({ state: { ...state({ phase: 'lobby' }), now: Date.now() - 60_000 }, lines: [], got: 0, problems: [] });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(net.get().state!.game.phase).toBe('active');
+    answer = () => ({ state: state(), lines: [], got: 0, problems: [] });
+    slow = 3000;
+    await vi.advanceTimersByTimeAsync(6000);
+    net.visit(null);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(net.get()).toMatchObject({ code: null, state: null });
+  });
+
+  it('remembers where everyone was, and for how long that is still true', async () => {
+    const net = await inGame();
+    const bob = { bob: [1, 2, 3] };
+    sockets.at(-1)!.hear(JSON.stringify({ t: 'pos', now: Date.now(), live: bob }));
+    await vi.advanceTimersByTimeAsync(20);
+    const then = Date.now() - 20;
+    expect(net.staleSince).toBeNull();
+    signal = 'refused';
+    sockets.at(-1)!.drop();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(net.staleSince).toBeNull();
+    await vi.advanceTimersByTimeAsync(20_000);
+    // Not forgotten each time a line is tried.
+    expect(net.live).toEqual(bob);
+    expect(net.staleSince).toBe(then);
+    net.visit(null);
+    expect(net.live).toEqual({});
+  });
+
+  it('gives a slow line longer to open every other time', async () => {
+    await noLine();
+    await vi.advanceTimersByTimeAsync(120_000);
+    const open = sockets.slice(1).map((s, i, all) => (all[i + 1]?.at ?? 0) - s.at).slice(0, -1);
+    expect(Math.max(...open)).toBeGreaterThan(15_000);
+    expect(Math.min(...open)).toBeLessThan(16_000);
+    expect(Math.max(...open) - Math.min(...open)).toBeGreaterThanOrEqual(4000);
+  });
+});
+
+it('knows a poor line by how long the answers take, and tells the server', async () => {
+  const net = await inGame();
+  const told = () => sockets.at(-1)!.sent.filter((m) => m.includes('"line"')).map((m) => JSON.parse(m).weak);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(net.get().weak).toBe(false);
+  slow = 3000;
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(net.get().weak).toBe(false);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(net.get()).toMatchObject({ weak: true, link: 'open' });
+  slow = 10;
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(net.get().weak).toBe(true);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(net.get().weak).toBe(false);
+  expect(told()).toEqual([true, false]);
 });

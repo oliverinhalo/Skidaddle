@@ -42,6 +42,8 @@ export interface Settings {
   autoCatch: boolean;
   /** What people say out loud goes to a speech model, and comes up as text for whoever could hear it. */
   captions: boolean;
+  /** For places with poor signal: the rules wait for phones that cannot be reached. The host can turn it on during a game too. */
+  patchy: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -66,6 +68,7 @@ export const DEFAULTS: Settings = {
   compassOnly: false,
   autoCatch: false,
   captions: true,
+  patchy: false,
 };
 
 export const RANGES = {
