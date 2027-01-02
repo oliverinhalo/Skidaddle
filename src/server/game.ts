@@ -187,6 +187,8 @@ export interface Player {
   lead: Lead | null;
   /** Objectives they were there for. */
   took: number;
+  /** Points from the round that just ended. `points` adds up over all of them. */
+  earned?: number;
   wroteAt: number;
   askedAt: number;
   /** Caught, but not for good. `held` is in milliseconds, and `spot` is null until some phone knows where. */
@@ -2393,6 +2395,7 @@ export class Game {
       const catches = d.settings.play === 'tag' ? 0 : p.catches;
       earned.set(p, catches * POINTS.catch + p.took * POINTS.objective + p.rescues * POINTS.rescue + (away ? POINTS.away : 0) + (prize ? POINTS.vip : 0));
       p.points += earned.get(p)!;
+      p.earned = earned.get(p)!;
     }
     this.scoreTeams(earned);
     this.tell({ kind: 'ended', winner });

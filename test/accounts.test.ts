@@ -322,6 +322,30 @@ describe('what people do without meaning any harm', () => {
     expect(store.openPayments('sig')).toEqual([]);
   });
 
+  it('adds what came in after the end, but nobody who has left for good, and no run that was removed', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    await verified(store, 'ann');
+    await verified(store, 'bob');
+    const game = (me: string, distance: number) => ({
+      you: { id: me }, game: { winner: 'hunters' },
+      players: [{ id: 'a', name: 'Ann', startRole: 'hunter', points: 7, catches: 2, distance }, { id: 'b', name: 'Bob', startRole: 'runner', points: 1, catches: 0, distance: 90 }],
+    }) as unknown as StateMsg;
+    const replay = (steps: number) => ({ tracks: { a: Array.from({ length: steps }, (_, i) => [i, 51.5, -0.1]), b: [[1, 51.6, -0.2]] }, freed: [], plan: { circles: [], windows: [] } }) as unknown as Replay;
+    await store.recordRun('BCDFG:1', 'ann', game('a', 100), replay(1), 3);
+    await store.recordRun('BCDFG:1', 'bob', game('b', 100), replay(1));
+    expect(store.listRuns('ann')).toMatchObject([{ score: 3, distance: 100 }]);
+    await store.deleteAccount('bob');
+    await store.completeRun('BCDFG:1', 'ann', game('a', 250), replay(5));
+    expect(store.listRuns('ann')).toMatchObject([{ score: 3, distance: 250 }]);
+    const run = (await store.getRun('BCDFG:1', 'ann'))!;
+    expect((JSON.parse(run.state) as StateMsg).players.map((p) => p.name)).toEqual(['Ann', 'Anonymous']);
+    expect(Object.entries(run.replay.tracks).map(([id, track]) => [id, track.length])).toEqual([['a', 5]]);
+    store.deleteRun('BCDFG:1', 'ann');
+    await store.completeRun('BCDFG:1', 'ann', game('a', 250), replay(5));
+    expect(store.listRuns('ann')).toEqual([]);
+  });
+
   it('deletes an account with everything in it, also from the games that others saved', async () => {
     const { store, ready } = storeFor();
     await ready;

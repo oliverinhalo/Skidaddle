@@ -440,7 +440,7 @@ export class AccountStore extends DurableObject<Env> {
     return this.accountById(account.id);
   }
 
-  async recordRun(id: string, accountId: string, state: StateMsg, replay: Replay) {
+  async recordRun(id: string, accountId: string, state: StateMsg, replay: Replay, score?: number) {
     const mine = state.players.find((p) => p.id === state.you.id);
     if (!mine) return;
     // Somebody may delete their account during a game.
@@ -450,8 +450,24 @@ export class AccountStore extends DurableObject<Env> {
     this.ctx.storage.sql.exec(
       `INSERT OR IGNORE INTO runs (id, account_id, state, replay, score, won, catches, distance, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id, accountId, JSON.stringify(state), storedReplay, mine.points, Number(won), mine.catches, mine.distance, Date.now(),
+      id, accountId, JSON.stringify(state), storedReplay, score ?? mine.points, Number(won), mine.catches, mine.distance, Date.now(),
     );
+  }
+
+  /** Somebody had no signal at the end, and their steps came later. Only for who still has the run. */
+  async completeRun(id: string, accountId: string, state: StateMsg, replay: Replay) {
+    const saved = () => this.ctx.storage.sql.exec<{ state: string }>('SELECT state FROM runs WHERE id = ? AND account_id = ?', id, accountId).toArray()[0]?.state;
+    for (let was = saved(); was; was = saved()) {
+      // Somebody may have deleted their account since, and they stay out of it. Also if they do that just now.
+      const gone = (JSON.parse(was) as StateMsg).players.filter((p) => p.name === 'Anonymous').map((p) => p.id);
+      const whole = prepareArchivedRun(state, replay, new Set(gone));
+      const storedReplay = await compressReplay(whole.replay);
+      if (saved() !== was) continue;
+      this.ctx.storage.sql.exec('UPDATE runs SET state = ?, replay = ?, distance = ? WHERE id = ? AND account_id = ?',
+        JSON.stringify(whole.state), storedReplay, state.players.find((p) => p.id === state.you.id)?.distance ?? 0, id, accountId);
+      this.board = null;
+      return;
+    }
   }
 
   listRuns(accountId: string) {

@@ -994,6 +994,9 @@ async function vip() {
   await mode(/^VIP/).scrollIntoViewIfNeeded();
   await ada.screenshot({ path: `${SHOTS}/vip-lobby.png` });
   await ada.press('Start the game');
+  // From now on, because it goes again after a few seconds, and the pictures take a while on a busy computer.
+  const hunt = ada.getByText('The hunt is on').first().waitFor({ timeout: 60_000 });
+  hunt.catch(() => {});
 
   // All at once, because it is only there for a few seconds.
   const [[, adaTold], [bobIs, bobTold], [, catTold]] = await Promise.all([ada, bob, cat].map((page) =>
@@ -1007,7 +1010,7 @@ async function vip() {
   await star.waitForTimeout(500);
   await Promise.all([[ada, 'hunter'], [star, 'star'], [friend, 'friend']].map(([page, who]) => page.screenshot({ path: `${SHOTS}/vip-reveal-${who}.png` })));
   await Promise.all([ada, bob, cat].map((page) => page.locator('.reveal').waitFor({ state: 'detached' })));
-  await ada.getByText('The hunt is on').first().waitFor();
+  await hunt;
   assert.equal(await star.locator('.side-chip').textContent(), 'VIP');
   assert.equal(await friend.locator('.side-chip').textContent(), 'Runner');
   await friend.locator('.pip-runner', { hasText: 'VIP' }).locator('b').first().waitFor();
@@ -2716,9 +2719,23 @@ async function saved() {
   await saves.waitFor();
   assert.equal(await saves.isChecked(), false, 'playing again put them back in');
 
+  // The second round is a run of its own.
+  await ann.press('Start the game');
+  await bea.locator('.reveal').waitFor();
+  for (const page of [ann, bea]) await page.locator('.reveal').waitFor({ state: 'detached' });
+  await ann.press('Menu');
+  await ann.press('End game');
+  await ann.press('End it for everyone');
+  await ann.getByRole('heading', { name: 'Runners win' }).waitFor();
+  await ann.press('Play again');
+  await saves.waitFor();
+
   await ann.goto(SITE);
   await ann.getByRole('button', { name: /^Signed in as/ }).click();
-  await sheet.getByRole('button', { name: /^(Won|Played)/ }).click();
+  const runs = sheet.getByRole('button', { name: /^(Won|Played)/ });
+  await runs.first().waitFor();
+  assert.equal(await runs.count(), 2, 'not every round was saved');
+  await runs.first().click();
   const run = ann.locator('.past-sheet');
   await run.getByRole('heading', { name: 'Runners win' }).waitFor();
   await run.getByText(/^Hide and seek, 0:\d\d$/).waitFor();

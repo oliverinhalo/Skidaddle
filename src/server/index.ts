@@ -882,6 +882,8 @@ export class GameRoom extends DurableObject<Env> {
   private speakers = new Map<string, Speaker>();
   private sound = new WeakMap<WebSocket, { left: number; at: number }>();
   private accountPlayers: Record<string, string> = {};
+  /** Steps came in after the end, so what is in the accounts lacks them. */
+  private patched = false;
   /** Whose hosting pass pays for this room, claimed when the game actually starts. */
   private ownerAccountId: string | null = null;
 
@@ -1059,6 +1061,11 @@ export class GameRoom extends DurableObject<Env> {
       if (passProblem) return this.refuse(back, passProblem);
       if (!this.game) return;
     }
+    // The next round clears this one away, so it has to be in the accounts by then. Nobody has to wait for that to work.
+    if (m.t === 'again' && this.game.d.hostId === id) {
+      await this.archiveFinished().catch(() => {});
+      if (!this.game) return;
+    }
     this.apply(() => this.game!.handle(id, m, now), back);
 
     const target = m.t === 'leave' ? id : m.t === 'kick' ? m.id : null;
@@ -1078,6 +1085,7 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   private passOnSteps() {
+    this.patched = true;
     this.saveSoon();
     const replay = this.replay();
     if (!replay) return;
@@ -1450,7 +1458,12 @@ export class GameRoom extends DurableObject<Env> {
   private async archiveFinished() {
     const game = this.game;
     if (!game || game.d.phase !== 'ended' || game.d.practice || !this.env.ACCOUNTS) return;
+    // One game is many rounds, and each of them is a run.
     const runId = `${game.d.code}:${game.d.startedAt}`;
+    const done = await this.ctx.storage.get('archived') === runId;
+    const { patched } = this;
+    if (done && !patched) return;
+    this.patched = false;
     const day = new Date(game.d.endedAt).toISOString().slice(0, 10);
     const settings = game.d.settings;
     const modes = ['all games'];
@@ -1464,22 +1477,22 @@ export class GameRoom extends DurableObject<Env> {
     if (settings.autoCatch) modes.push('automatic catches');
     if (settings.swap) modes.push('sides change');
     if (settings.patchy) modes.push('poor signal');
-    await this.env.ACCOUNTS.getByName('global').recordModes(runId, day, modes);
 
+    // All of it before anything is sent, because the next round may begin meanwhile.
     const people = game.d.players.filter((p) => !p.bot);
-    const consenting = people.filter((p) => p.archiveConsent !== false);
-    if (!consenting.length || await this.ctx.storage.get<boolean>('archived')) return;
     const replay = this.replay();
-    if (!replay) return;
     const anonymousIds = new Set(people.filter((p) => p.archiveConsent === false).map((p) => p.id));
+    const runs = replay ? people.filter((p) => p.archiveConsent !== false && p.startRole !== 'out' && this.accountPlayers[p.id]).map((p) => ({
+      accountId: this.accountPlayers[p.id], score: p.earned ?? p.points, ...prepareArchivedRun(game.viewFor(p, Date.now()), replay, anonymousIds),
+    })) : [];
+
     const accounts = this.env.ACCOUNTS.getByName('global');
-    for (const p of consenting) {
-      const accountId = this.accountPlayers[p.id];
-      if (!accountId || p.startRole === 'out') continue;
-      const prepared = prepareArchivedRun(game.viewFor(p, Date.now()), replay, anonymousIds);
-      await accounts.recordRun(runId, accountId, prepared.state, prepared.replay);
+    if (!done) await accounts.recordModes(runId, day, modes);
+    for (const { accountId, score, state, replay } of runs) {
+      if (done) await accounts.completeRun(runId, accountId, state, replay);
+      else await accounts.recordRun(runId, accountId, state, replay, score);
     }
-    await this.ctx.storage.put('archived', true);
+    await this.ctx.storage.put('archived', runId);
   }
 
   private idOf(ws: WebSocket): string | null {
