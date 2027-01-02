@@ -1582,7 +1582,7 @@ async function indoors() {
   const { ada, bob, cat, all, places, gather, end } = await house('indoors');
   await inTheApp(ada, { allowed: 'yes', on: true, sends: true, listens: true });
   await inTheApp(bob, { allowed: 'ask', on: true, sends: true, listens: true });
-  // What each phone plays, by its first note. A squeak starts at 1100, and a quack at 760.
+  // What each phone plays, by its first note. A squeak starts at 1100, and a quack at 1250.
   for (const page of all) await page.context().addInitScript(() => {
     window.notes = [];
     const real = AudioParam.prototype.setValueAtTime;
@@ -1625,10 +1625,10 @@ async function indoors() {
   await cat.press(/^Hush/);
   await cat.getByText('Quiet in').waitFor();
   await Promise.all([bob.getByText('Quack!').waitFor({ timeout: 30_000 }), ada.getByText('Listen!').waitFor({ timeout: 30_000 }), ada.getByText('One phone kept quiet').waitFor({ timeout: 30_000 })]);
-  const squeaked = (page) => page.evaluate(() => window.notes.filter((n) => n === 1100 || n === 760).length);
-  await bob.waitForFunction(() => window.notes.includes(760));
+  const squeaked = (page) => page.evaluate(() => window.notes.filter((n) => n === 1100 || n === 1250).length);
+  await bob.waitForFunction(() => window.notes.includes(1250));
   await bob.screenshot({ path: `${SHOTS}/indoors-squeak.png` });
-  assert.deepEqual(await bob.evaluate(() => [...new Set(window.notes)].filter((n) => n !== 760 && n !== 430)), [], 'a phone in a hiding place made another sound');
+  assert.deepEqual(await bob.evaluate(() => [...new Set(window.notes)].filter((n) => n !== 1250 && n !== 640)), [], 'a phone in a hiding place made another sound');
   assert.equal(await squeaked(ada), 0, 'the hunter squeaked');
   assert.equal(await squeaked(cat), 0, 'a phone that was hushed squeaked');
 

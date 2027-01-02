@@ -38,9 +38,10 @@ const SOUNDS = {
   said: { type: 'sine', notes: [[784, 0, 0.08, 0.24], [1047, 0.09, 0.14, 0.24]], buzz: [35, 40, 35] },
   back: { type: 'triangle', notes: [[587, 0, 0.1, 0.2], [880, 0.1, 0.25, 0.22]], buzz: [30] },
   // A hiding place indoors. It sweeps, and is full of overtones, because nobody can tell where a clean, steady note comes from.
+  // Each player picks one of these six, so none may be harder to hear than the squeak, or everyone would hide with that.
   squeak: { type: 'square', notes: [0, 0.2, 0.4, 0.9, 1.1, 1.3, 1.8].map((start): Note => [1100, start, 0.15, 0.95, 3400]), buzz: [40, 60, 40] },
-  quack: { type: 'sawtooth', notes: [0, 0.24, 0.48, 1.05, 1.29, 1.53].map((start): Note => [760, start, 0.17, 0.95, 430]), buzz: [40, 60, 40] },
-  meow: { type: 'sawtooth', notes: [0, 1].flatMap((start): Note[] => [[620, start, 0.3, 0.95, 1250], [1250, start + 0.24, 0.5, 0.95, 480]]), buzz: [40, 60, 40] },
+  quack: { type: 'square', notes: [0, 0.24, 0.48, 0.72, 1.15, 1.39, 1.63].map((start): Note => [1250, start, 0.21, 0.95, 640]), buzz: [40, 60, 40] },
+  meow: { type: 'square', notes: [0, 1].flatMap((start): Note[] => [[800, start, 0.34, 0.95, 1500], [1500, start + 0.2, 0.7, 0.95, 620]]), buzz: [40, 60, 40] },
   cuckoo: { type: 'square', notes: [0, 0.8, 1.6].flatMap((start): Note[] => [[1400, start, 0.2, 0.95, 1340], [1110, start + 0.26, 0.34, 0.95, 1060]]), buzz: [40, 60, 40] },
   ring: { type: 'square', notes: [0, 1.15].flatMap((start) => Array.from({ length: 14 }, (_, i): Note => [i % 2 ? 2080 : 1560, start + i * 0.06, 0.06, 0.95])), buzz: [40, 60, 40] },
   robot: { type: 'square', notes: [0, 1.1].flatMap((start): Note[] => [[400, start, 0.16, 0.95, 2600], [1900, start + 0.2, 0.1, 0.95], [900, start + 0.34, 0.1, 0.95], [2800, start + 0.48, 0.3, 0.95, 500]]), buzz: [40, 60, 40] },
