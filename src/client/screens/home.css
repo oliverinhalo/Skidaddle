@@ -6,6 +6,9 @@
 .home-links { display: flex; gap: var(--s2); }
 .home-links .icon-button { width: 44px; height: 44px; background-color: var(--well); }
 .wordmark { display: flex; font-family: var(--wide); font-size: 1.5rem; font-weight: 900; letter-spacing: 0; line-height: 0.95; white-space: nowrap; text-size-adjust: none; }
+/* With large letters there is no room beside the name, and it goes underneath. */
+.home-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s2); min-width: 0; }
+.home-name small { color: var(--soft); font-variant-numeric: tabular-nums; line-height: 1; }
 
 .home-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); width: 100%; max-width: calc(520px + 2 * var(--gap)); margin: 0 auto; padding: 0 var(--gap) max(var(--s4), calc(var(--bottom) - 4px)); }
 .home-what { margin-bottom: var(--s3); }

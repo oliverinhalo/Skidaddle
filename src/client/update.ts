@@ -3,6 +3,9 @@ import { store } from './platform';
 
 declare const __BUILD__: string;
 
+/** The same number as the release on GitHub. Only what the Ship workflow puts online has one. */
+export const VERSION = (import.meta.env.VITE_VERSION as string | undefined) || null;
+
 const EVERY = 5 * 60_000;
 let checkedAt = Date.now();
 let stale = false;
