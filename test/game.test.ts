@@ -2361,6 +2361,105 @@ describe('a game on poor signal', () => {
     expect(view(bob).game.live!.stage).toBe(live!.stages);
   });
 
+  describe('once time is up', () => {
+    const late = (p: Player, m: ClientMsg, when: number) => game.handle(p.id, { ...m, when }, now);
+    /** Ada has had no signal for the last half minute. */
+    const runOut = (patch: Partial<Settings> = {}) => {
+      begin({ patchy: true, ...patch });
+      wait((game.d.endsAt - now) / T - 30);
+      game.setOnline(ada.id, false, now);
+      wait(31);
+    };
+
+    it('waits for a hunter without signal, and counts only what was caught before', () => {
+      runOut();
+      expect(game.d.phase).toBe('active');
+      expect(view(bob).game.awaits).toEqual([ada.id]);
+      wait(20);
+      late(ada, { t: 'catch', tag: bob.tag }, game.d.endsAt - 10 * T);
+      expect(bob).toMatchObject({ role: 'out', caughtBy: ada.id, caughtAt: game.d.endsAt });
+      expect(game.d.log.at(-1)).toMatchObject({ kind: 'caught', at: game.d.endsAt - game.d.startedAt });
+      expect(() => late(ada, { t: 'catch', tag: cat.tag }, game.d.endsAt + T)).toThrow('Time is up.');
+      expect(() => send(ada, { t: 'catch', tag: cat.tag })).toThrow('Time is up.');
+      // That was everything Ada had to say.
+      wait(5);
+      expect(game.d).toMatchObject({ phase: 'ended', winner: 'runners' });
+      expect(view(bob).game.awaits).toBeUndefined();
+      expect(cat.earned).toBeGreaterThan(0);
+      expect(bob.earned).toBe(0);
+    });
+
+    it('leaves everyone in peace meanwhile', () => {
+      begin({ patchy: true });
+      wait((game.d.endsAt - now) / T - 60);
+      for (let i = 0; i < 59; i++) {
+        go(bob, at(700));
+        wait(1);
+      }
+      game.d.drop = { ...at(50), at: now, until: now + 90 * T };
+      expect(view(bob).you.outsideSince).not.toBeNull();
+      expect(bob.exposed).toBe(true);
+      wait(1);
+      go(bob, at(700));
+      wait(1);
+      expect(game.d.phase).toBe('active');
+      expect(view(bob)).toMatchObject({ you: { outsideSince: null }, game: { drop: null } });
+      expect(bob.exposed).toBe(false);
+    });
+
+    it('can still go to the hunters', () => {
+      runOut();
+      for (const p of [bob, cat]) late(ada, { t: 'catch', tag: p.tag }, game.d.endsAt - 10 * T);
+      expect(game.d).toMatchObject({ phase: 'ended', winner: 'hunters' });
+    });
+
+    it('takes a catch by name, and the word of a runner', () => {
+      runOut();
+      go(ada, at(8));
+      go(bob, at(0));
+      late(ada, { t: 'claim', id: bob.id }, game.d.endsAt - 10 * T);
+      expect(claims()).toHaveLength(1);
+      late(cat, { t: 'caught' }, game.d.endsAt - 10 * T);
+      expect(cat.role).toBe('out');
+      wait(20);
+      send(bob, { t: 'answer', by: ada.id, yes: true });
+      expect(game.d).toMatchObject({ phase: 'ended', winner: 'hunters' });
+    });
+
+    it('is over after a minute, with or without word', () => {
+      runOut();
+      wait(58);
+      expect(game.d.phase).toBe('active');
+      wait(1);
+      expect(game.d).toMatchObject({ phase: 'ended', winner: 'runners' });
+    });
+
+    it('goes on waiting for the others when one of them is back', () => {
+      runOut({ infection: true });
+      expect(view(bob).game.awaits).toEqual([ada.id]);
+      game.setOnline(ada.id, true, now);
+      wait(4);
+      expect(game.d.phase).toBe('active');
+      wait(1);
+      expect(game.d.phase).toBe('ended');
+    });
+
+    it.each<[string, Partial<Settings>, () => void]>([
+      ['in any other game', { patchy: false }, () => game.setOnline(ada.id, false, now)],
+      ['when the hunters win anyway', { objectives: 3 }, () => game.setOnline(ada.id, false, now)],
+      ['for a phone that is there', {}, () => go(ada, at(0))],
+      ['for a phone that is there, but has no GPS', {}, () => void (ada.fix = null)],
+      ['for a runner', {}, () => (go(ada, at(0)), game.setOnline(bob.id, false, now))],
+      ['for a hunter who has left', {}, () => (go(ada, at(0)), game.setOnline(ada.id, false, now), (ada.offlineAt = now - 601 * T))],
+    ])('does not wait %s', (_, patch, how) => {
+      begin({ patchy: true, ...patch });
+      wait((game.d.endsAt - now) / T - 5);
+      how();
+      wait(5);
+      expect(game.d.phase).toBe('ended');
+    });
+  });
+
   it('puts a message where it was written, not where it got through', () => {
     begin({ patchy: true });
     wait(120);

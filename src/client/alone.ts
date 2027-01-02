@@ -21,10 +21,14 @@ export function carryOn(state: StateMsg, now: number): StateMsg {
   if (game.drop && now >= game.drop.until) next.drop = null;
   // Nobody here knows whether sides changed then, or whether somebody was caught before that.
   if (game.swapAt && now >= game.swapAt) next.swapAt = 0;
-  return Object.keys(next).length ? { ...state, game: { ...game, ...next } } : state;
+  // Once time is up nobody has to get back in the zone any more, or anywhere else.
+  const up = now >= game.endsAt;
+  if (up && game.drop) next.drop = null;
+  const you = up && state.you.outsideSince ? { ...state.you, outsideSince: null } : state.you;
+  return you !== state.you || Object.keys(next).length ? { ...state, you, game: { ...game, ...next } } : state;
 }
 
-const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+export const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
 /** What happened while this phone could not hear of it, in one sentence. Empty if there is nothing to tell. */
 export function missed(was: StateMsg, is: StateMsg): string {

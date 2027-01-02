@@ -23,6 +23,8 @@ const WORTH: Partial<Record<ClientMsg['t'], number>> = {
   // By then the host or the hunter has seen that nothing came of it, and may want something else.
   claim: 60, carryOn: 60, end: 60, again: 60, scan: 45, start: 20, shuffle: 20,
 };
+/** With these it matters when that was: what was written shows its age, and a catch has to be from before time was up. */
+const DATED: ClientMsg['t'][] = ['text', 'catch', 'caught', 'claim'];
 /** These two are for the next ping, and the one after that is another matter. */
 const FOR_PING = ['ghost', 'decoy'];
 
@@ -92,7 +94,7 @@ export class Outbox {
 
   /** As it goes to the server, whose clock is this much ahead. Null is not known yet. */
   due = (ahead: number | null): Sent[] => this.list.map((u) => this.wrap(u, ahead));
-  wrap = ({ n, at, m }: Unsent, ahead: number | null): Sent => ({ ...m, n, ...(m.t === 'text' && ahead !== null && { when: at + ahead }) });
+  wrap = ({ n, at, m }: Unsent, ahead: number | null): Sent => ({ ...m, n, ...(ahead !== null && DATED.includes(m.t) && { when: at + ahead }) });
 
   clear() {
     this.list = [];

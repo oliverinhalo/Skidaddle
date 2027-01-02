@@ -466,7 +466,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             </div>
             <div className="side">
               <h1 className={`side-chip side-${you.role}`}>{you.role === 'hunter' ? 'Hunter' : runner ? (game.vip === you.id ? 'VIP' : 'Runner') : waiting ? 'Caught' : referee ? 'Referee' : 'Watching'}</h1>
-              <small>{pause ? 'Paused' : hiding ? 'Head start' : settling ? 'Settling a catch' : `${left} runner${left === 1 ? '' : 's'} left`}</small>
+              <small>{pause ? 'Paused' : hiding ? 'Head start' : settling ? (game.awaits?.length ? 'Waiting for signal' : 'Settling a catch') : `${left} runner${left === 1 ? '' : 's'} left`}</small>
             </div>
             {/* Only whichever comes first. The map shows the zone closing. */}
             {next < Infinity && <div className={`next ${next - now < 10_000 ? 'soon' : ''}`}>

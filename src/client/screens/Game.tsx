@@ -199,14 +199,15 @@ function Outdoors({ state, running, onKeep }: { state: StateMsg; running: boolea
 
 /** What is going on with the signal, for as long as something is. */
 function Band({ route }: { route: boolean }) {
-  const { link, unsent } = useNet();
-  return link === 'lost' || unsent.length > 0 ? <Signal route={route} /> : null;
+  const { link, unsent, state } = useNet();
+  return link === 'lost' || unsent.length > 0 || state?.game.awaits?.length ? <Signal route={route} /> : null;
 }
 function Signal({ route }: { route: boolean }) {
   const snap = useNet();
   const now = useClock(1000);
   // It counts, and nobody wants to have that read out every second.
-  return <div className="offline" role="alert" aria-atomic="true" aria-live="polite">{bandFor(snap, Date.now(), now, route)}</div>;
+  const words = bandFor(snap, Date.now(), now, route);
+  return words && <div className="offline" role="alert" aria-atomic="true" aria-live="polite">{words}</div>;
 }
 export default Game;
 

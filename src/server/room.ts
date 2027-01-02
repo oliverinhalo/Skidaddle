@@ -196,7 +196,7 @@ export class GameRoom extends DurableObject<Env> {
     const { loc, heard, steps, sent, since } = (letter ?? {}) as Letter;
     const problems: string[] = [];
     const turnedDown = (why: string) => void problems.push(why);
-    if (!p.online) p.offlineAt = now;
+    this.game!.heardFrom(p, now);
     if (loc) this.apply(() => this.game!.handle(p.id, { t: 'loc', lat: loc.lat, lng: loc.lng, acc: loc.acc }, now));
     if (heard) this.apply(() => this.game!.handle(p.id, { t: 'heard', heard }, now));
     const kept = Array.isArray(steps) && steps.length ? this.fillIn(p.id, steps, now) : undefined;

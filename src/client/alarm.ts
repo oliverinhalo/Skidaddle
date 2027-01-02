@@ -17,7 +17,7 @@ const THEN = 30_000;
 /** Older than this, a position says nothing about now. */
 const STALE = 20_000;
 
-const inPlay = ({ game, you }: StateMsg) => game.phase === 'active' && !game.pause && you.role === 'runner';
+const inPlay = ({ game, you }: StateMsg) => game.phase === 'active' && !game.pause && you.role === 'runner' && net.now() < game.endsAt;
 
 /** The server says who is outside. With no signal nobody does, so then the phone works it out in the same way. */
 function guess(state: StateMsg) {

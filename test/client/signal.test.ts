@@ -29,6 +29,14 @@ describe('a game without signal', () => {
     expect(carryOn(hiding, NOW + 30 * T).game.phase).toBe('active');
   });
 
+  it('has nothing left to run to once time is up', () => {
+    const was = state({ drop: { lat: 1, lng: 2, until: NOW + 900 * T } as GameView['drop'], nextPing: NOW + 9000 * T, live: null }, undefined, { outsideSince: NOW });
+    expect(carryOn(was, NOW + 599 * T)).toBe(was);
+    const is = carryOn(was, NOW + 600 * T);
+    expect(is).toMatchObject({ you: { outsideSince: null }, game: { drop: null } });
+    expect(carryOn(is, NOW + 601 * T)).toBe(is);
+  });
+
   it('counts down to one ping after the other, without losing the beat', () => {
     const was = state();
     expect(carryOn(was, NOW + 59 * T)).toBe(was);
@@ -97,6 +105,14 @@ describe('what the screen says about it', () => {
     ['that there is none after all when they stop', 'No signal for 0:30. Your route is kept for the replay.', { lostAt: NOW - 60 * T }, 30],
   ])('%s', (_, words, more, after) => {
     expect(bandFor(snap(more), NOW + after * T, NOW + after * T, true)).toBe(words);
+  });
+
+  it('says who everyone waits for when time is up, but not to them', () => {
+    const waits = (...awaits: string[]) => snap({ link: 'open', state: state({ awaits } as Partial<GameView>) });
+    const say = (s: ReturnType<typeof snap>) => bandFor(s, NOW + 600 * T, NOW + 600 * T, true);
+    expect(say(waits('bea'))).toBe('Time is up. Waiting a moment for Bea, who has no signal.');
+    expect(say(waits('bea', 'me', 'cal'))).toBe('Time is up. Waiting a moment for Bea and Cal, who have no signal.');
+    expect(say(waits('me'))).toBeNull();
   });
 
   it('says so when time is up', () => {

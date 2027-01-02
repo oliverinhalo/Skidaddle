@@ -93,6 +93,9 @@ const HOST_GRACE = 90_000;
 /** In a game on poor signal: the same, and how old a position may be for the time outside the zone to go on counting. */
 const HOST_GRACE_PATCHY = 300_000;
 const EDGE_FRESH = 10_000;
+/** The same game waits this long at the end for hunters with no signal, and this long for the rest once there is word from them. */
+const OVERTIME = 60_000;
+const ALL_SAID = 5000;
 /** Steps a phone kept are five seconds apart. With more than this in between, nobody knows where it was. */
 const STEP_BREAK = 15_000;
 /** There is no saying how good the GPS was for those, so this is allowed for it, in metres. */
@@ -293,6 +296,8 @@ export interface GameData {
   /** When the clock stood still, and for how long, by the time on the wall. */
   stops: [at: number, by: number][];
   claims: Claim[];
+  /** Once time is up in a game on poor signal: hunters without any, and until when the end waits for word from them. */
+  overtime: Record<string, number> | null;
   /** What every hunter's beacon in this round starts with. */
   beacons: string;
   houseRules: string;
@@ -375,6 +380,7 @@ export class Game {
     d.log ??= [];
     d.stops ??= [];
     d.claims ??= [];
+    d.overtime ??= null;
     d.beacons ??= '';
     d.teams ??= newTeams();
     d.hunting ??= null;
@@ -445,6 +451,7 @@ export class Game {
       log: [],
       stops: [],
       claims: [],
+      overtime: null,
       beacons: '',
       teams: newTeams(),
       hunting: null,
@@ -460,6 +467,11 @@ export class Game {
 
   private timeUp(now: number) {
     return this.running && now >= this.d.endsAt;
+  }
+
+  /** Whatever is settled once time is up happened before that. */
+  private counted(now: number) {
+    return this.timeUp(now) ? this.d.endsAt : now;
   }
 
   player(id: string) {
@@ -493,7 +505,7 @@ export class Game {
   private note(what: Happening, now: number) {
     const { d } = this;
     // A pause is no time at all.
-    if (d.log.length < LOG_KEPT) d.log.push({ ...what, at: (d.pause?.at ?? now) - d.startedAt });
+    if (d.log.length < LOG_KEPT) d.log.push({ ...what, at: (d.pause?.at ?? this.counted(now)) - d.startedAt });
   }
   /** Signal can come and go all game long, and must not crowd out what people look for. */
   private noteSignal(p: Player, lost: boolean, now: number) {
@@ -619,7 +631,9 @@ export class Game {
 
   setOnline(id: string, online: boolean, now: number) {
     const p = this.player(id);
-    if (!p || p.online === online) return;
+    if (!p) return;
+    if (online) this.heardFrom(p, now);
+    if (p.online === online) return;
     p.online = online;
     if (online) p.left = false;
     p.offlineAt = online ? 0 : now;
@@ -627,6 +641,15 @@ export class Game {
     const host = this.player(this.d.hostId);
     if (online && (!host || host.left)) this.passHost('');
     this.changed(now);
+  }
+
+  /** There is word from them, whichever way it came. */
+  heardFrom(p: Player, now: number) {
+    // Without a line that stays open, but not gone.
+    if (!p.online) p.offlineAt = now;
+    // What they did without signal comes with it, or right behind it.
+    const { overtime } = this.d;
+    if (overtime?.[p.id]) overtime[p.id] = Math.min(overtime[p.id], now + ALL_SAID);
   }
 
   leave(id: string, now: number) {
@@ -682,8 +705,7 @@ export class Game {
     if (!p) return;
     const { d } = this;
     d.touchedAt = now;
-    // Without a line that stays open, but not gone.
-    if (!p.online) p.offlineAt = now;
+    this.heardFrom(p, now);
     const host = () => {
       if (d.hostId !== id) throw new Refused('Only the host can do that.');
     };
@@ -696,6 +718,8 @@ export class Game {
       if (d.pause) throw new Refused('The game is paused.');
       if (!settling && this.timeUp(now)) throw new Refused('Time is up.');
     };
+    /** Done before time was up, and only here now because there was no signal. */
+    const inTime = d.settings.patchy && Number.isFinite(m.when) && m.when! <= d.endsAt;
 
     switch (m.t) {
       case 'loc':
@@ -876,10 +900,10 @@ export class Game {
         break;
       case 'catch':
         playing(true);
-        this.tryCatch(p, m.tag, now);
+        this.tryCatch(p, m.tag, now, inTime);
         break;
       case 'caught':
-        playing(!!this.claimOn(p));
+        playing(!!this.claimOn(p) || inTime);
         if (d.phase !== 'active' || p.role !== 'runner') return;
         if (now < p.safeUntil) throw new Refused(`You cannot be caught for another ${secondsTo(p.safeUntil, now)}.`);
         this.takeOut(p, this.player(this.claimOn(p)?.by ?? '') ?? this.caughtByWhom(p, m.by), 'tag', now, 'yes');
@@ -889,7 +913,7 @@ export class Game {
         this.free(p, m.tag, now);
         break;
       case 'claim':
-        playing();
+        playing(inTime);
         this.claim(p, m.id, now);
         break;
       case 'answer': {
@@ -1250,6 +1274,7 @@ export class Game {
     d.stops = [];
     this.filled.clear();
     d.claims = [];
+    d.overtime = null;
     this.clearTracks = true;
     this.tracks = [];
     d.beacons = crypto.randomUUID().slice(0, -8);
@@ -1349,6 +1374,7 @@ export class Game {
     d.drop = null;
     d.objectives = null;
     d.claims = [];
+    d.overtime = null;
     d.hunting = null;
     // Sides are drawn again, so what was said to a side goes.
     d.lines = d.lines.filter((l) => l.to === 'all');
@@ -1418,10 +1444,11 @@ export class Game {
     this.clockIt(now);
 
     if (this.timeUp(now)) {
+      this.standStill();
       // Nobody gets away by leaving a hunter's question open until the clock runs out.
       this.moveClaims(now);
       // Runners who had a job to do have not done it.
-      if (!d.claims.length) this.end(d.objectives ? 'hunters' : 'runners', now);
+      if (this.running && !this.awaitsWord(now) && !d.claims.length) this.end(d.objectives ? 'hunters' : 'runners', now);
       return;
     }
 
@@ -1809,7 +1836,7 @@ export class Game {
 
   // ---- catching --------------------------------------------------------------
 
-  private tryCatch(p: Player, tag: string | undefined, now: number) {
+  private tryCatch(p: Player, tag: string | undefined, now: number, inTime: boolean) {
     const { d } = this;
     if (d.phase !== 'active' || p.role !== 'hunter') return;
     if (tag === undefined && d.settings.indoors) throw new Refused('Type the 4 digits on their screen.');
@@ -1821,7 +1848,7 @@ export class Game {
       if (!d.practice || !bot) throw new Refused('Nobody close enough. Keep moving.');
       return this.tagged(bot, p, 'near', now);
     }
-    this.tagged(this.withCode(p, tag, this.having('runner'), 'No runner has that tag code.', now), p, 'code', now);
+    this.tagged(this.withCode(p, tag, this.having('runner'), 'No runner has that tag code.', now), p, 'code', now, inTime);
   }
 
   /** Whose code they typed. */
@@ -1839,8 +1866,8 @@ export class Game {
     return q;
   }
 
-  private tagged(q: Player, by: Player, proof: Proof, now: number) {
-    if (this.timeUp(now) && !this.claimOn(q)) throw new Refused('Time is up.');
+  private tagged(q: Player, by: Player, proof: Proof, now: number, inTime = false) {
+    if (this.timeUp(now) && !inTime && !this.claimOn(q)) throw new Refused('Time is up.');
     this.notSafe(q, now);
     this.takeOut(q, by, 'tag', now, proof);
   }
@@ -2171,8 +2198,8 @@ export class Game {
       p.claimAfter = now + CLAIM_WAIT;
       throw new Refused(`Your phone is not close enough to ${q.name}’s. Type the code on their screen instead.`);
     }
-    if (how === 'touching') return this.tagged(q, p, 'phones', now);
-    if (q.bot) return this.tagged(q, p, 'near', now);
+    if (how === 'touching') return this.tagged(q, p, 'phones', now, true);
+    if (q.bot) return this.tagged(q, p, 'near', now, true);
     d.claims.push({ by: p.id, id: q.id, judge: null, said: null, metres: metres === null ? null : Math.round(metres), until: now + askTime(d.settings.patchy) });
     this.tell({ kind: 'claimed', id: q.id, by: p.id }, (r) => r === q);
   }
@@ -2199,6 +2226,47 @@ export class Game {
     // Best of all is a team that neither of them is in.
     const theirs = this.d.settings.teams ? [c.by, c.id].map((id) => this.player(id)?.team) : [];
     return can.find((p) => !theirs.includes(p.team)) ?? can[0] ?? null;
+  }
+
+  /** Time is up, so there is nothing left to ring for or to run to, however long it takes to settle the rest. */
+  private standStill() {
+    const { d } = this;
+    for (const p of d.players) {
+      if (p.outsideSince === null) continue;
+      p.outsideSince = null;
+      p.exposed = false;
+      this.dirty = true;
+    }
+    if (!d.drop) return;
+    d.drop = null;
+    this.dirty = true;
+  }
+
+  /**
+   * In a game on poor signal: whether a hunter without any may still have a catch to send from before time was up. Asked
+   * only once it is. Where a catch would change nothing by then, nobody has to wait for one.
+   */
+  private awaitsWord(now: number): boolean {
+    const { d } = this;
+    if (!d.settings.patchy || d.objectives || d.settings.play === 'tag') return false;
+    if (!d.overtime) {
+      d.overtime = Object.fromEntries(this.having('hunter').filter((p) => this.gone(p, now)).map((p) => [p.id, d.endsAt + OVERTIME]));
+      this.dirty = true;
+    }
+    for (const [id, until] of Object.entries(d.overtime)) {
+      if (now < until && this.player(id)?.role === 'hunter') continue;
+      delete d.overtime[id];
+      this.dirty = true;
+    }
+    return Object.keys(d.overtime).length > 0;
+  }
+
+  /** Whether their phone has no signal just now, and not for so long that nothing it has kept is worth sending any more. */
+  private gone(p: Player, now: number): boolean {
+    if (p.bot) return false;
+    if (!p.online) return now - p.offlineAt < LONGEST_WAIT * 1000;
+    // A line can be dead for a while before anyone is told, but by then there is no word of where they are.
+    return !this.d.settings.indoors && !!p.fix && now - p.fix.at > EDGE_FRESH;
   }
 
   private settle(c: Claim, proof: Proof | null, now: number) {
@@ -2290,12 +2358,12 @@ export class Game {
 
   private takeOut(p: Player, by: Player | null, how: CatchHow, now: number, proof: Proof | null = null, to: Role = infectionOn(this.d.settings) ? 'hunter' : 'out') {
     if (how === 'tag') {
-      if (by) by.idle = now - this.d.startedAt;
+      if (by) by.idle = this.counted(now) - this.d.startedAt;
       this.restartSwap(now);
       if (by && this.changesHands(p, by, now)) return;
     }
     // A pause is no time at all, so leaving during one counts from when it began.
-    p.caughtAt = this.d.pause?.at ?? now;
+    p.caughtAt = this.d.pause?.at ?? this.counted(now);
     p.caughtBy = by?.id ?? null;
     p.caughtHow = how;
     p.caughtProof = proof;
@@ -2313,7 +2381,7 @@ export class Game {
       // For the friend who comes to free them.
       if (this.d.settings.indoors) p.tag = this.freeTag();
     }
-    if (to === 'hunter') p.idle = now - this.d.startedAt;
+    if (to === 'hunter') p.idle = this.counted(now) - this.d.startedAt;
     const which = this.d.vip && (how === 'tag' || how === 'zone') ? { vip } : {};
     this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how, waiting: !!p.wait, proof, ...which });
     // Leaving and changing sides are written down where they happen, because hunters do that too.
@@ -2419,6 +2487,7 @@ export class Game {
     d.winner = winner;
     d.endedAt = now;
     d.claims = [];
+    d.overtime = null;
     d.swapAt = 0;
     this.clockIt(now);
     d.winners = this.champions();
@@ -2793,6 +2862,7 @@ export class Game {
         vip: d.phase === 'ended' || (this.running && (this.side(viewer) === 'runner' || this.referee(viewer))) ? d.vip : null,
         pause: d.pause,
         claims: this.claimsFor(viewer),
+        ...(d.overtime && { awaits: Object.keys(d.overtime) }),
         houseRules: d.houseRules,
         savedBy: d.players.filter((p) => this.savedFor(p)).length,
         rounds: d.rounds,

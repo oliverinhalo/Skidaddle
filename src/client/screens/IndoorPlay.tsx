@@ -142,7 +142,7 @@ export function IndoorPlay({ state }: { state: StateMsg }) {
             </div>
             <div className="side">
               <h1 className={`side-chip side-${you.role}`}>{frozen ? 'Frozen' : referee ? 'Referee' : you.role === 'out' ? 'Watching' : game.vip === you.id ? 'VIP' : sideName(settings, you.role)}</h1>
-              <small>{pause ? 'Paused' : hiding ? 'Head start' : settling ? 'Settling a catch' : standing(state, now)}</small>
+              <small>{pause ? 'Paused' : hiding ? 'Head start' : settling ? (game.awaits?.length ? 'Waiting for signal' : 'Settling a catch') : standing(state, now)}</small>
             </div>
             {game.swapAt > 0 && !hiding && <div className={`next ${game.swapAt - now < 10_000 ? 'soon' : ''}`}>
               <i className="closing" style={{ '--left': Math.max(0, Math.min(1, (game.swapAt - now) / (settings.swap * 60_000))) } as React.CSSProperties} />

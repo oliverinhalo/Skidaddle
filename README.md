@@ -100,7 +100,7 @@ These can be combined, and are all off at first.
 | **Compass only** | Hunters get a direction and a distance at each ping, and no spot on the map |
 | **Rescue** | Caught runners wait where they were caught. A friend frees one by standing next to them for 10 seconds |
 | **VIP** | One runner is the VIP, and only the runners know who. If the hunters catch that one, they win. Not with teams |
-| **Poor signal** | For woods, hills and crowds. There is longer to answer a catch, time outside the zone waits for the signal, and a missed ping comes as soon as the phone is back. Can also be turned on during a game |
+| **Poor signal** | For woods, hills and crowds. There is longer to answer a catch, time outside the zone waits for the signal, a missed ping comes as soon as the phone is back, and the end waits up to a minute for a catch that was made in time. Can also be turned on during a game |
 | **Teams** | Two to six. One whole team hunts while the others run, and the next round is another team's turn. Runners see, hear and free only their own team |
 | **Referee** | Somebody who looks after the game without playing. They see everyone live, talk to everyone, can pause, and decide about catches |
 | **House rules** | Up to 200 characters of your own, such as where you meet. Everyone can read them, also during the game |
