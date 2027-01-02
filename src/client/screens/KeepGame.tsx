@@ -6,7 +6,7 @@ import { toast } from '../ui/kit';
 import { AccountSheet } from './Account';
 
 /** A guest whose round can still go in an account. */
-export const mayKeep = ({ game, you, players }: StateMsg) => {
+const mayKeep = ({ game, you, players }: StateMsg) => {
   const me = players.find((p) => p.id === you.id);
   return game.phase === 'ended' && !game.practice && !you.saved && me?.startRole !== 'out' && me?.archiveConsent !== false;
 };

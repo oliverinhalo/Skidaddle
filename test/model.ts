@@ -12,7 +12,7 @@ if (OUTSIDE) {
   }) as typeof fetch;
 }
 
-/** Takes the place of Cloudflare's speech model in the browser games. `e2e.mjs` gets the sound, and makes up the words. */
+/** Takes the place of Cloudflare's speech model in the browser games. `e2e/kit.mjs` gets the sound, and makes up the words. */
 export class Model extends WorkerEntrypoint<{ WORDS: string }> {
   async run(model: string, input: object) {
     const res = await fetch(this.env.WORDS, { method: 'POST', body: JSON.stringify({ model, ...input }) });

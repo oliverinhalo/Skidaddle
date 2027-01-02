@@ -2888,7 +2888,7 @@ const secondsTo = (at: number, now: number) => {
   return s === 1 ? '1 second' : `${s} seconds`;
 };
 
-export const cleanName = (name: unknown): string => tidyName(name, NAME_LENGTH) || 'Player';
+const cleanName = (name: unknown): string => tidyName(name, NAME_LENGTH) || 'Player';
 
 /** Empty if there is nothing in it that anyone could see. */
 export function tidyName(name: unknown, length: number): string {

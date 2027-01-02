@@ -38,8 +38,8 @@ const whoSees = (s: Settings) => {
   if (s.compassOnly) return s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.';
   return s.huntersLive ? 'A ping shows hunters where every runner is. Runners see the hunters live.' : 'A ping shows both sides where the other one is.';
 };
-export const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
-export const PINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1800];
+const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
+const PINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1800];
 export const HEAD_STARTS = [0, 15, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900];
 const GRACES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 const SIZES = [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80];

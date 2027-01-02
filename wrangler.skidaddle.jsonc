@@ -13,7 +13,7 @@
     "EMAIL_FROM": "Skidaddle <play@skidaddle.app>",
     // Nothing is sold here, so anyone may host without an account. To sell passes, take this out, and set
     // RESEND_API_KEY, SUMUP_API_KEY and SUMUP_MERCHANT_CODE to this site's own.
-    "DEV_UNPAID_HOSTING": "true"
+    "FREE_HOSTING": "true"
   },
   // From here on it is the same as in wrangler.jsonc, which test/skidaddle.test.ts makes sure of.
   "durable_objects": {

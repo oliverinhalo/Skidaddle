@@ -3,7 +3,7 @@ import { type Reading, Steady, headingOf, wrap } from './heading';
 import { isIOS } from './platform';
 
 /** `ask` is an iPhone that wants a tap first. `none` is a phone without a compass. */
-export type CompassState = 'off' | 'waiting' | 'ask' | 'on' | 'none' | 'blocked';
+type CompassState = 'off' | 'waiting' | 'ask' | 'on' | 'none' | 'blocked';
 
 interface Snapshot {
   state: CompassState;

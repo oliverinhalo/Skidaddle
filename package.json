@@ -1,6 +1,10 @@
 {
   "name": "skiddadle",
   "version": "1.0.0",
+  "description": "Real-world hide and seek on a live map, for the web, Android and iPhone",
+  "homepage": "https://skiddadle.jacobelilevy.workers.dev",
+  "repository": "github:oliverinhalo/Skidaddle",
+  "bugs": "https://github.com/oliverinhalo/Skidaddle/issues",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,7 +19,7 @@
     "test": "vitest run",
     "android": "node scripts/sync.mjs android && cap open android",
     "ios": "node scripts/sync.mjs ios && cap open ios",
-    "e2e": "node test/e2e.mjs"
+    "e2e": "node test/e2e/index.mjs"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "^2.0.1",

@@ -197,7 +197,7 @@ function Waiting({ state, claim, now }: { state: StateMsg; claim: Claim; now: nu
 }
 
 /** For a runner: a hunter says they caught you. Yes has to be held, because the phone may be in a pocket. */
-export function AskedSheet({ state, claim, now, onClose }: { state: StateMsg; claim: Claim; now: number; onClose: () => void }) {
+function AskedSheet({ state, claim, now, onClose }: { state: StateMsg; claim: Claim; now: number; onClose: () => void }) {
   const answer = (yes: boolean) => net.send({ t: 'answer', by: claim.by, yes });
   return (
     <Sheet title={`Did ${nameIn(state, claim.by)} ${WORDS[state.game.settings.play].did}?`} onClose={onClose} className="tag-sheet claim-sheet">
@@ -214,7 +214,7 @@ export function AskedSheet({ state, claim, now, onClose }: { state: StateMsg; cl
 }
 
 /** For whoever has nothing to gain: the runner did not agree, and no phone could tell. */
-export function JudgeSheet({ state, claim, now, onClose }: { state: StateMsg; claim: Claim; now: number; onClose: () => void }) {
+function JudgeSheet({ state, claim, now, onClose }: { state: StateMsg; claim: Claim; now: number; onClose: () => void }) {
   const hunter = nameIn(state, claim.by);
   const runner = nameIn(state, claim.id);
   const both = [claim.by, claim.id].every((id) => state.players.find((p) => p.id === id)?.witness);

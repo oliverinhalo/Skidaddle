@@ -74,7 +74,7 @@ async function away(setting, then = 'true') {
 mkdirSync(SHOTS, { recursive: true });
 const server = spawn(
   process.execPath,
-  ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--port', String(PORT), '--inspector-port', '0', '--var', 'DEV_UNPAID_HOSTING:true',
+  ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--port', String(PORT), '--inspector-port', '0', '--var', 'FREE_HOSTING:true',
     '--persist-to', mkdtempSync(join(tmpdir(), 'skiddadle-')), '--show-interactive-dev-session=false'],
   { stdio: 'ignore', detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } },
 );

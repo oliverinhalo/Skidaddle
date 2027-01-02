@@ -53,7 +53,7 @@ export function wordsIn(text: unknown): string {
 }
 
 /** A sound file, as text, which is how the model wants it. */
-export function wav(sound: Int16Array[]): string {
+function wav(sound: Int16Array[]): string {
   const bytes = sound.reduce((sum, s) => sum + s.byteLength, 0);
   const file = new Uint8Array(44 + bytes);
   const head = new DataView(file.buffer);

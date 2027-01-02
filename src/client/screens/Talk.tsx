@@ -43,7 +43,7 @@ const NO_SIGNAL = 'No signal. Try again in a moment.';
 const nameOf = (state: StateMsg, id: string) => state.players.find((p) => p.id === id)?.name ?? 'Someone';
 const playing = ({ game }: StateMsg) => game.phase === 'hiding' || game.phase === 'active';
 /** Whether I may talk to everyone. */
-export const mayAll = (state: StateMsg) => state.you.host || amReferee(state) || state.game.floor.speakers.includes(state.you.id);
+const mayAll = (state: StateMsg) => state.you.host || amReferee(state) || state.game.floor.speakers.includes(state.you.id);
 
 /** Everyone my team button reaches. The server has the last word: see `reaches` there. */
 function mates(state: StateMsg) {

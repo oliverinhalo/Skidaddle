@@ -104,7 +104,7 @@ export function refreshAccount(force = false): Promise<AccountInfo | null> {
 }
 
 /** What the server says went wrong, and whether it was a password or a code that was not right. */
-export class Refused extends Error {
+class Refused extends Error {
   constructor(message: string, readonly typed: boolean) {
     super(message);
   }

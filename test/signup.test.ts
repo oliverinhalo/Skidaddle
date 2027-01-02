@@ -152,6 +152,7 @@ describe('paying', () => {
   it('can be tried again straight away after the payment page did not open', async () => {
     const { buy } = await signUp('down@example.com');
     out.is.paymentsDown = true;
+    expect((await api('/api/payments/prices')).body).toMatchObject({ hosting: 'sold' });
     expect((await buy('game')).status).toBe(502);
     out.is.paymentsDown = false;
     expect((await buy('game')).status).toBe(200);
@@ -175,7 +176,7 @@ describe('the admin panel', () => {
   ];
   it('stays shut for everybody else, and for the right password without the second step', async () => {
     // Nothing that the server answers to is left off the list.
-    const known = new Set([...readFileSync('src/server/index.ts', 'utf8').matchAll(/path === '\/api\/admin\/([a-z-]+)'/g)].map((it) => it[1]));
+    const known = new Set([...readFileSync('src/server/admin.ts', 'utf8').matchAll(/path === '\/api\/admin\/([a-z-]+)'/g)].map((it) => it[1]));
     known.delete('step');
     for (const [route] of ROUTES) known.delete(route.split('?')[0]);
     expect([...known]).toEqual([]);
