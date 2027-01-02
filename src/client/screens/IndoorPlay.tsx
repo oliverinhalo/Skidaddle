@@ -58,8 +58,8 @@ export function IndoorPlay({ state }: { state: StateMsg }) {
   /** Caught, but a friend can still set me free. */
   const frozen = players.some((p) => p.id === you.id && p.waiting);
   const deadline = hiding ? game.hideUntil : game.endsAt;
-  const squeakedAt = useSqueaks();
-  const loud = !hiding && !pause && tick - squeakedAt < SQUEAK;
+  const squeak = useSqueaks();
+  const loud = !hiding && !pause && tick - squeak.at < SQUEAK;
   const next = nextSqueak(game);
   const safe = you.safeUntil !== null && you.safeUntil > now;
   const settling = !hiding && now - deadline > 2500 && net.get().link === 'open';
@@ -126,7 +126,7 @@ export function IndoorPlay({ state }: { state: StateMsg }) {
       {runner && <div className={`vignette ${warmth === 'hot' && !pause ? 'near' : ''}`} />}
       {frozen && !pause ? <Frozen state={state} now={now} />
         : <section className={`inside ${hunter && !pause && !hiding && warmth ? `is-${warmth}` : ''}`} aria-label={way.name}>
-          <Ring state={state} now={now} loud={loud} soon={soon} next={next} />
+          <Ring state={state} now={now} loud={loud} mine={squeak.mine} soon={soon} next={next} />
           {hiding ? <p className="inside-how">{runner ? way.run : hunter ? (settings.play === 'tag' ? 'Everyone is getting away. Go when the ring has closed.' : 'Close your eyes and count. Go when the ring has closed.') : ''}</p>
             : <>
               {warmth && !pause && <WarmthBar warmth={warmth} runner={runner} />}
@@ -240,13 +240,13 @@ function useEdges(hud: RefObject<HTMLDivElement | null>, panel: RefObject<HTMLDi
 
 const myNoise = ({ you, players }: StateMsg) => noiseOf(players.find((p) => p.id === you.id));
 
-/** Makes this phone squeak when it is time, and says when that last was, by the server's clock. */
-function useSqueaks(): number {
-  const [at, setAt] = useState(-Infinity);
+/** Makes this phone squeak when it is time. Says when that last was, by the server's clock, and whether this phone was heard. */
+function useSqueaks(): { at: number; mine: boolean } {
+  const [last, setLast] = useState({ at: -Infinity, mine: false });
   useEffect(() => {
     const squeaks = new Squeaks();
     const go = (mine: boolean) => {
-      setAt(net.now());
+      setLast({ at: net.now(), mine });
       // Everyone else gets to listen, so for them it is no more than a nudge.
       if (mine) play(myNoise(net.get().state!));
       else nudge();
@@ -256,28 +256,28 @@ function useSqueaks(): number {
     });
     const id = setInterval(() => {
       const { state: s } = net.get();
-      if (s && squeaks.due(s.game, net.now())) go(s.you.role === 'runner' && !s.you.armed);
+      if (s && squeaks.due(s.game, net.now(), !!s.you.armed)) go(s.you.role === 'runner' && !squeaks.hushed);
     }, 100);
     return () => {
       stop();
       clearInterval(id);
     };
   }, []);
-  return at;
+  return last;
 }
 
 /** The one thing to look at: how long until the next squeak, or until the head start is over. */
-function Ring({ state, now, loud, soon, next }: { state: StateMsg; now: number; loud: boolean; soon: boolean; next: number | null }) {
+function Ring({ state, now, loud, mine, soon, next }: { state: StateMsg; now: number; loud: boolean; mine: boolean; soon: boolean; next: number | null }) {
   const { game, you } = state;
   const { settings } = game;
   const hiding = game.phase === 'hiding';
   const runner = you.role === 'runner';
-  const mine = SOUNDS_LIKE[myNoise(state)];
+  const noise = SOUNDS_LIKE[myNoise(state)];
   const at = hiding ? game.hideUntil : next;
   const all = (hiding ? settings.headStart : settings.pingEvery) * 1000;
   const left = at === null ? 0 : Math.max(0, Math.min(1, (at - now) / Math.max(1, all)));
   const small = loud ? '' : hiding ? (runner ? (settings.play === 'tag' ? 'Get away' : 'Hide') : 'Wait here')
-    : at === null ? '' : runner ? (you.armed ? 'Quiet in' : `Your phone ${mine.does} in`) : 'Next squeak in';
+    : at === null ? '' : runner ? (you.armed ? 'Quiet in' : `Your phone ${noise.does} in`) : 'Next squeak in';
   return (
     <div className={`ring ${loud ? 'loud' : ''} ${soon ? 'soon' : ''}`}>
       <svg viewBox="0 0 200 200" aria-hidden="true">
@@ -287,7 +287,7 @@ function Ring({ state, now, loud, soon, next }: { state: StateMsg; now: number; 
       {loud && <><i /><i /><i /></>}
       <div>
         {small && <small>{small}</small>}
-        {loud ? <b className="word" role="status">{runner ? mine.loud : 'Listen!'}</b>
+        {loud ? <b className="word" role="status">{!runner ? 'Listen!' : mine ? noise.loud : 'Shh!'}</b>
           : at === null ? <b className="word">No more squeaks</b>
           : <b><Digits label={small}>{clock(at - now)}</Digits></b>}
       </div>

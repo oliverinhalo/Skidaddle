@@ -109,10 +109,13 @@ export class Squeaks {
   private last = -Infinity;
   /** The one that is coming, and not the one after it, which the game may already speak of by then. */
   private next = Infinity;
+  /** Whether this phone keeps quiet for that one. The game may have forgotten it by then, as it only counts once. */
+  hushed = false;
 
   /** By this phone's own clock, so that all of them squeak together and on the dot, also with no signal at all. */
-  due({ phase, pause, nextPing, endsAt, swapAt }: Pick<GameView, 'phase' | 'pause' | 'nextPing' | 'endsAt' | 'swapAt'>, now: number): boolean {
+  due({ phase, pause, nextPing, endsAt, swapAt }: Pick<GameView, 'phase' | 'pause' | 'nextPing' | 'endsAt' | 'swapAt'>, now: number, hushed = false): boolean {
     const over = now >= this.next && now - this.next < ONCE;
+    this.hushed = hushed || (over && this.hushed);
     // Sides change before that, and only the server knows who is who then.
     const at = phase === 'active' && !pause && !(swapAt && swapAt <= nextPing) ? nextSqueak({ nextPing, endsAt }) : null;
     this.next = at && at > now ? at : Infinity;
