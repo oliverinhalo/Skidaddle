@@ -65,7 +65,8 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
     clock: hiding ? 'Head start' : endsAt - at < 60_000 ? 'Last minute' : 'Time left',
     startedAt: (hiding ? game.startedAt : game.hideUntil) - ahead,
     endsAt: endsAt - ahead,
-    pingAt: nextPing ? nextPing - ahead : 0,
+    // Phones squeak indoors, and the lock screen calls it a ping.
+    pingAt: nextPing && !game.settings.indoors ? nextPing - ahead : 0,
     urgent: false,
     pausedAt: pause ? pause.at - ahead : 0,
   };

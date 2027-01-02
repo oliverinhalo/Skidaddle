@@ -132,6 +132,9 @@ const wanted = (s: Settings, players: number) => (s.play === 'sardines' ? player
 /** How many hunters a game of this many players starts with. */
 export const huntersFor = (s: Settings, players: number) => Math.max(1, Math.min(wanted(s, players), players - 1));
 
+/** Not where everyone plays for themselves. */
+export const mayTeam = (s: Settings) => !s.indoors || s.play === 'hide' || s.play === 'freeze';
+
 /** The fewest people it takes. */
 export const playersNeeded = (s: Settings) => (s.play === 'sardines' ? 3 : 2);
 
