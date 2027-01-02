@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { shellId } from './scripts/shell.ts';
+import { SITE_NAME } from './src/shared/vars.ts';
 
 /** Names this build, so open pages can tell when a newer one has been deployed. */
 const build = process.env.GITHUB_SHA?.slice(0, 12) ?? Date.now().toString(36);
@@ -25,7 +26,8 @@ export default defineConfig({
           .map((f) => `/${f}`);
         const source = readFileSync('src/client/sw.js', 'utf8')
           .replace('__BUILD__', build)
-          .replace("['__FILES__']", JSON.stringify(files));
+          .replace("['__FILES__']", JSON.stringify(files))
+          .replace('__SITE__', SITE_NAME);
         this.emitFile({ type: 'asset', fileName: 'sw.js', source });
       },
     },

@@ -56,6 +56,7 @@ export class Room {
   sockets = new Set<Socket>();
   rows = { written: 0, read: 0 };
   alarms = 0;
+  private jobs: Promise<unknown>[] = [];
   hostKey = '';
   db = new DatabaseSync(':memory:');
   kv = new Map<string, unknown>();
@@ -69,6 +70,11 @@ export class Room {
     await room.wake();
     room.hostKey = (await room.object.create('BCDFG', practice, ownerAccountId))!;
     return room;
+  }
+
+  /** Once everything it does on the side is done. */
+  async settled() {
+    while (this.jobs.length) await Promise.allSettled(this.jobs.splice(0));
   }
 
   /** Starts the object from what is stored, as Cloudflare does after an update, a crash or a sleep. */
@@ -92,7 +98,7 @@ export class Room {
     const ctx = {
       setWebSocketAutoResponse() {},
       blockConcurrencyWhile: (fn: () => unknown) => (ready = fn()),
-      waitUntil() {},
+      waitUntil: (job: Promise<unknown>) => void this.jobs.push(job),
       getWebSockets: () => [...this.sockets],
       storage: {
         get: async (key: string) => structuredClone(this.kv.get(key)),

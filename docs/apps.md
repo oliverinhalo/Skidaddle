@@ -27,7 +27,7 @@ The website works everywhere. The apps open that same website, and add what a br
 | Location | To play. It is only sent while a game is running |
 | Run in the background | To go on with the phone in a pocket. Say no and the game still works while the app is open |
 | Bluetooth | To settle catches, and for hot and cold indoors |
-| Notifications | For pings, the zone and alarms while the app is away |
+| Notifications | For pings, the zone and alarms while the app is away, and before a planned game |
 | Microphone | Only while you hold the talk button |
 | Camera | Only while you scan a code |
 | Install apps (Android) | To update itself |

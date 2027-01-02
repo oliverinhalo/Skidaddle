@@ -41,3 +41,46 @@ async function open(request) {
   const late = new Promise((done) => setTimeout(done, PATIENCE, kept));
   return Promise.race([fetch(request).then((res) => (res.status >= 500 ? kept : res)), late]).catch(() => kept);
 }
+
+// ---- news of a planned game, for whoever asked for it --------------------------------
+// See `Note` in shared/protocol.ts, and remind.ts.
+
+const SITE = '__SITE__';
+
+function told({ kind, at }) {
+  const time = at && new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (kind === 'meet') return `Planned for ${new Date(at).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '')} at ${time}.`;
+  if (kind === 'soon') return `It starts at ${time}.`;
+  return kind === 'now' ? 'It can start at any moment.' : 'It has begun.';
+}
+
+addEventListener('push', (e) => e.waitUntil(tell(e.data.json())));
+
+/** Pages that show this game. Each has to say so itself, as the address here is the one it was opened with. */
+async function showing(code) {
+  const pages = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const games = await Promise.all(pages.map((page) => new Promise((done) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = (e) => done(e.data);
+    // One that is asleep does not answer.
+    setTimeout(done, 500);
+    page.postMessage('game', [port2]);
+  })));
+  return pages.filter((_, i) => games[i] === code);
+}
+
+async function tell(note) {
+  const open = (await showing(note.code)).some((page) => page.visibilityState === 'visible');
+  // Safari takes the leave away from websites that are sent something and show nothing.
+  const strict = !('userAgentData' in navigator) && /AppleWebKit/.test(navigator.userAgent);
+  if (open && !strict) return;
+  await registration.showNotification(note.host ? `${SITE} with ${note.host}` : SITE, {
+    body: told(note), tag: note.code, renotify: true, silent: open, icon: '/icon-192.png', data: { code: note.code },
+  });
+}
+
+addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const { code } = e.notification.data;
+  e.waitUntil(showing(code).then(([page]) => (page ? page.focus() : clients.openWindow(`/${code}`))));
+});

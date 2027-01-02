@@ -11,6 +11,7 @@ One Cloudflare Worker serves the website and the game. Each game is a [Durable O
 | `src/server/accounts.ts` | The database of accounts, passes, payments, saved runs and visits |
 | `src/server/auth.ts`, `payments.ts`, `admin.ts`, `email.ts` | Signing in, buying passes, the admin panel, and every email |
 | `src/server/scribe.ts` | Turns speech into text, with Cloudflare's model |
+| `src/server/push.ts` | Notifications about a planned game, for browsers whose page is closed. The server makes its own keys for them, so there is nothing to set up |
 | `src/client` | The website, in React. `screens` has a file for each screen, `map` draws with MapLibre, and `ui` has the shared pieces |
 | `android`, `ios`, `app-shell` | The apps |
 | `test` | Rules, a real server, whole games in real browsers, and the Android app |
