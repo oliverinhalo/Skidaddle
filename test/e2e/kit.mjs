@@ -146,6 +146,32 @@ export async function phone(name, { at = metres(0, 0), ...options } = {}) {
   });
 }
 
+/**
+ * The map keeps its picture, so that it can be read, and says when it was drawn. A screenshot will not do:
+ * on some computers the map is missing from it.
+ */
+export const readable = (page) => page.addInitScript(() => {
+  const open = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, how) {
+    return open.call(this, kind, /webgl/.test(kind) ? { ...how, preserveDrawingBuffer: true } : how);
+  };
+  const draw = WebGL2RenderingContext.prototype.drawElements;
+  WebGL2RenderingContext.prototype.drawElements = function (...how) {
+    window.drawnAt = performance.now();
+    return draw.apply(this, how);
+  };
+});
+/** A blank map with a zone on it has up to 750 colours, one with streets over 2,900. */
+export const STREETS = 2000;
+/** How many colours there are on the map, and its picture. */
+export const onMap = (page) => page.evaluate(() => {
+  const map = document.querySelector('.maplibregl-canvas');
+  const copy = Object.assign(document.createElement('canvas'), { width: map.width, height: map.height });
+  const pen = copy.getContext('2d');
+  pen.drawImage(map, 0, 0);
+  return [new Set(new Uint32Array(pen.getImageData(0, 0, map.width, map.height).data.buffer)).size, copy.toDataURL()];
+});
+
 /** Moves a finger up or down the screen, as the browser itself would get it. */
 export async function drag(page, x, from, to) {
   const finger = await page.context().newCDPSession(page);
