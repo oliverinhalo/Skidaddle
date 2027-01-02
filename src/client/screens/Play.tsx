@@ -15,6 +15,7 @@ import type { MapEngine, Pip, Trail } from '../map/engine';
 import { Nearness } from '../near';
 import { net, useNet } from '../net';
 import { controlPips, nearestOf, onIt } from '../objectives';
+import { questionsLeft } from '../questions';
 import { isIOS, native } from '../platform';
 import { amReferee } from '../referee';
 import { friendFirst, friendsWaiting, mySide, sideOf, waitingPips } from '../rescue';
@@ -35,6 +36,7 @@ import { HouseRules } from './HouseRules';
 import { Latecomer } from './Latecomer';
 import { SaveToggle } from './Lobby';
 import { ObjectiveLine, useHeld } from './objectives';
+import { QuestionPanel } from './Questions';
 import { CaughtScreen, FreeScreen, RescueLine, useRescues } from './Rescue';
 import { RefereePanel } from './Referee';
 import { useSoundWarning } from './Sound';
@@ -121,6 +123,15 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     map.setGhost(goal ? lastCircle(JSON.parse(goal), finalPct) : null, 'Ends here');
     return () => map.setGhost(null);
   }, [map, goal, finalPct]);
+  // Which parts of the zone nobody can have been in, or one runner if a hunter picked their name.
+  const [about, setAbout] = useState<string | null>(null);
+  const only = players.some((p) => p.id === about && p.role === 'runner') ? about : null;
+  const { asking } = game;
+  useEffect(() => {
+    map.setClues(asking?.clues ?? [], players.filter((p) => p.role === 'runner' && (!only || p.id === only)).map((p) => p.id));
+  }, [map, state, only]);
+  useEffect(() => () => map.setClues([], []), [map]);
+  useEffect(() => setAbout(null), [asking?.at]);
   /** No room for a column of map buttons, so there are fewer of them, in a row. */
   const [tight, setTight] = useState(false);
   // Messages sit below the scoreboard and the map tools above the panel, however tall those are just now.
@@ -534,7 +545,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             danger={danger} hiding={hiding} onDecoy={() => setPlacing('decoy')} onCaught={() => setOpen('caught')} />
         ) : you.role === 'hunter' ? (
           <HunterPanel state={state} me={me} now={now} targets={runners} hiding={hiding} bearingOf={up}
-            onPick={(at) => { setFollow(false); setDial(false); map.goTo(at, 16.5); }} onCatch={() => setOpen('catch')} />
+            onPick={(at) => { setFollow(false); setDial(false); map.goTo(at, 16.5); }} onCatch={() => setOpen('catch')} only={only} onOnly={setAbout} />
         ) : referee ? (
           <RefereePanel state={state} me={me} now={now} bearingOf={up} onPick={(at) => { setFollow(false); setDial(false); map.goTo(at, 16.5); }} />
         ) : (
@@ -556,7 +567,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       {(open === 'team' || open === 'all') && <TalkSheet state={state} start={open} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
       {pocket && you.role !== 'out' && (
         <Pocket role={you.role} left={clock(deadline - now)} hiding={hiding} outside={you.grab ? 'Get away' : you.outsideSince === null ? null : back?.off ? 'Off limits' : 'Get back in the zone'}
-          nearest={foes[0] ?? null} lead={lead} me={me} now={now} onOpen={() => setPocket(false)}><PocketTalk state={state} /></Pocket>
+          note={asking ? questionsLeft(asking) : undefined} nearest={foes[0] ?? null} lead={lead} me={me} now={now} onOpen={() => setPocket(false)}><PocketTalk state={state} /></Pocket>
       )}
       {open === 'menu' && <Menu state={state} onClose={() => setOpen(null)} />}
       {calling && calling.n !== heardOut && !open && <NoHelp me={me} onClose={() => setHeardOut(calling.n)} />}
@@ -733,9 +744,9 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDec
   );
 }
 
-function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCatch }: {
+function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCatch, only, onOnly }: {
   state: StateMsg; me: LatLng | null; now: number; targets: Target[]; hiding: boolean; bearingOf: number;
-  onPick: (at: LatLng) => void; onCatch: () => void;
+  onPick: (at: LatLng) => void; onCatch: () => void; only: string | null; onOnly: (id: string | null) => void;
 }) {
   const { you, game } = state;
   const waits = useWaits();
@@ -745,6 +756,7 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
     <>
       {hiding ? <p className="empty"><b>Stay put.</b> The runners are getting away. You can go when the clock reaches zero.</p>
         : game.settings.compassOnly ? <LeadReadout lead={you.lead} me={me} now={now} up={bearingOf} nextPing={nextPingOf(game)} />
+        : game.settings.questions ? <QuestionPanel state={state} me={me} now={now} up={bearingOf} seen={targets} only={only} onOnly={onOnly} onPick={onPick} />
         : !targets.length ? <p className="empty"><b>{game.waiting.length ? 'No free runner' : 'Nobody'} on the map yet.</b> {nextPingOf(game) ? 'Head for the middle and wait for the first ping.' : NO_PING}</p>
         : <>
           {last > 0 && <p className="caption">Last ping, {clock(now - last)} ago</p>}

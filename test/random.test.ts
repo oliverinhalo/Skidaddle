@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
 import { type ClientMsg, type GameEvent, SAYINGS, type StateMsg, isReferee } from '../src/shared/protocol';
+import { ASKS, ASKS_EACH } from '../src/shared/questions';
 import { DEFAULTS, PLAYS, RANGES, type Settings, infectionOn, rescueOn, vipOn } from '../src/shared/settings';
 
 /**
@@ -32,7 +33,7 @@ const junk = (d: Dice) => d.pick<unknown>([null, undefined, NaN, -1, 1e308, '', 
 const KINDS = [
   'leave', 'name', 'gps', 'battery', 'stops', 'loc', 'trail', 'settings', 'zone', 'pin', 'role', 'team', 'shuffle', 'hunting', 'teamName', 'kick', 'bots',
   'start', 'end', 'again', 'pause', 'ok', 'carryOn', 'catch', 'caught', 'claim', 'answer', 'judge', 'witness', 'heard', 'ghost', 'decoy', 'scan', 'say',
-  'mark', 'text', 'ask', 'grant', 'free', 'noise', 'mute', 'try', 'houseRules', 'meet',
+  'mark', 'text', 'ask', 'grant', 'free', 'noise', 'mute', 'try', 'houseRules', 'meet', 'question',
 ] as const;
 
 /** Rules nobody would think of putting together. */
@@ -61,7 +62,7 @@ function move(d: Dice, game: Game, p: Player, near: () => LatLng): ClientMsg {
     case 1: return { t: 'catch', tag: d.chance(0.6) ? other.tag : String(d.upTo(10000)).padStart(4, '0') };
     case 2: return d.chance(0.3) ? { t: 'caught', ...(d.chance(0.7) ? { by: other.id } : {}) } : { t: 'ghost' };
     case 3: return { t: 'decoy', at: near() };
-    case 4: return { t: 'scan' };
+    case 4: return d.chance(0.5) ? { t: 'scan' } : { t: 'question', ask: d.pick(ASKS) };
     case 5: return { t: 'say', what: d.pick([...Object.keys(SAYINGS.runner), ...Object.keys(SAYINGS.hunter)]) as 'near' };
     case 6: return { t: 'mark', at: d.chance(0.2) ? null : near() };
     case 7: return { t: 'text', to: d.pick(['team', 'all']), text: `Line ${d.upTo(1000)}` };
@@ -121,7 +122,7 @@ function secrets(game: Game, p: Player, view: StateMsg) {
       const mine = game.side(p), theirs = game.side(q);
       if (referee && theirs !== 'out') continue;
       if (mine === 'runner' && theirs === 'runner' && (!d.settings.teams || p.team === q.team) && d.settings.runnersTogether) continue;
-      if (theirs === 'runner' && !q.exposed && !(old && mine !== 'runner' && !d.settings.compassOnly)) throw new Error(`${p.name}, a ${mine}, sees the runner ${q.name} in ${seen}`);
+      if (theirs === 'runner' && !q.exposed && !(old && mine !== 'runner' && !d.settings.compassOnly && !d.settings.questions)) throw new Error(`${p.name}, a ${mine}, sees the runner ${q.name} in ${seen}`);
       if (theirs === 'hunter' && mine === 'runner' && !d.settings.huntersLive && !old) throw new Error(`${p.name}, a runner, sees the hunter ${q.name} in ${seen}`);
       if (theirs === 'out') throw new Error(`${p.name} sees ${q.name}, who is out, in ${seen}`);
     }
@@ -135,6 +136,14 @@ function secrets(game: Game, p: Player, view: StateMsg) {
   }
   if (d.settings.indoors && (view.game.zone || view.game.live || view.game.waiting.length || Object.keys(view.live).length)) throw new Error('there is a place in a game indoors');
   if (view.you.thaw && view.you.thaw.id !== p.id && game.side(p) !== 'runner') throw new Error(`${p.name}, a hunter, sees somebody being set free`);
+  const { asking } = view.game;
+  if (asking) {
+    if (!d.settings.questions || game.side(p) === 'runner' || !game.tookPart(p)) throw new Error(`${p.name}, a ${game.side(p)}, sees the clues`);
+    if (asking.left < 0 || asking.left > ASKS_EACH) throw new Error(`${p.name} has ${asking.left} questions left`);
+    for (const c of asking.clues) for (const id of [...c.yes, ...c.no]) if (game.player(id)?.role !== 'runner') throw new Error(`a clue about ${id}, who is no runner`);
+    // Where the ping saw them stays on the server.
+    for (const spot of Object.values(d.asking!.spots)) if (find(view.game.asking, spot) && !asking.clues.some((c) => c.at.lat === spot.lat)) throw new Error(`${p.name} is told a spot`);
+  }
   for (const c of view.game.claims) if (![c.by, c.id, c.judge].includes(p.id)) throw new Error('a claim went to someone else');
 }
 
@@ -148,6 +157,7 @@ function overhears(game: Game, p: Player, e: GameEvent) {
   if ((e.kind === 'taken' && e.id && !runner) || (e.kind === 'vip' && !runner && !isReferee(p, game.d.phase))) wrong();
   if (e.kind === 'freed' && e.by && !runner) wrong();
   if (e.kind === 'found' && runner && e.id !== p.id) wrong();
+  if ((e.kind === 'clue' && (runner || !game.tookPart(p))) || (e.kind === 'asked' && !runner)) wrong();
   if (e.kind === 'freeing' && (!runner || (e.by && e.id === p.id))) wrong();
   if (e.kind === 'squeak' && e.loud && !runner) wrong();
   if ((e.kind === 'claimed' && e.id !== p.id) || (e.kind === 'asks' && game.d.hostId !== p.id)) wrong();

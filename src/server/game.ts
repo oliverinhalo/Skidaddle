@@ -69,13 +69,15 @@ import {
   judgeTime,
   newest,
 } from '../shared/protocol';
-import { DEFAULTS, type Settings, huntersFor, infectionOn, mergeSettings, objectivesFor, playersNeeded, rescueOn, vipOn } from '../shared/settings';
+import { ASKS, ASKS_EACH, type Ask, type Asking, type Clue, askRange, isYes, mayBe } from '../shared/questions';
+import { DEFAULTS, type Settings, huntersAmong, huntersFor, infectionOn, mergeSettings, objectivesFor, playersNeeded, rescueOn, vipOn } from '../shared/settings';
 import { TEAM_NAMES, type Team, newTeams } from '../shared/teams';
 import {
   type Zone,
   type ZonePlan,
   type ZoneState,
   checkZone,
+  circleAt,
   edgeAt,
   inPlay,
   insideBase,
@@ -286,6 +288,8 @@ export interface GameData {
   rounds: number;
   away: Away[];
   objectives: { total: number; taken: number; made: number; open: Spot[] } | null;
+  /** In a game with questions: where the last ping saw each runner, which nobody is told, and what was asked about it. */
+  asking: { at: number; near: number; spots: Record<string, LatLng>; decoys: string[]; clues: Clue[] } | null;
   /** The runner to protect. Kept until the next round, which picks someone else. */
   vip: string | null;
   floor: Floor;
@@ -375,6 +379,7 @@ export class Game {
     }
     d.settings = { ...DEFAULTS, ...d.settings };
     d.objectives ??= null;
+    d.asking ??= null;
     d.vip ??= null;
     d.floor ??= { speakers: [], asking: [] };
     d.lines ??= [];
@@ -450,6 +455,7 @@ export class Game {
       meetAt: 0,
       away: [],
       objectives: null,
+      asking: null,
       vip: null,
       floor: { speakers: [], asking: [] },
       lines: [],
@@ -513,7 +519,7 @@ export class Game {
   private note(what: Happening, now: number) {
     const { d } = this;
     // A pause is no time at all.
-    if (d.log.length < LOG_KEPT) d.log.push({ ...what, at: (d.pause?.at ?? this.counted(now)) - d.startedAt });
+    if (d.log.length < LOG_KEPT) d.log.push({ ...what, at: this.counted(d.pause?.at ?? now) - d.startedAt });
   }
   /** Signal can come and go all game long, and must not crowd out what people look for. */
   private noteSignal(p: Player, lost: boolean, now: number) {
@@ -985,6 +991,10 @@ export class Game {
         if (d.settings.indoors) this.squeak(now);
         else this.ping(now);
         break;
+      case 'question':
+        playing();
+        this.answer(p, m.ask, now);
+        break;
       case 'say': {
         // Checked against the sender's own side, so a call can only be one of theirs.
         const side = this.side(p);
@@ -1243,10 +1253,7 @@ export class Game {
       if (hunters.length === playing.length) return `Everyone is in ${name}. Someone has to run.`;
       return null;
     }
-    const pinned = here.filter((p) => p.pin === 'hunter').length;
-    const auto = here.filter((p) => p.pin === 'auto').length;
-    const want = huntersFor(d.settings, playing.length);
-    const hunters = pinned + Math.min(auto, Math.max(0, want - pinned));
+    const hunters = huntersAmong(d.settings, playing.map((p) => p.pin));
     if (!hunters) return this.nobody('hunter');
     if (hunters === playing.length) return this.nobody('runner');
     return null;
@@ -1296,6 +1303,7 @@ export class Game {
     const total = objectivesFor(s);
     d.objectives = total ? { total, taken: 0, made: 0, open: [] } : null;
     this.openObjectives(now);
+    d.asking = null;
     d.freed = [];
     d.log = [];
     d.stops = [];
@@ -1406,7 +1414,7 @@ export class Game {
     d.phase = 'lobby';
     d.plan = null;
     d.drop = null;
-    d.objectives = null;
+    d.objectives = d.asking = null;
     d.claims = [];
     d.overtime = null;
     d.hunting = null;
@@ -1546,6 +1554,7 @@ export class Game {
     }
     for (const o of d.objectives?.open ?? []) o.until += by;
     for (const c of d.claims) c.until += by;
+    if (d.asking) d.asking.at += by;
     for (const w of d.plan?.windows ?? []) {
       w.reveal += by;
       w.start += by;
@@ -1836,6 +1845,13 @@ export class Game {
       this.note({ kind: 'decoy', id: p.id }, now);
     }
     if (d.settings.compassOnly) for (const p of this.having('hunter')) p.lead = this.leadFor(p, now);
+    if (d.settings.questions) {
+      const seen = this.having('runner').filter((r) => r.pings[0]?.at === now);
+      d.asking = {
+        at: now, near: askRange(zoneStateAt(d.plan!, now), now), clues: [], decoys: [...decoys],
+        spots: Object.fromEntries(seen.map((r) => [r.id, { lat: r.pings[0].lat, lng: r.pings[0].lng }])),
+      };
+    }
     this.tell({ kind: 'pinged' }, (q) => !unseen.has(q.id) && !decoys.has(q.id));
     this.tell({ kind: 'pinged', decoy: true }, (q) => decoys.has(q.id));
     this.dirty = true;
@@ -1851,8 +1867,50 @@ export class Game {
         if (lead && (!h.lead || lead.metres < h.lead.metres)) h.lead = lead;
       }
     }
+    const { asking } = this.d;
+    if (asking) {
+      // Until now it may have gone by where they were when there was some.
+      this.unask(p.id);
+      const spot = { lat: p.pings[0].lat, lng: p.pings[0].lng };
+      asking.spots[p.id] = spot;
+      for (const c of asking.clues) (isYes(c, spot) ? c.yes : c.no).push(p.id);
+    }
     this.tell({ kind: 'found', id: p.id }, (q) => q === p || (this.side(q) !== 'runner' && this.insider(q)));
     this.dirty = true;
+  }
+
+  /** A hunter's question about where everyone was at the last ping. The spots themselves stay here. */
+  private answer(p: Player, ask: Ask, now: number) {
+    const { asking, plan, phase, settings } = this.d;
+    if (!settings.questions || !ASKS.includes(ask) || phase !== 'active' || p.role !== 'hunter') return;
+    if (!asking || !plan) throw new Refused('Wait for the first ping.');
+    const mine = asking.clues.filter((c) => c.by === p.id);
+    if (mine.some((c) => c.ask === ask)) throw new Refused('You have asked that already.');
+    if (mine.length >= ASKS_EACH) throw new Refused('No questions left until the next ping.');
+    if (!p.fix || (!p.bot && now - p.fix.at > LOST_AFTER)) throw new Refused('Your phone does not know where you are yet.');
+    const me = { lat: round(p.fix.lat), lng: round(p.fix.lng) };
+    const { c } = circleAt(zoneStateAt(plan, now), now);
+    const middle = { lat: round(c.lat), lng: round(c.lng) };
+    const metres = ask === 'middle' ? Math.round(distance(me, middle)) : asking.near;
+    if (ask === 'middle' && metres < 10) throw new Refused('You are in the middle yourself.');
+    const clue: Clue = { by: p.id, ask, at: ask === 'middle' ? middle : me, metres, yes: [], no: [] };
+    for (const r of this.having('runner')) {
+      const spot = asking.spots[r.id];
+      if (!spot) continue;
+      const yes = isYes(clue, spot);
+      (yes ? clue.yes : clue.no).push(r.id);
+      this.tell({ kind: 'asked', id: p.id, ask, metres, yes, ...(asking.decoys.includes(r.id) && { decoy: true }) }, (q) => q === r);
+    }
+    asking.clues.push(clue);
+    this.tell({ kind: 'clue', clue }, (q) => this.tookPart(q) && this.side(q) !== 'runner');
+    this.changed(now);
+  }
+
+  private askingFor(viewer: Player): Asking | null {
+    const { asking, phase } = this.d;
+    if (!asking || phase !== 'active' || !this.tookPart(viewer) || this.side(viewer) === 'runner') return null;
+    const { at, near, clues } = asking;
+    return { at, near, clues, left: viewer.role === 'hunter' ? ASKS_EACH - clues.filter((c) => c.by === viewer.id).length : 0 };
   }
 
   /** The way to whichever runner has just been pinged nearest. Rough on purpose. */
@@ -2454,6 +2512,7 @@ export class Game {
     p.exposed = false;
     p.powerups = { ghost: 0, decoy: 0, scan: 0 };
     p.lead = null;
+    this.unask(p.id);
     p.target = null;
     p.wait = null;
     p.safeUntil = 0;
@@ -2463,6 +2522,14 @@ export class Game {
     p.owed = false;
     p.claimAfter = 0;
     this.d.claims = this.d.claims.filter((c) => c.by !== p.id && c.id !== p.id);
+  }
+
+  /** Nobody looks for them any more, or what was true of them then is not now. */
+  private unask(id: string) {
+    const { asking } = this.d;
+    if (!asking) return;
+    delete asking.spots[id];
+    asking.clues = asking.clues.map((c) => ({ ...c, yes: c.yes.filter((r) => r !== id), no: c.no.filter((r) => r !== id) }));
   }
 
   /** Host override: fixes mistakes and places late arrivals. */
@@ -2721,6 +2788,7 @@ export class Game {
         // Bot hunters play fair: they chase pings and exposed runners, or what they could plainly see.
         const seen = this.having('runner').filter((r) => r.fix && now >= r.safeUntil && distance(r.fix, b.fix!) < 30);
         const near = (a: LatLng) => distance(a, b.fix!);
+        if (this.random() < 0.1 * dt) this.botAsks(b, now);
         if (seen.length) {
           const prey = seen.sort((x, y) => near(x.fix!) - near(y.fix!))[0];
           b.target = prey.fix;
@@ -2735,7 +2803,8 @@ export class Game {
             .map((r) => r.pings[0])
             .filter((g) => g && now - g.at < this.d.settings.pingEvery * 1000)
             .sort((x, y) => near(x) - near(y));
-          const heard = this.d.settings.compassOnly ? b.lead && offset(b.fix, b.lead.metres, b.lead.bearing) : fresh[0];
+          const heard = this.d.settings.questions ? this.guess(now)
+            : this.d.settings.compassOnly ? b.lead && offset(b.fix, b.lead.metres, b.lead.bearing) : fresh[0];
           b.target = heard && near(heard) > 15 ? heard : this.randomSpot(now);
           // A direction is only good from where it was given.
           b.lead = null;
@@ -2752,6 +2821,26 @@ export class Game {
       this.moved = true;
       this.record(b, now);
     }
+  }
+
+  private botAsks(b: Player, now: number) {
+    const mine = this.d.asking?.clues.filter((c) => c.by === b.id);
+    if (!mine || mine.length >= ASKS_EACH) return;
+    const open = ASKS.filter((ask) => ask !== 'middle' && !mine.some((c) => c.ask === ask));
+    this.answer(b, open[Math.floor(this.random() * open.length)], now);
+    // To think again.
+    b.target = null;
+  }
+
+  /** Somewhere a runner could have been, going by the answers so far. */
+  private guess(now: number): LatLng | null {
+    const { clues = [] } = this.d.asking ?? {};
+    const known = this.having('runner').filter((r) => clues.some((c) => c.yes.includes(r.id) || c.no.includes(r.id)));
+    for (let i = 0; i < 20 && known.length; i++) {
+      const spot = this.randomSpot(now);
+      if (known.some((r) => mayBe(clues, r.id, spot))) return spot;
+    }
+    return null;
   }
 
   /** Something on the map worth a bot's while, now and then. */
@@ -2807,7 +2896,7 @@ export class Game {
 
   private canSeePings(viewer: Player, target: Player): boolean {
     if (!this.running || !this.tookPart(viewer) || viewer.id === target.id || !target.pings.length) return false;
-    if (target.role === 'runner') return this.side(viewer) !== 'runner' && !this.d.settings.compassOnly;
+    if (target.role === 'runner') return this.side(viewer) !== 'runner' && !this.d.settings.compassOnly && !this.d.settings.questions;
     return target.role === 'hunter' && this.side(viewer) === 'runner' && !this.d.settings.huntersLive;
   }
 
@@ -2891,6 +2980,7 @@ export class Game {
         nextPing: d.nextPing,
         drop: d.drop,
         objectives: this.objectivesFor(viewer),
+        asking: this.askingFor(viewer),
         waiting: this.waitingFor(viewer),
         floor: this.floorFor(viewer),
         winner: d.winner,

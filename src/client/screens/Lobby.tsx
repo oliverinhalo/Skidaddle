@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NOISES, TRY_EVERY, type Noise, type Pin, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
-import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, mayTeam, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
+import { PRESETS, RANGES, type Settings, huntersAmong, infectionOn, mayTeam, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import { SITE_NAME } from '../../shared/vars';
 import { type Zone, finalRadius, inPlay, lastCircle } from '../../shared/zone';
 import { useBack } from '../back';
@@ -22,7 +22,7 @@ import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
 import { HouseRules, WriteHouseRules } from './HouseRules';
-import { COMPASS_ONLY, Modes, PATCHY, VIP, mustReach } from './objectives';
+import { COMPASS_ONLY, Modes, PATCHY, QUESTIONS, VIP, mustReach } from './objectives';
 import { DarkLine } from './DarkLine';
 import { SaveMap } from './SaveMap';
 import { SoundCard } from './Sound';
@@ -37,7 +37,7 @@ import { ZoneEditor } from './ZoneEditor';
 const RESCUE = 'Caught runners wait where they are. A friend sets them free by standing next to them for 10 seconds.';
 const onceCaught = (s: Settings) => (infectionOn(s) ? 'Caught runners become hunters.' : rescueOn(s) ? RESCUE : 'Caught runners sit out.');
 const whoSees = (s: Settings) => {
-  if (s.compassOnly) return s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.';
+  if (s.compassOnly || s.questions) return s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.';
   return s.huntersLive ? 'A ping shows hunters where every runner is. Runners see the hunters live.' : 'A ping shows both sides where the other one is.';
 };
 const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
@@ -191,8 +191,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
 
         <Players state={state} />
         <TalkLine state={state} />
-        {you.host ? <Rules state={state} playerCount={playing.length} hunting={hunting} talk={!game.practice} />
-          : <RulesSummary s={game.settings} zone={game.zone} referee={refereeLine(state)} hunters={hunting ?? huntersFor(game.settings, playing.length)} />}
+        {you.host ? <Rules state={state} pins={playing.map((p) => p.pin)} hunting={hunting} talk={!game.practice} />
+          : <RulesSummary s={game.settings} zone={game.zone} referee={refereeLine(state)} hunters={hunting ?? huntersAmong(game.settings, playing.map((p) => p.pin))} />}
 
         <YourPhone state={state} />
 
@@ -495,12 +495,12 @@ export function Players({ state }: { state: StateMsg }) {
   );
 }
 
-function Rules({ state, playerCount, hunting, talk }: { state: StateMsg; playerCount: number; hunting: number | null; talk: boolean }) {
+function Rules({ state, pins, hunting, talk }: { state: StateMsg; pins: string[]; hunting: number | null; talk: boolean }) {
   const { settings, zone } = state.game;
   const [s, set] = useSettings(settings);
   const [more, setMore] = useState(false);
   const goals = objectivesFor(s);
-  const hunt = hunting ?? huntersFor(s, playerCount);
+  const hunt = hunting ?? huntersAmong(s, pins);
   const hunters = `${hunt} hunter${hunt === 1 ? '' : 's'}`;
   const active = PRESETS.find((p) => Object.entries(p.settings).every(([k, v]) => s[k as keyof Settings] === v));
   return (
@@ -516,7 +516,7 @@ function Rules({ state, playerCount, hunting, talk }: { state: StateMsg; playerC
       <Modes s={s} set={set} />
       <p className="aside now">
         {hunters}, ping every {seconds(s.pingEvery)}{active ? '' : `, ${minutes(s.duration)}`}.
-        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{vipOn(s) && ` ${VIP}`} {onceCaught(s)}{s.patchy && ` ${PATCHY}`}
+        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{s.questions && ` ${QUESTIONS}`}{vipOn(s) && ` ${VIP}`} {onceCaught(s)}{s.patchy && ` ${PATCHY}`}
       </p>
       <div className="rule-tools">
         <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
@@ -528,7 +528,7 @@ function Rules({ state, playerCount, hunting, talk }: { state: StateMsg; playerC
       <Fold open={more}>
         <div className="rows">
           <Stepper label="Game length" value={s.duration} shown={minutes(s.duration)} steps={DURATIONS} onChange={(duration) => set({ duration })} />
-          {!s.teams && <Stepper label="Hunters" value={s.hunters} shown={s.hunters ? String(s.hunters) : `Auto, ${huntersFor(s, playerCount)}`} steps={upTo(0, Math.max(1, Math.min(RANGES.hunters[1], playerCount - 1), s.hunters))} onChange={(hunters) => set({ hunters })} />}
+          {!s.teams && <Stepper label="Hunters" value={s.hunters} shown={s.hunters ? String(s.hunters) : `Auto, ${hunt}`} steps={upTo(0, Math.max(1, Math.min(RANGES.hunters[1], pins.length - 1), s.hunters))} onChange={(hunters) => set({ hunters })} />}
           <Stepper label="Ping runners every" value={s.pingEvery} shown={seconds(s.pingEvery)} steps={PINGS} onChange={(pingEvery) => set({ pingEvery })} />
           <Stepper label="Head start for runners" value={s.headStart} shown={s.headStart ? seconds(s.headStart) : 'None'} steps={HEAD_STARTS} onChange={(headStart) => set({ headStart })} />
           <h3>Zone</h3>
@@ -581,6 +581,7 @@ function RulesSummary({ s, zone, hunters, referee }: { s: Settings; zone: Zone |
         {referee && <li>{referee}</li>}
         {s.objectives > 0 && <li>{mustReach(objectivesFor(s))}</li>}
         {s.compassOnly && <li>Compass only. {COMPASS_ONLY}</li>}
+        {s.questions && <li>Questions. {QUESTIONS}</li>}
         {vipOn(s) && <li>{VIP}</li>}
         <li>{onceCaught(s)}</li>
         {s.autoCatch && <li>A hunter who stays right next to a runner for 5 seconds catches them.</li>}

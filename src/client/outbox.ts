@@ -25,8 +25,8 @@ const WORTH: Partial<Record<ClientMsg['t'], number>> = {
 };
 /** With these it matters when that was: what was written shows its age, and a catch has to be from before time was up. */
 const DATED: ClientMsg['t'][] = ['text', 'catch', 'caught', 'claim'];
-/** These two are for the next ping, and the one after that is another matter. */
-const FOR_PING = ['ghost', 'decoy'];
+/** These are for the next ping, or about the last one, and the one after that is another matter. */
+const FOR_PING = ['ghost', 'decoy', 'question'];
 
 export function worth(m: ClientMsg, state: StateMsg | null, now: number): number {
   if (FOR_PING.includes(m.t)) return state ? Math.max(0, state.game.nextPing - now) : 0;
@@ -39,7 +39,7 @@ export function worth(m: ClientMsg, state: StateMsg | null, now: number): number
 
 /** What it is called, for telling somebody that it never got there. */
 const NAME: Partial<Record<ClientMsg['t'], string>> = {
-  text: 'message', catch: 'catch', free: 'code', claim: 'catch', mark: 'mark', scan: 'scan', ghost: 'ghost', decoy: 'decoy', pause: 'pause',
+  text: 'message', catch: 'catch', free: 'code', claim: 'catch', mark: 'mark', scan: 'scan', ghost: 'ghost', decoy: 'decoy', question: 'question', pause: 'pause',
 };
 export const called = (m: ClientMsg) => NAME[m.t] ?? 'last tap';
 
@@ -50,6 +50,7 @@ function keyOf(m: ClientMsg): string | null {
     case 'pin': case 'role': case 'kick': case 'team': case 'grant': return `${m.t} ${m.id}`;
     case 'answer': case 'judge': return `${m.t} ${m.by}`;
     case 'teamName': return `${m.t} ${m.team}`;
+    case 'question': return `${m.t} ${m.ask}`;
     default: return m.t;
   }
 }

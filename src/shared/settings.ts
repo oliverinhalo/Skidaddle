@@ -42,6 +42,8 @@ export interface Settings {
   objectives: number;
   /** Hunters get a direction and a distance at each ping, and no spot on the map. */
   compassOnly: boolean;
+  /** Hunters see nothing of a ping, and ask about it instead. Not together with `compassOnly`. */
+  questions: boolean;
   /** Staying right next to a runner for a few seconds catches them, with nobody pressing anything. */
   autoCatch: boolean;
   /** What people say out loud goes to a speech model, and comes up as text for whoever could hear it. */
@@ -75,6 +77,7 @@ export const DEFAULTS: Settings = {
   drops: true,
   objectives: 0,
   compassOnly: false,
+  questions: false,
   autoCatch: false,
   captions: true,
   indoors: false,
@@ -132,6 +135,13 @@ const wanted = (s: Settings, players: number) => (s.play === 'sardines' ? player
 /** How many hunters a game of this many players starts with. */
 export const huntersFor = (s: Settings, players: number) => Math.max(1, Math.min(wanted(s, players), players - 1));
 
+/** The same once the host has picked sides, by the mark next to everyone who plays. Whoever is picked to hunt hunts, however many that are. */
+export function huntersAmong(s: Settings, pins: string[]): number {
+  const marked = (pin: string) => pins.filter((p) => p === pin).length;
+  const picked = marked('hunter');
+  return picked + Math.min(marked('auto'), Math.max(0, huntersFor(s, pins.length) - picked));
+}
+
 /** Not where everyone plays for themselves. */
 export const mayTeam = (s: Settings) => !s.indoors || s.play === 'hide' || s.play === 'freeze';
 
@@ -152,7 +162,7 @@ export const vipOn = (s: Settings) => s.vip && !s.teams && !infectionOn(s);
 
 /** A house has no zone to draw, and nothing in it has a place on a map. */
 function tidyIndoors(s: Settings) {
-  Object.assign(s, { shrinks: 0, objectives: 0, drops: false, compassOnly: false, autoCatch: false, rescue: s.play === 'freeze' });
+  Object.assign(s, { shrinks: 0, objectives: 0, drops: false, compassOnly: false, questions: false, autoCatch: false, rescue: s.play === 'freeze' });
   if (s.play === 'hide') return;
   s.infection = false;
   if (s.play === 'freeze') return;
@@ -194,6 +204,8 @@ export function mergeSettings(current: Settings, patch: unknown): Settings {
   }
   // One team has nobody to play against.
   if (next.teams === 1) next.teams = 0;
+  // Each is another answer to what a ping tells the hunters. The one that was there makes way.
+  if (next.questions && next.compassOnly) next[current.questions ? 'questions' : 'compassOnly'] = false;
   if (next.indoors) tidyIndoors(next);
   return next;
 }

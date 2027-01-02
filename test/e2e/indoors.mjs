@@ -75,7 +75,7 @@ export default async function indoors() {
   // Cat keeps quiet this once.
   await cat.press(/^Hush/);
   await cat.getByText('Quiet in').waitFor();
-  await Promise.all([bob.getByText('Quack!').waitFor({ timeout: 30_000 }), ada.getByText('Listen!').waitFor({ timeout: 30_000 }), ada.getByText('One phone kept quiet').waitFor({ timeout: 30_000 })]);
+  await Promise.all([bob.getByText('Quack!').waitFor({ timeout: 30_000 }), ada.getByText('Listen!').waitFor({ timeout: 30_000 }), ada.getByText('One phone kept quiet').waitFor({ timeout: 30_000 }), cat.getByText('Shh!').waitFor({ timeout: 30_000 })]);
   const squeaked = (page) => page.evaluate(() => window.notes.filter((n) => n === 1100 || n === 1250).length);
   await bob.waitForFunction(() => window.notes.includes(1250));
   await bob.screenshot({ path: `${SHOTS}/indoors-squeak.png` });

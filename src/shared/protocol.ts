@@ -1,4 +1,5 @@
 import type { LatLng } from './geo';
+import type { Ask, Asking, Clue } from './questions';
 import type { Settings } from './settings';
 import type { Team } from './teams';
 import type { Zone, ZonePlan, ZoneState } from './zone';
@@ -267,6 +268,8 @@ export interface GameView {
   drop: Drop | null;
   /** Null unless the game has them. Hunters are told once they are released. */
   objectives: Objectives | null;
+  /** For the hunters in a game with questions, from the first ping on. */
+  asking: Asking | null;
   /** Empty for hunters in a compass-only game, who get no spots. `PublicPlayer.waiting` is always right. */
   waiting: Waiting[];
   floor: Floor;
@@ -332,6 +335,10 @@ export type GameEvent =
   | { kind: 'resumed' }
   | { kind: 'ok'; id: string }
   | { kind: 'scan'; id: string }
+  /** To the hunters: somebody asked, and this is the answer. */
+  | { kind: 'clue'; clue: Clue }
+  /** To a runner: this hunter asked, and got this answer about them, or about their decoy. */
+  | { kind: 'asked'; id: string; ask: Ask; metres: number; yes: boolean; decoy?: true }
   | { kind: 'dropped' }
   /** The other side learns that it went, but not who has it or what was inside. */
   | { kind: 'looted'; side: Side; id: string | null; what: PowerUp | null }
@@ -509,6 +516,8 @@ export type ClientMsg =
   | { t: 'ghost' }
   | { t: 'decoy'; at: LatLng }
   | { t: 'scan' }
+  /** A hunter asks about the last ping. */
+  | { t: 'question'; ask: Ask }
   | { t: 'say'; what: Saying }
   | { t: 'mark'; at: LatLng | null }
   | { t: 'text'; to: Channel; text: string }

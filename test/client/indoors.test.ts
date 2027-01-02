@@ -5,6 +5,7 @@ import type { LoggedPlayer } from '../../src/client/log';
 vi.hoisted(() => vi.stubGlobal('navigator', { language: 'en-GB' }));
 vi.mock('../../src/client/net', () => ({ net: {} }));
 const { fateOf, headline, logLines } = await import('../../src/client/log');
+const { Squeaks } = await import('../../src/client/indoors');
 
 const player = (id: string, startRole: LoggedPlayer['startRole'], more: Partial<LoggedPlayer> = {}): LoggedPlayer =>
   ({ id, name: id, startRole, catches: 0, distance: 0, caughtAt: null, caughtBy: null, caughtHow: null, caughtProof: null, team: null, ...more });
@@ -70,5 +71,28 @@ describe('hide and seek and freeze tag in words', () => {
     expect(headline({ ...round, play: 'hide', players, winner: 'hunters' })).toBe('Hunters win');
     expect(words('hide', [{ kind: 'ghost', id: 'Bob', at: 1000 }, { kind: 'scan', id: 'Ada', at: 1000 }], players))
       .toEqual(['The game began', 'Bob kept quiet for a squeak', 'Ada made every phone squeak', 'The runners won']);
+  });
+});
+
+describe('when the phones squeak', () => {
+  const game = (nextPing: number) => ({ phase: 'active' as const, pause: null, nextPing, endsAt: 1_000_000, swapAt: 0 });
+
+  it('is once for each, by the clock of the phone or the word of the server', () => {
+    const squeaks = new Squeaks();
+    expect([29_800, 29_900].map((now) => squeaks.due(game(30_000), now))).toEqual([false, false]);
+    expect(squeaks.due(game(30_000), 30_020)).toBe(true);
+    expect(squeaks.told(30_150)).toBe(false);
+    expect(squeaks.due(game(60_000), 30_200)).toBe(false);
+  });
+
+  it('stays quiet for a phone that was hushed, also if the game has already moved on to the next one', () => {
+    const squeaks = new Squeaks();
+    squeaks.due(game(30_000), 29_900, true);
+    expect(squeaks.due(game(60_000), 30_020, false)).toBe(true);
+    expect(squeaks.hushed).toBe(true);
+    // That was for one of them.
+    squeaks.due(game(60_000), 59_900, false);
+    expect(squeaks.due(game(60_000), 60_010, false)).toBe(true);
+    expect(squeaks.hushed).toBe(false);
   });
 });
