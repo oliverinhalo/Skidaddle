@@ -1,5 +1,5 @@
 import { type FormEvent, Suspense, lazy, useEffect, useRef, useState } from 'react';
-import type { Replay, StateMsg } from '../../shared/protocol';
+import { COUNTS_FROM, type Replay, type StateMsg } from '../../shared/protocol';
 import { ACCOUNT_TITLE, HOST_PASSES, type HostPass, LEGAL_CONSENT_ERROR, LEGAL_LINKS, formatPrice } from '../../shared/vars';
 import { type AccountInfo, awaitCode, awaited, mistyped, refreshAccount, request, updateAccount, useAccount } from '../account';
 import { useBack } from '../back';
@@ -516,14 +516,15 @@ function Leaders() {
     return () => void (here = false);
   }, []);
   if (!leaders) return problem ? <Problem>{problem}</Problem> : <Loading label="Loading the leaderboard" />;
-  if (!leaders.length) return <p className="aside">Nobody is on it yet. Games count for players who are signed in and keep Save full replay on.</p>;
-  return (
+  if (!leaders.length) return <p className="aside">Nobody is on it yet. Rounds of {COUNTS_FROM} minutes or more count, for players who are signed in and keep Save full replay on.</p>;
+  return <>
     <ol className="account-list leaders">
       {leaders.map((row, i) => (
         <li key={`${row.name}-${i}`}><i>{i + 1}</i><span className="who"><b>{row.name}</b><small>{many(row.wins, 'win')}</small></span><b aria-label={many(row.score, 'point')}>{row.score}</b></li>
       ))}
     </ol>
-  );
+    <p className="aside">Rounds under {COUNTS_FROM} minutes do not count.</p>
+  </>;
 }
 
 function You({ account }: { account: AccountInfo }) {

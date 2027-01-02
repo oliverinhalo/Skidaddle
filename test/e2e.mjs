@@ -2743,6 +2743,10 @@ async function saved() {
   assert.equal(await run.getByText('Bea').count(), 0, 'somebody is named who did not want to be');
   assert.equal(await ann.locator('.archive-map').count(), 0);
   await ann.screenshot({ path: `${SHOTS}/saved-run.png` });
+  // Both were over in seconds, and nobody gets on the leaderboard by that.
+  await run.getByRole('button', { name: 'Close' }).click();
+  await sheet.getByRole('button', { name: 'Scores' }).click();
+  await sheet.getByText('Nobody is on it yet. Rounds of 2 minutes or more count').waitFor();
 }
 
 /** The admin's password opens nothing until the code from the authenticator app does. Then a copy of everything, there and back. */

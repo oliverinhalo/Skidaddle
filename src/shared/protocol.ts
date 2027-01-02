@@ -75,6 +75,9 @@ export interface PublicPlayer {
   noise?: Noise;
 }
 
+/** Minutes. A shorter round is saved, but is not on the leaderboard, or a host could win one after the other by ending them. */
+export const COUNTS_FROM = 2;
+
 /** Percent. A phone with more than this gets through a game. */
 export const LOW_BATTERY = 20;
 

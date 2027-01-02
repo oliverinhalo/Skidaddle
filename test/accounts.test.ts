@@ -322,6 +322,21 @@ describe('what people do without meaning any harm', () => {
     expect(store.openPayments('sig')).toEqual([]);
   });
 
+  it('leaves rounds off the leaderboard that were over in no time, and keeps them as runs', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    await verified(store, 'ann');
+    const game = (seconds: number) => ({
+      you: { id: 'a' }, game: { winner: 'hunters', startedAt: 1_000_000, endedAt: 1_000_000 + seconds * 1000 },
+      players: [{ id: 'a', name: 'Ann', startRole: 'hunter', points: 9, catches: 1, distance: 10 }],
+    }) as unknown as StateMsg;
+    const replay = { tracks: {}, freed: [], plan: { circles: [], windows: [] } } as unknown as Replay;
+    for (let i = 0; i < 5; i++) await store.recordRun(`BCDFG:${i}`, 'ann', game(6), replay, 2);
+    await store.recordRun('BCDFG:5', 'ann', game(120), replay, 2);
+    expect(store.leaderboard()).toMatchObject([{ name: 'ann', games: 1, wins: 1, score: 2 }]);
+    expect(store.listRuns('ann')).toHaveLength(6);
+  });
+
   it('adds what came in after the end, but nobody who has left for good, and no run that was removed', async () => {
     const { store, ready } = storeFor();
     await ready;

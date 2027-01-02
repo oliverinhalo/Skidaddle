@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { type Replay, type StateMsg, wonBy } from '../shared/protocol';
+import { COUNTS_FROM, type Replay, type StateMsg, wonBy } from '../shared/protocol';
 import { same } from './password';
 import { newSecret, stepOf } from './totp';
 
@@ -928,7 +928,10 @@ export class AccountStore extends DurableObject<Env> {
     return this.ctx.storage.sql.exec<{ name: string; games: number; wins: number; score: number; catches: number; distance: number }>(
       `SELECT a.name, COUNT(r.id) AS games, SUM(r.won) AS wins, SUM(r.score) AS score,
        SUM(r.catches) AS catches, SUM(r.distance) AS distance FROM accounts a
-       JOIN runs r ON r.account_id = a.id GROUP BY a.id ORDER BY wins DESC, score DESC, a.name LIMIT 100`,
+       JOIN runs r ON r.account_id = a.id
+       WHERE COALESCE(json_extract(r.state, '$.game.endedAt') - json_extract(r.state, '$.game.startedAt'), ?) >= ?
+       GROUP BY a.id ORDER BY wins DESC, score DESC, a.name LIMIT 100`,
+      COUNTS_FROM * 60_000, COUNTS_FROM * 60_000,
     ).toArray();
   }
 
