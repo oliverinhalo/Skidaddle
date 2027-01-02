@@ -11,7 +11,7 @@ import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Busy, Colours, IconButton, Loading, Problem, QrCode, Sheet, toast, useWrong } from '../ui/kit';
-import { part } from '../update';
+import { VERSION, part } from '../update';
 import { NoMap } from './NoMap';
 import { PastGames } from './Record';
 import { Reel, SCENES } from './Reel';
@@ -116,7 +116,10 @@ export function Home() {
   return (
     <main className="home">
       <header className="home-head">
-        <Wordmark />
+        <div className="home-name">
+          <Wordmark />
+          {VERSION && <small><span className="unseen">Version </span><span aria-hidden="true">v</span>{VERSION}</small>}
+        </div>
         {!code && <nav className="home-links">
           <IconButton icon="person" label={account ? `Signed in as ${account.name}` : ACCOUNT_TITLE} onClick={() => setOpen('account')} />
           <IconButton icon="more" label="More" onClick={() => setOpen('more')} />
@@ -176,6 +179,7 @@ export function Home() {
           <a className="menu-row" href={APK_URL} download>Download the Android app <Icon name="save" /></a>
         </>}
         {account?.admin && <button type="button" className="menu-row" onClick={() => setOpen('admin')}>Admin panel <Icon name="chevron" turn={-90} /></button>}
+        {VERSION && <a className="menu-row" href={`${REPO_URL}/releases`} target="_blank" rel="noopener noreferrer">What’s new <span className="count">v{VERSION}</span></a>}
         {LEGAL_MENU.map(({ href, label }) => (
           <a key={href} className="menu-row" href={href} target="_blank" rel="noopener noreferrer">{label}</a>
         ))}

@@ -30,4 +30,4 @@ Every push to `main` runs the **Ship** workflow:
 2. It puts the website online, and checks that the new version answers and can make a game.
 3. It builds both apps and adds them to a numbered release.
 
-Open pages move to the new version when nobody is in the middle of a game. A game in progress survives an update: players reconnect and carry on.
+The version on the home screen is the tag of the release. Open pages move to the new version when nobody is in the middle of a game. A game in progress survives an update: players reconnect and carry on.
