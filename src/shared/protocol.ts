@@ -21,7 +21,12 @@ export interface GameInfo {
   full: boolean;
   /** Milliseconds since it began, if it has. */
   ago: number;
+  /** When it is, in a game that was planned for later. Otherwise 0. */
+  meetAt: number;
 }
+
+/** How far ahead a game can be planned, in milliseconds. */
+export const PLAN_AHEAD = 31 * 24 * 3600_000;
 
 /** A frozen position handed to the other side. */
 export interface Ping extends LatLng {
@@ -71,6 +76,8 @@ export interface PublicPlayer {
   stops: boolean;
   /** Nobody would hear this phone, as far as it can tell. Said before and after a game. */
   mute?: true;
+  /** Said they would come to a game that was planned, and has not been seen for a while. It starts without them. */
+  absent?: true;
   /** All non-bot players have agreed to save this game's full replay to their accounts. */
   archiveConsent?: boolean;
   /** Only in tag: how long they have been it in milliseconds, and since when they are it now. */
@@ -276,6 +283,8 @@ export interface GameView {
   awaits?: string[];
   /** What people agreed on before the game, in the host's words. Empty if nobody wrote it down. */
   houseRules: string;
+  /** Before a game that was planned for later: when it is. Otherwise 0. */
+  meetAt: number;
   /** Once it is over: how many players have it in their account, with everyone's route who did not opt out. */
   savedBy: number;
   /** Rounds finished with this code. */
@@ -307,6 +316,8 @@ export type GameEvent =
   | { kind: 'started' | 'released' | 'closing' | 'back' }
   /** To everyone else in the lobby: the host wrote them, or changed them. */
   | { kind: 'houseRules' }
+  /** To everyone else in the lobby: when the game is now, or 0 if it can begin at any time again. */
+  | { kind: 'meet'; at: number }
   /** To somebody who made an account after the round: it is in there now. */
   | { kind: 'saved' }
   /** `decoy` only to the runner who sent one, and nothing to a runner whose spot did not go out. */
@@ -471,6 +482,8 @@ export type ClientMsg =
   | { t: 'teamName'; team: number; name: string }
   /** By the host, before the game. Nothing takes them away. */
   | { t: 'houseRules'; text: string }
+  /** By the host, before the game: when it is. 0 is as soon as everyone is there. */
+  | { t: 'meet'; at: number }
   | { t: 'kick'; id: string }
   | { t: 'bots'; n: number }
   | { t: 'start' }

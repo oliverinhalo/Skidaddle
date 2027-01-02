@@ -6,9 +6,9 @@ import { Icon } from '../ui/icons';
 
 const FIVE = 5 * 60_000;
 
-/** Says so when it gets dark before a game that starts now would be over. */
-export function DarkLine({ settings: s, zone }: { settings: Settings; zone: Zone }) {
-  const now = useClock(30_000);
+/** Says so when it gets dark before a game would be over that starts now, or when it was planned for. */
+export function DarkLine({ settings: s, zone, meetAt }: { settings: Settings; zone: Zone; meetAt: number }) {
+  const now = Math.max(useClock(30_000), meetAt);
   const dark = darkBetween(now, now + s.headStart * 1000 + s.duration * 60_000, zoneCenter(zone));
   if (!dark) return null;
   return (

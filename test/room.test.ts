@@ -227,7 +227,7 @@ it('tells whoever has the code whose game it is and how far it has got, and noth
   await begin(3, { headStart: 0 });
   const [ada] = phones;
   await sleep(180);
-  expect(room.object.info()).toEqual({ phase: 'active', practice: false, indoors: false, host: ada.state.players.find((p) => p.id === ada.state.game.hostId)!.name, players: 3, full: false, ago: expect.closeTo(180_000, -4) });
+  expect(room.object.info()).toEqual({ phase: 'active', practice: false, indoors: false, host: ada.state.players.find((p) => p.id === ada.state.game.hostId)!.name, players: 3, full: false, ago: expect.closeTo(180_000, -4), meetAt: 0 });
   await ada.say({ t: 'end' });
   expect(room.object.info()).toMatchObject({ phase: 'ended', players: 3 });
   await ada.say({ t: 'again' });
@@ -253,6 +253,41 @@ it('hands a lobby on while it sleeps, and forgets a finished game', async () => 
   expect((room.kv.get('game') as GameData).phase).toBe('ended');
   await sleep(3700);
   expect(room.kv.size).toBe(0);
+  expect(room.object.info()).toBeNull();
+});
+
+it('keeps a planned game while everyone is away, and puts it in their calendar', async () => {
+  await begin(3);
+  const [ada] = phones;
+  await ada.say({ t: 'end' });
+  await ada.say({ t: 'again' });
+  const at = Date.now() + 10 * 24 * 3600_000;
+  expect(room.object.calendar('https://example.com')).toBeNull();
+  await ada.say({ t: 'meet', at });
+  await sleep(2);
+  const file = room.object.calendar('https://example.com')!;
+  for (const line of file.split('\r\n')) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
+  const stamp = (at: number) => new Date(at).toISOString().replace(/[-:]|\.\d+/g, '');
+  const { duration, headStart } = ada.state.game.settings;
+  const whole = file.replace(/\r\n /g, '');
+  for (const line of [`DTSTART:${stamp(at)}`, `DTEND:${stamp(at + duration * 60_000 + headStart * 1000)}`, `SUMMARY:Skidaddle with P0`, 'URL:https://example.com/BCDFG']) {
+    expect(whole.split('\r\n')).toContain(line);
+  }
+  expect(whole).toContain('DESCRIPTION:The code is BCDFG. Open this to join: https://example.com/BCDFG');
+
+  const { token } = ada.last('welcome')!;
+  for (const p of phones) await p.hangUp();
+  const { alarms } = room;
+  await sleep(5 * 24 * 3600);
+  expect(room.alarms - alarms).toBeLessThanOrEqual(2);
+  expect(room.object.info()).toMatchObject({ phase: 'lobby', players: 3, meetAt: at });
+  await room.wake();
+  const back = await room.phone({ t: 'resume', token });
+  expect(back.state.you.host).toBe(true);
+  await back.hangUp();
+  await sleep((at + 24 * 3600_000 - Date.now()) / 1000 - 60);
+  expect(room.object.info()).not.toBeNull();
+  await sleep(120);
   expect(room.object.info()).toBeNull();
 });
 

@@ -17,6 +17,7 @@ import {
 } from '../shared/protocol';
 import { prepareArchivedRun } from './accounts';
 import { type Env, freeHosting } from './env';
+import { calendarFile } from './calendar';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
 import { Scribe, type Speaker } from './scribe';
 
@@ -173,7 +174,21 @@ export class GameRoom extends DurableObject<Env> {
       players: players.length,
       full: players.length >= MAX_PLAYERS,
       ago: phase === 'lobby' ? 0 : Date.now() - d.startedAt,
+      meetAt: d.meetAt,
     };
+  }
+
+  /** For somebody's calendar, if this game was planned for later. `origin` is the address they use. */
+  calendar(origin: string): string | null {
+    const d = this.game?.d;
+    if (!d?.meetAt) return null;
+    const { code, meetAt, createdAt, settings, hostId, players } = d;
+    return calendarFile({
+      code, at: meetAt, made: createdAt,
+      host: players.find((p) => p.id === hostId)?.name ?? '',
+      lasts: settings.headStart * 1000 + settings.duration * 60_000,
+      link: `${origin}/${code}`,
+    }, Date.now());
   }
 
   /** Used by the native apps while backgrounded, when their WebSocket may be asleep. */
@@ -277,7 +292,7 @@ export class GameRoom extends DurableObject<Env> {
       if (m.n! <= (who.got ?? 0)) return;
       who.got = m.n;
     }
-    if (m.t === 'start' && this.game.d.hostId === id && this.game.d.phase === 'lobby' && !this.game.startBlocker()) {
+    if (m.t === 'start' && this.game.d.hostId === id && this.game.d.phase === 'lobby' && !this.game.startBlocker(now)) {
       const passProblem = await this.startPassProblem();
       if (passProblem) return this.refuse(back, passProblem);
       if (!this.game) return;

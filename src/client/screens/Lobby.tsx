@@ -15,6 +15,7 @@ import { Icon } from '../ui/icons';
 import { amReferee } from '../referee';
 import { roughly } from '../roughly';
 import { play } from '../fx';
+import { dayAndTime, fullDay } from '../plans';
 import { SOUNDS_LIKE, noiseOf, sideName } from '../indoors';
 import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, loadQr, toast, useClearance } from '../ui/kit';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
@@ -26,6 +27,7 @@ import { DarkLine } from './DarkLine';
 import { SaveMap } from './SaveMap';
 import { SoundCard } from './Sound';
 import { TalkLine } from './Talk';
+import { PlanButton, PlanLine, usePlan } from './Plan';
 import { PickReferee, refereeLine } from './Referee';
 import { PickTeam, TeamGroups } from './Teams';
 import { SwapStepper, Where, whenSwaps } from './Where';
@@ -58,6 +60,9 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   const host = players.find((p) => p.id === game.hostId);
   // Looked up again after drawing, where its zone can be renamed or removed.
   const last = useMemo(lastGame, [editing]);
+  const plan = usePlan(game);
+  /** Days ahead, nobody has to be there yet, or to have anything turned on. */
+  const ahead = !!plan && !plan.soon;
 
   // Open the map somewhere useful before there is a zone or a GPS fix.
   useEffect(() => {
@@ -121,15 +126,16 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   }
 
   const referee = amReferee(state);
-  const playing = players.filter((p) => !isReferee(p, game.phase));
+  const missing = players.filter((p) => p.absent);
+  const playing = players.filter((p) => !isReferee(p, game.phase) && !p.absent);
   const waiting = playing.filter((p) => !p.bot && p.gps !== 'ok');
   const stopping = playing.filter((p) => p.stops);
   const empty = playing.filter((p) => p.battery !== null);
   const { teams } = game;
-  const hunting = teams && players.filter((p) => p.team === teams.hunting).length;
+  const hunting = teams && playing.filter((p) => p.team === teams.hunting).length;
   const blocker =
     !game.zone ? 'Finding a place to play.'
-      : playing.length < 2 ? `You need at least 2 players${playing.length < players.length ? ' besides the referee' : ''}.`
+      : playing.length < 2 ? `You need at least 2 players${playing.length + missing.length < players.length ? ' besides the referee' : ''}.`
       : teams ? (!hunting ? `Nobody is in ${teams.list[teams.hunting].name}. Pick another team to hunt.`
         : hunting === playing.length ? `Everyone is in ${teams.list[teams.hunting].name}. Someone has to run.` : null)
       : !playing.some((p) => p.pin !== 'runner') ? 'Someone has to hunt.'
@@ -142,9 +148,10 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
       <LobbyPanel map={map} panel={panel}>
         <LobbyHead state={state} />
 
-        {!game.practice && !referee && gps !== 'ok' && (!quiet || gps === 'denied') && <LocationCard gps={gps} />}
-        {!referee && <BackgroundCard state={state} />}
-        <SoundCard state={state} wrong />
+        <PlanLine state={state} />
+        {!game.practice && !referee && gps !== 'ok' && (!ahead || (you.host && !game.zone)) && (!quiet || gps === 'denied') && <LocationCard gps={gps} />}
+        {!referee && !ahead && <BackgroundCard state={state} />}
+        {!ahead && <SoundCard state={state} wrong />}
         {you.host && !game.practice && <Where settings={game.settings} />}
 
         {you.host ? (
@@ -159,7 +166,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
                 <Icon name="chevron" turn={-90} />
               </button>
             )}
-            {game.zone && !game.practice && <><DarkLine settings={game.settings} zone={game.zone} /><SaveMap map={map} zone={game.zone} /></>}
+            {game.zone && !game.practice && <><DarkLine settings={game.settings} zone={game.zone} meetAt={game.meetAt} /><SaveMap map={map} zone={game.zone} /></>}
             {last && !game.zone && !game.practice && (
               <button type="button" className="zone-card" onClick={() => {
                 net.send({ t: 'settings', patch: last.settings });
@@ -176,11 +183,9 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
           </section>
         ) : (
           <>
-            <p className="waiting-line">
-              Waiting for {host?.name ?? 'the host'} to start.
-            </p>
+            {!ahead && <p className="waiting-line">Waiting for {host?.name ?? 'the host'} to start.</p>}
             <HouseRules state={state} />
-            <section className="zone-cards">{game.zone && <><DarkLine settings={game.settings} zone={game.zone} /><SaveMap map={map} zone={game.zone} /></>}</section>
+            <section className="zone-cards">{game.zone && <><DarkLine settings={game.settings} zone={game.zone} meetAt={game.meetAt} /><SaveMap map={map} zone={game.zone} /></>}</section>
           </>
         )}
 
@@ -191,9 +196,11 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
 
         <YourPhone state={state} />
 
-        {you.host && (
+        {/* Days ahead there is no button that starts it, so that nobody does by accident. */}
+        {you.host && !(ahead && game.zone) && (
           <footer className="start-bar">
-            <p>{!game.zone ? 'First, mark where everyone can play.' : blocker ?? (!game.practice && waiting.length
+            <p>{!game.zone ? 'First, mark where everyone can play.' : blocker ?? (missing.length ? notHere(missing)
+              : !game.practice && waiting.length
               ? waiting.length > 1 ? `${waiting.length} players need to turn on location.`
                 : waiting[0].id === you.id ? 'You need to turn on location.' : `${waiting[0].name} needs to turn on location.`
               : me && !game.practice && !referee && !inPlay(game.zone, me) ? 'You are outside the zone.'
@@ -202,18 +209,21 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
               : empty.length > 1 ? `${empty.length} phones have little battery left.`
               : empty.length ? `${empty[0].id === you.id ? 'Your' : `${empty[0].name}’s`} battery is at ${empty[0].battery}%.`
               : 'Everyone is ready.')}</p>
-            {game.zone || game.practice ? (
-              <button type="button" className="slab go" disabled={!!blocker} onClick={() => {
-                if (!game.practice && game.zone) rememberGame(game.zone, game.settings);
-                net.send({ t: 'start' });
-              }}>
-                Start the game
-              </button>
-            ) : (
-              <button type="button" className="slab course" onClick={() => setEditing(true)}>
-                Draw the zone
-              </button>
-            )}
+            <div className="start-ways">
+              {game.zone || game.practice ? (
+                <button type="button" className="slab go" disabled={!!blocker} onClick={() => {
+                  if (!game.practice && game.zone) rememberGame(game.zone, game.settings);
+                  net.send({ t: 'start' });
+                }}>
+                  Start the game
+                </button>
+              ) : (
+                <button type="button" className="slab course" onClick={() => setEditing(true)}>
+                  Draw the zone
+                </button>
+              )}
+              {!game.practice && !plan && <PlanButton />}
+            </div>
           </footer>
         )}
       </LobbyPanel>
@@ -221,9 +231,14 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   );
 }
 
+export const notHere = (missing: PublicPlayer[]) =>
+  `${missing.length > 1 ? `${missing.length} players are` : `${missing[0].name} is`} not here yet. You can start without them.`;
+
 /** The button at the top, which asks first. */
-export function WayOut({ state: { you, players } }: { state: StateMsg }) {
+export function WayOut({ state: { game, you, players } }: { state: StateMsg }) {
   const [leaving, setLeaving] = useState(false);
+  const plan = usePlan(game);
+  const hands = you.host && players.some((p) => !p.bot && p.id !== you.id);
   useBack(() => setLeaving(true));
   return <>
     <div className="corner">
@@ -231,8 +246,12 @@ export function WayOut({ state: { you, players } }: { state: StateMsg }) {
     </div>
     {leaving && (
       <Sheet title="Leave this game?" onClose={() => setLeaving(false)}>
-        <p className="aside">{you.host && players.some((p) => !p.bot && p.id !== you.id) ? 'Someone else will become the host.' : 'You can come back with the same code.'}</p>
-        <button type="button" className="slab danger" onClick={() => net.leave()}>Leave game</button>
+        {plan && <>
+          <p className="aside">It is {dayAndTime(plan.at, plan.now)}. Until then, you can find it on the first screen.</p>
+          <button type="button" className="slab go" onClick={() => net.visit(null)}>Close it for now</button>
+        </>}
+        {(hands || !plan) && <p className="aside">{hands ? `${plan ? 'If you leave for good, someone' : 'Someone'} else will become the host.` : 'You can come back with the same code.'}</p>}
+        <button type="button" className={`slab ${plan ? '' : 'danger'}`} onClick={() => net.leave()}>{plan ? 'Leave for good' : 'Leave game'}</button>
       </Sheet>
     )}
   </>;
@@ -251,7 +270,7 @@ export function LobbyHead({ state: { game } }: { state: StateMsg }) {
         <Icon name="qr" />
       </button>
       <button type="button" className="button" onClick={async () => {
-        const how = await shareGame(game.code);
+        const how = await shareGame(game.code, game.meetAt > net.now() ? fullDay(game.meetAt) : undefined);
         if (how === 'copied') toast('Link copied. Paste it in your group chat.');
         if (how === 'failed') toast(`Tell everyone the code: ${game.code}`);
       }}><Icon name="share" /> Invite</button>
@@ -392,6 +411,8 @@ export function Players({ state }: { state: StateMsg }) {
   const [moving, setMoving] = useState<PublicPlayer | null>(null);
   const [picking, setPicking] = useState(false);
   const referees = players.filter((p) => p.pin === 'referee');
+  const plan = usePlan(game);
+  const ahead = !!plan && !plan.soon;
   const [s, set] = useSettings(game.settings);
   const { teams } = game;
   const { indoors } = s;
@@ -402,7 +423,7 @@ export function Players({ state }: { state: StateMsg }) {
           // Only what is out of the ordinary, so that a problem stands out.
           const notes = [
             p.id === game.hostId && !game.practice && 'Host',
-            p.bot ? 'Bot' : !p.online ? 'Offline' : !game.practice && !indoors && p.pin !== 'referee' && p.gps !== 'ok' && (p.gps === 'denied' ? 'Location blocked' : 'Location off'),
+            p.bot ? 'Bot' : ahead ? null : p.absent ? 'Not here yet' : !p.online ? 'Offline' : !game.practice && !indoors && p.pin !== 'referee' && p.gps !== 'ok' && (p.gps === 'denied' ? 'Location blocked' : 'Location off'),
             !indoors && p.stops && p.pin !== 'referee' && 'Background use off',
             indoors && p.mute && p.pin !== 'referee' && 'Sound off',
             p.battery !== null && `Battery ${p.battery}%`,
@@ -410,7 +431,7 @@ export function Players({ state }: { state: StateMsg }) {
           ].filter(Boolean);
           const about = trying === p.id ? <small className="loud">{SOUNDS_LIKE[noiseOf(p)].loud}</small> : notes.length > 0 && <small>{notes.join(', ')}</small>;
           return (
-          <li key={p.id} className={`${p.online ? '' : 'away'} ${trying === p.id ? 'trying' : ''}`}>
+          <li key={p.id} className={`${p.online || ahead ? '' : 'away'} ${trying === p.id ? 'trying' : ''}`}>
             <i className={`mark ${!teams || p.pin === 'referee' ? p.pin : p.team === teams.hunting ? 'hunter' : 'runner'}`} />
             <span className="who">
               {p.id === you.id

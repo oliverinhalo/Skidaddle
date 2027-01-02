@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
-import { type ClientMsg, type GameEvent, HOUSE_RULES_LENGTH, LINES_KEPT, OBJECTIVES_OPEN } from '../src/shared/protocol';
+import { type ClientMsg, type GameEvent, HOUSE_RULES_LENGTH, LINES_KEPT, OBJECTIVES_OPEN, PLAN_AHEAD } from '../src/shared/protocol';
 import { DEFAULTS, type Settings, huntersFor, objectivesFor, rescueOn, vipOn } from '../src/shared/settings';
 import { insideBase } from '../src/shared/zone';
 
@@ -107,6 +107,86 @@ describe('lobby', () => {
     expect(read(bob)).toHaveLength(HOUSE_RULES_LENGTH);
     send(ada, { t: 'houseRules', text: 7 } as unknown as ClientMsg);
     expect(read(bob)).toBe('');
+  });
+
+  describe('planned for later', () => {
+    const HOUR = 3600;
+    const there = (p: Player) => view(ada).players.find((q) => q.id === p.id)!;
+    /** The time passes without the clock running, as when everybody has closed the app. */
+    const sleep = (seconds: number) => game.advance(now += seconds * 1000);
+    beforeEach(() => {
+      send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+      send(ada, { t: 'meet', at: now + 72 * HOUR * 1000 });
+    });
+
+    it('tells everyone when it is, and lets only the host say so', () => {
+      const at = now + 72 * HOUR * 1000;
+      expect(view(bob).game.meetAt).toBe(at);
+      expect(events(bob)).toContainEqual({ kind: 'meet', at });
+      expect(events(ada)).not.toContainEqual({ kind: 'meet', at });
+      expect(() => send(bob, { t: 'meet', at: 0 })).toThrow(/Only the host/);
+      expect(() => send(ada, { t: 'meet', at: now - 1000 })).toThrow(/has passed/);
+      expect(() => send(ada, { t: 'meet', at: now + PLAN_AHEAD + 1 })).toThrow(/within a month/);
+      for (const odd of [NaN, '5', null, undefined]) send(ada, { t: 'meet', at: odd } as unknown as ClientMsg);
+      expect(view(bob).game.meetAt).toBe(at);
+      send(ada, { t: 'meet', at: 0 });
+      expect(view(bob).game.meetAt).toBe(0);
+      expect(events(bob)).toContainEqual({ kind: 'meet', at: 0 });
+    });
+
+    it('is kept until a day after that, and is a game like any other once it starts', () => {
+      expect(game.expiresAt()).toBe(now + (72 + 24) * HOUR * 1000);
+      send(ada, { t: 'start' });
+      expect(view(ada).game.meetAt).toBe(0);
+      expect(() => send(ada, { t: 'meet', at: now + 1000 })).toThrow(/already started/);
+    });
+
+    it('leaves the host alone until ten minutes after that', () => {
+      game.setOnline(ada.id, false, now);
+      sleep(24 * HOUR);
+      expect(view(bob).game.hostId).toBe(ada.id);
+      expect(game.nextWake(now, false)).toBe(now + 48 * HOUR * 1000 + 600_000);
+      sleep(48 * HOUR + 590);
+      expect(view(bob).game.hostId).toBe(ada.id);
+      sleep(10);
+      expect(view(bob).game.hostId).toBe(bob.id);
+    });
+
+    it('starts without whoever has not come, and lets them in when they do', () => {
+      for (const p of [bob, cat]) game.setOnline(p.id, false, now);
+      sleep(72 * HOUR);
+      expect(there(cat).absent).toBe(true);
+      expect(() => send(ada, { t: 'start' })).toThrow('You need at least 2 players who are here.');
+      expect(view(ada).players).toHaveLength(3);
+      game.setOnline(bob.id, true, now);
+      // A phone that was only just put away is still there.
+      game.setOnline(bob.id, false, now);
+      sleep(600);
+      expect(there(bob).absent).toBeUndefined();
+      send(ada, { t: 'start' });
+      expect(view(ada).players.map((p) => p.name).sort()).toEqual(['Ada', 'Bob']);
+      const late = game.comeBack(cat.token, now)!;
+      expect(late).toMatchObject({ name: 'Cat', role: 'out' });
+      expect(view(ada).players).toHaveLength(3);
+    });
+
+    it('looks for its hunter among those who are there', () => {
+      send(ada, { t: 'pin', id: cat.id, pin: 'hunter' });
+      for (const p of [ada, bob]) send(ada, { t: 'pin', id: p.id, pin: 'runner' });
+      game.setOnline(cat.id, false, now);
+      expect(game.startBlocker(now)).toBeNull();
+      sleep(2 * HOUR);
+      expect(game.startBlocker(now)).toMatch(/Pick a hunter/);
+    });
+
+    it('does not count anyone out of a game that was not planned', () => {
+      send(ada, { t: 'meet', at: 0 });
+      game.setOnline(cat.id, false, now);
+      sleep(3 * HOUR);
+      expect(there(cat).absent).toBeUndefined();
+      send(ada, { t: 'start' });
+      expect(view(ada).players).toHaveLength(3);
+    });
   });
 
   it('lets whoever came late opt out as well, until they have a side', () => {

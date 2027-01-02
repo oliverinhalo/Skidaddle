@@ -28,7 +28,7 @@ If a runner says they were not caught, whoever decides is told about how far apa
 
 | What | Where | Until |
 |---|---|---|
-| A live game | Server | 6 hours after it ends, or 24 hours without use |
+| A live game | Server | 6 hours after it ends, or 24 hours without use. One that was planned is kept until 24 hours after its time |
 | A saved run, with up to 300 points of each route | Server, in the accounts of those who played | They remove it, or delete their account |
 | Account: name, email address, password hash, passes and payments | Server | You delete the account |
 | Visits: how many each day, from which website and on what kind of device | Server | Kept as totals, without addresses or browsers |
@@ -46,4 +46,4 @@ If a runner says they were not caught, whoever decides is told about how far apa
 
 ## Other services
 
-There are no adverts, and nothing follows you to other sites. Maps come from [OpenFreeMap](https://openfreemap.org), with data from OpenStreetMap. When the host searches for a place, the server asks [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), and sends only the words typed and the position of the map, rounded to about 10 km. Emails go through [Resend](https://resend.com), and payments through [SumUp](https://www.sumup.com).
+There are no adverts, and nothing follows you to other sites. Maps come from [OpenFreeMap](https://openfreemap.org), with data from OpenStreetMap. When the host searches for a place, the server asks [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), and sends only the words typed and the position of the map, rounded to about 10 km. **Add to calendar** gives the time, the code and the host's name to the calendar on your phone, which on Android is Google's. **Directions** gives the middle of the zone to Google Maps, or to Apple Maps on an iPhone. Neither happens unless you tap it. Emails go through [Resend](https://resend.com), and payments through [SumUp](https://www.sumup.com).

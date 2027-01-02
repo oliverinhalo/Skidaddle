@@ -251,13 +251,17 @@ describe('leaving', () => {
 });
 
 describe('the game this phone is in', () => {
-  const games: Record<string, { phase: string; practice?: boolean }> = {};
+  const games: Record<string, { phase: string; practice?: boolean; meetAt?: number }> = {};
+  const DAY = 24 * 3600_000;
   const inThem = async (...codes: string[]) => {
     store.games = Object.fromEntries(codes.map((code, i) => [code, { token: 'secret', at: Date.now() - i * 60_000 }]));
+    return asked();
+  };
+  const asked = async () => {
     vi.stubGlobal('fetch', async (url: string) => {
       if (signal !== 'good') throw new TypeError('Failed to fetch');
       const game = games[url.split('/').at(-1)!];
-      return { ok: !!game, status: game ? 200 : 404, json: async () => ({ practice: false, ...game }) };
+      return { ok: !!game, status: game ? 200 : 404, json: async () => ({ practice: false, host: 'Ada', meetAt: 0, ...game }) };
     });
     return (await import('../../src/client/net')).net;
   };
@@ -266,18 +270,36 @@ describe('the game this phone is in', () => {
   });
 
   it('is offered on the first screen for as long as it is on, unless it was only practice', async () => {
-    expect(await (await inThem('BCDFG')).unfinished()).toBeNull();
+    expect((await (await inThem('BCDFG')).unfinished()).on).toBeNull();
     vi.resetModules();
-    expect(await (await inThem('BCDFG', 'GHJKL')).unfinished()).toBe('GHJKL');
+    expect(await (await inThem('BCDFG', 'GHJKL')).unfinished()).toEqual({ on: { code: 'GHJKL', at: 0, host: 'Ada' }, planned: [] });
     vi.resetModules();
-    expect(await (await inThem('MNPQR', 'BCDFG', 'STVWX')).unfinished()).toBeNull();
+    expect((await (await inThem('MNPQR', 'BCDFG', 'STVWX')).unfinished()).on).toBeNull();
     expect(store.games).not.toHaveProperty('STVWX');
   });
 
   it('is not offered when there is no signal to ask with', async () => {
     const net = await inThem('BCDFG', 'GHJKL');
     signal = 'refused';
-    expect(await net.unfinished()).toBeNull();
+    expect(await net.unfinished()).toEqual({ on: null, planned: [] });
+  });
+
+  it('is listed until its time if it was planned for later, however long ago this phone was in it', async () => {
+    const [soon, later, moved] = [20 * 60_000, 3 * DAY, 5 * DAY].map((ms) => Date.now() + ms);
+    store.games = {
+      BCDFG: { token: 'secret', at: Date.now() - 2 * DAY, meet: moved },
+      GHJKL: { token: 'secret', at: Date.now() - 2 * DAY, meet: later },
+      MNPQR: { token: 'secret', at: Date.now() - 2 * DAY, meet: soon },
+      STVWX: { token: 'secret', at: Date.now() - 2 * DAY },
+    };
+    Object.assign(games, { BCDFG: { phase: 'lobby', meetAt: later - DAY }, GHJKL: { phase: 'lobby', meetAt: later }, MNPQR: { phase: 'lobby', meetAt: soon }, STVWX: { phase: 'lobby' } });
+    const net = await asked();
+    expect(await net.unfinished()).toEqual({
+      on: { code: 'MNPQR', at: soon, host: 'Ada' },
+      planned: [{ code: 'BCDFG', at: later - DAY, host: 'Ada' }, { code: 'GHJKL', at: later, host: 'Ada' }],
+    });
+    signal = 'refused';
+    expect((await net.unfinished()).planned).toEqual([{ code: 'GHJKL', at: later, host: '' }, { code: 'BCDFG', at: moved, host: '' }]);
   });
 });
 

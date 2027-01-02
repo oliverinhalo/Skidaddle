@@ -15,6 +15,7 @@ import { MapEngine } from '../map/engine';
 import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
 import { endCall } from '../objectives';
+import { dayAndTime } from '../plans';
 import { native } from '../platform';
 import { amReferee } from '../referee';
 import { amWaiting, isNews, mySide } from '../rescue';
@@ -33,6 +34,7 @@ import { IndoorResults } from './IndoorResults';
 import { useKeepGame } from './KeepGame';
 import { Lobby } from './Lobby';
 import { Mini } from './Mini';
+import { usePlan } from './Plan';
 import { Play } from './Play';
 import { Results } from './Results';
 import { TalkNews } from './Talk';
@@ -107,7 +109,8 @@ function Game({ state }: { state: StateMsg }) {
     locator.share(running && (playing || helping) && !indoors);
   }, [running, playing, helping, indoors]);
   // The whole game, and while waiting for it to start. A phone left lying in a lobby may go to sleep after a while.
-  const waiting = game.phase === 'lobby' && !game.practice;
+  const plan = usePlan(game);
+  const waiting = game.phase === 'lobby' && !game.practice && (!plan || plan.soon);
   useEffect(() => {
     void keepAwake(running || waiting, running && !game.practice
       ? () => toast(`Your browser lets the screen go to sleep, and then ${!playing ? 'you miss what happens' : indoors ? 'your phone cannot squeak' : 'you are off the map'}. Touch it now and then.`, 'warn') : undefined);
@@ -248,6 +251,8 @@ function announce(e: GameEvent, s: StateMsg) {
       return toast('This game is saved in your account.');
     case 'houseRules':
       return toast(`${name(s.game.hostId)} wrote down the house rules`);
+    case 'meet':
+      return toast(e.at ? `${name(s.game.hostId)} planned the game for ${dayAndTime(e.at, net.now())}` : `${name(s.game.hostId)} can start at any time now`);
     case 'host':
       return toast(mine(e.id) ? 'You are the host now' : `${name(e.id)} is the host now`);
     case 'started':
