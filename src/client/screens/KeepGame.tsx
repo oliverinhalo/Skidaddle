@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { StateMsg } from '../../shared/protocol';
-import { awaited, useAccount } from '../account';
+import { awaited, refreshAccount, useAccount } from '../account';
 import { net } from '../net';
+import { toast } from '../ui/kit';
 import { AccountSheet } from './Account';
 
 /** A guest whose round can still go in an account. */
@@ -25,8 +26,16 @@ export function useKeepGame(state: StateMsg) {
     net.tellAccount();
   };
   return {
-    /** Somebody who signed in on this phone after they joined only has to say so. */
-    keep: () => (account ? done() : setOpen(true)),
+    /** Somebody who signed in on this phone after they joined only has to say so, unless they are signed out by now. */
+    keep: async () => {
+      if (!account) return setOpen(true);
+      try {
+        if (await refreshAccount(true)) done();
+        else setOpen(true);
+      } catch {
+        toast('No signal. Try again in a moment.', 'warn');
+      }
+    },
     sheet: open && between && <AccountSheet keeping onClose={() => setOpen(false)} onReady={done} />,
   };
 }

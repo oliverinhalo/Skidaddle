@@ -894,6 +894,8 @@ export class GameRoom extends DurableObject<Env> {
   /** Steps came in after the end, so what is in the accounts lacks them. */
   private patched = false;
   private saves: Promise<void> = Promise.resolve();
+  /** Who can still get the last round, once that has been looked up. */
+  private guests: string[] | null = null;
   /** Whose hosting pass pays for this room, claimed when the game actually starts. */
   private ownerAccountId: string | null = null;
 
@@ -1515,8 +1517,11 @@ export class GameRoom extends DurableObject<Env> {
     } : null;
 
     const accounts = this.env.ACCOUNTS.getByName('global');
-    if (last) await this.ctx.storage.put('lastRound', last);
-    else if (await this.ctx.storage.get('lastRound')) await this.ctx.storage.delete('lastRound');
+    // Those who do have an account get theirs, whatever becomes of this.
+    const before = this.guests;
+    this.guests = guests;
+    if (last) await this.ctx.storage.put('lastRound', last).catch(() => void (this.guests = []));
+    else if (before?.length !== 0) await this.ctx.storage.delete('lastRound');
     if (!done) await accounts.recordModes(runId, day, modes);
     for (const { accountId, score, state, replay } of runs) {
       if (done) await accounts.completeRun(runId, accountId, state, replay);
@@ -1527,8 +1532,11 @@ export class GameRoom extends DurableObject<Env> {
 
   /** Somebody made an account after the round, so it goes in there after all. */
   private async saveLate(id: string) {
+    // Phones come back all the time, and hardly any of them for this.
+    if (this.guests && !this.guests.includes(id)) return;
     const last = await this.ctx.storage.get<LastRound>('lastRound');
     const accountId = this.accountPlayers[id];
+    this.guests = last?.guests ?? [];
     if (!last?.guests.includes(id) || !accountId || !this.env.ACCOUNTS) return;
     const p = last.d.players.find((q) => q.id === id)!;
     const accounts = this.env.ACCOUNTS.getByName('global');
@@ -1537,7 +1545,8 @@ export class GameRoom extends DurableObject<Env> {
     const anonymous = new Set([...last.anonymous, ...Object.keys(this.accountPlayers).filter((it) => gone.has(this.accountPlayers[it]))]);
     const { state, replay } = prepareArchivedRun(new Game(last.d).viewFor(p, last.d.endedAt), last.replay, anonymous);
     if (!await accounts.recordRun(last.runId, accountId, state, replay, p.earned ?? p.points)) return;
-    await this.ctx.storage.put('lastRound', { ...last, guests: last.guests.filter((it) => it !== id) });
+    this.guests = last.guests.filter((it) => it !== id);
+    await this.ctx.storage.put('lastRound', { ...last, guests: this.guests });
     if (this.game) this.apply(() => this.game!.outbox.push({ to: id, event: { kind: 'saved' } }));
   }
 

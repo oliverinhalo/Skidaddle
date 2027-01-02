@@ -2550,10 +2550,13 @@ async function patchy() {
 
   // Slow, but it goes. The button says that it has not got there yet.
   line.delay = 2000;
+  // The answer takes the words away again, and a busy computer may not have looked by then. So it waits for that.
+  line.dead = true;
   await bob.press(/^Ghost/);
   await bob.getByRole('button', { name: 'Ghost, waiting for signal' }).waitFor();
   await band.getByText('Weak signal. Still sending 1 thing.').waitFor();
   await bob.screenshot({ path: `${SHOTS}/patchy-slow.png` });
+  line.dead = false;
   await bob.getByRole('button', { name: 'Ghost ready' }).waitFor();
   await band.waitFor({ state: 'detached' });
 
@@ -2797,6 +2800,9 @@ async function saved() {
   await ann.press('End it for everyone');
   await bea.getByText('Keep this game').evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await bea.screenshot({ path: `${SHOTS}/keep-offer.png` });
+  // This phone remembers an account from some other time, and is signed out by now.
+  await bea.evaluate(() => localStorage.setItem('skiddadle.account', JSON.stringify({ name: 'Bea', email: 'late@example.com', lifetime: false, gamePasses: 0 })));
+  await bea.reload();
   await bea.press('Save it');
   const late = bea.locator('.account-sheet');
   await late.getByRole('heading', { name: 'Keep this game' }).waitFor();

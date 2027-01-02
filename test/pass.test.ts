@@ -175,3 +175,29 @@ it('gives a guest the round they just played if they make an account after it, a
   expect(names(saved[2].state)).toEqual(['Anonymous', 'Bob', 'Anonymous', 'Dan']);
   expect(saved[2].replay.tracks[ada.id]).toBeUndefined();
 });
+
+it('saves the round for whoever has an account, even if it cannot be kept for the guests', async () => {
+  const saved: string[] = [];
+  const accounts = { getByName: () => ({
+    claimHostPass: async () => true, recordModes: async () => {}, gone: async () => [],
+    recordRun: async (_: string, who: string) => !!saved.push(who),
+  }) };
+  const room = await Room.open(false, { ACCOUNTS: accounts }, 'user-1');
+  const set = room.kv.set.bind(room.kv);
+  room.kv.set = (key, value) => {
+    if (key === 'lastRound') throw new Error('Too big');
+    return set(key, value);
+  };
+  const ada = await room.phone({ t: 'join', name: 'Ada', hostKey: room.hostKey }, 'user-1');
+  const bob = await room.phone({ t: 'join', name: 'Bob' });
+  await vi.advanceTimersByTimeAsync(1000);
+  await ada.say({ t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+  await ada.say({ t: 'start' });
+  await vi.advanceTimersByTimeAsync(3000);
+  await ada.say({ t: 'end' });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(saved).toEqual(['user-1']);
+  await room.phone({ t: 'resume', token: bob.last('welcome')!.token }, 'user-2');
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(saved).toEqual(['user-1']);
+});
