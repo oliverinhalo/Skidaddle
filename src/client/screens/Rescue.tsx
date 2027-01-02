@@ -25,7 +25,7 @@ export function RescueLine({ friends, me, now, up, safeUntil, rescues, onPick }:
   const [friend] = friends;
   if (!friend) return null;
   const { at, name } = friend;
-  const mark = <i className="goal-mark friend">{initialOf(name)}</i>;
+  const mark = <i className="goal-mark friend" aria-hidden="true">{initialOf(name)}</i>;
   if (!at) return <div className="line goal-line">{mark}<span><b>{name} is caught</b><small>Ask where they are. Their phone has not said.</small></span></div>;
   const done = rescues.held(friend);
   const here = !!me && beside(me, at);

@@ -63,11 +63,15 @@ export interface LogLine {
   big?: boolean;
 }
 
+/** Enough of a player to tell a game by. */
+type Named = Pick<LoggedPlayer, 'id' | 'name' | 'startRole' | 'catches'>;
+
 /** Who won, in a few words. */
-export function headline({ play, winner, winners, players }: Pick<Round<Pick<LoggedPlayer, 'id' | 'name' | 'startRole'>>, 'play' | 'winner' | 'winners' | 'players'>): string {
+export function headline({ play, winner, winners, players }: Pick<Round<Named>, 'play' | 'winner' | 'winners' | 'players'>): string {
   if (play === 'sardines') {
     const looking = players.filter((p) => p.startRole === 'hunter');
-    return winners && winners.length > 1 && looking.length === 1 ? `${looking[0].name} was last` : 'Never found';
+    if (winners && winners.length > 1 && looking.length === 1) return `${looking[0].name} was last`;
+    return players.some((p) => p.startRole === 'runner' && p.catches) ? 'Time is up' : 'Never found';
   }
   if (!winners) return winner === 'hunters' ? 'Hunters win' : 'Runners win';
   const names = winners.flatMap((id) => players.find((p) => p.id === id)?.name ?? []);
@@ -77,7 +81,7 @@ export function headline({ play, winner, winners, players }: Pick<Round<Pick<Log
 const STARTS: Partial<Record<Play, string>> = { tag: 'The chase began', sardines: 'The search began' };
 
 /** The log in words, from the start to the finish. */
-export function logLines(round: Round<Pick<LoggedPlayer, 'id' | 'name' | 'startRole'>> & {
+export function logLines(round: Round<Named> & {
   log: LogEntry[]; teams: Pick<Team, 'name'>[] | null; endedAt: number;
 }): LogLine[] {
   const name = (id: string | null) => round.players.find((p) => p.id === id)?.name ?? 'Someone';

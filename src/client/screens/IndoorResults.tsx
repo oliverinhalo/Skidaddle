@@ -15,13 +15,12 @@ import { clock } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Sheet } from '../ui/kit';
 import { Confetti } from './Confetti';
+import { Bars } from './Lasted';
 import { LogList } from './PastGames';
 import { refereeLine } from './Referee';
 import { TalkLine } from './Talk';
 import { TeamTable, teamColour } from './Teams';
 import './indoors.css';
-
-const BARS = { hide: 'How long each stayed free', freeze: 'How long each stayed free', tag: 'How long each was it', sardines: 'Who found them when' };
 
 /** After a game in a house. No phone knows where anyone was, so there is the result and what happened, and nothing to play back. */
 export function IndoorResults({ state }: { state: StateMsg }) {
@@ -47,9 +46,10 @@ export function IndoorResults({ state }: { state: StateMsg }) {
   const lines = useMemo(() => (replay?.log ? logLines({ ...game, play, log: replay.log, players, teams: game.teams?.list ?? null }) : []), [replay]);
   const round = { ...game, play, players, log: replay?.log };
   const took = clock(game.endedAt - game.startedAt);
+  const looking = players.filter((p) => p.startRole === 'hunter').length;
   const ran = players.filter((p) => p.startRole === 'runner');
   const why = play === 'tag' ? `The least time as it, in ${took}`
-    : play === 'sardines' ? (game.winners && game.winners.length > 1 ? `Everyone else had found them after ${took}` : `Time ran out after ${took}`)
+    : play === 'sardines' ? (looking === 1 && game.winners!.length > 1 ? `Everyone else had found them after ${took}` : `${looking} still looking after ${took}`)
     : verdictOf(game, players) ?? (game.winner === 'hunters' ? `Everyone ${play === 'freeze' ? 'frozen' : 'caught'} in ${took}` : `${ran.filter((p) => p.caughtAt === null).length} of ${ran.length} got away`);
   const colour = game.winners ? 'runner' : game.winner === 'hunters' ? 'hunter' : 'runner';
 
@@ -81,17 +81,7 @@ export function IndoorResults({ state }: { state: StateMsg }) {
           {game.teams && <p>{standingLine(standings(state))}</p>}
           {best && <p className="best">{best}</p>}
         </header>
-        {bars.length > 0 && <section>
-          <h2>{BARS[play]}</h2>
-          <ol className="lasted">
-            {bars.map((b, i) => (
-              <li key={b.id} className={`${b.side} ${b.id === you.id ? 'mine' : ''}`} style={{ '--i': i } as React.CSSProperties}>
-                <b>{b.id === you.id ? 'You' : b.name}</b><span>{b.words}</span>
-                <i aria-hidden="true"><i style={{ width: `${b.share * 100}%` }} /></i>
-              </li>
-            ))}
-          </ol>
-        </section>}
+        <Bars bars={bars} play={play} you={you.id} />
         {lines.length > 0 && <section>
           <h2>What happened</h2>
           <LogList lines={lines} />

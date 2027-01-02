@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { type LatLng, toXY } from '../../shared/geo';
 import { type Zone, zoneCenter } from '../../shared/zone';
 import { type PastGame, won } from '../history';
-import { type LogLine, fateOf, logLines } from '../log';
+import { WAYS } from '../indoors';
+import { type LogLine, fateOf, headline, logLines } from '../log';
 import { rivals } from '../rivals';
 import { clock, metres, wide } from '../ui/format';
 import { Icon } from '../ui/icons';
@@ -13,6 +14,9 @@ import './history.css';
 
 const mine = (g: PastGame) => g.players.find((p) => p.id === g.me)!;
 const markOf = (p: PastGame['players'][number]) => (p.startRole === 'out' ? 'referee' : p.startRole);
+
+/** What it was called, or the way it was played in a house. */
+const whereOf = (g: PastGame) => (g.practice ? 'practice' : g.play && Object.hasOwn(WAYS, g.play) ? WAYS[g.play].name.toLowerCase() : g.place);
 
 /** Such as "Sat 27 Dec, 14:05". The year only once it is another one. */
 function when(at: number): string {
@@ -55,7 +59,7 @@ export function PastList({ games, onPick }: { games: PastGame[]; onPick: (game: 
             <i className={`mark ${markOf(mine(g))}`} />
             <span>
               <b>{fateOf(mine(g), g)}</b>
-              <small>{[when(g.endedAt), g.practice ? 'practice' : g.place].filter(Boolean).join(', ')}</small>
+              <small>{[when(g.endedAt), whereOf(g)].filter(Boolean).join(', ')}</small>
             </span>
             <span className="count">{won(g) === null ? '' : won(g) ? 'Won' : 'Lost'}</span>
             <Icon name="chevron" size={20} turn={-90} />
@@ -73,15 +77,15 @@ export function PastSheet({ game, onClose, onForget }: { game: PastGame; onClose
   const lines = useMemo(() => logLines(game), [game]);
   const facts = [
     ['Played', clock(game.endedAt - game.startedAt)],
-    me.startRole !== 'out' && ['You went', metres(me.distance)],
+    me.startRole !== 'out' && !game.play && ['You went', metres(me.distance)],
     game.zone && ['Zone', `${wide(zoneWidth(game.zone))} wide`],
     ['Players', String(game.players.filter((p) => p.startRole !== 'out').length)],
   ].filter((f): f is string[] => !!f);
   const order = [...game.players].sort((a, b) =>
     Number(a.startRole === 'out') - Number(b.startRole === 'out') || Number(a.startRole === 'hunter') - Number(b.startRole === 'hunter') || (b.caughtAt ?? Infinity) - (a.caughtAt ?? Infinity) || b.catches - a.catches);
   return (
-    <Sheet title={game.winner === 'hunters' ? 'Hunters won' : 'Runners won'} onClose={onClose} className="past-sheet">
-      <p className="past-when">{[when(game.endedAt), game.practice ? 'practice' : game.place].filter(Boolean).join(', ')}</p>
+    <Sheet title={headline(game).replace(/ wins?$/, ' won')} onClose={onClose} className="past-sheet">
+      <p className="past-when">{[when(game.endedAt), whereOf(game)].filter(Boolean).join(', ')}</p>
       {game.zone && <Way zone={game.zone} route={game.route} />}
       <dl className="record">{facts.map(([what, much]) => <div key={what}><dt>{what}</dt><dd>{much}</dd></div>)}</dl>
       <section>
@@ -95,12 +99,12 @@ export function PastSheet({ game, onClose, onForget }: { game: PastGame; onClose
             <li key={p.id}>
               <i className={`mark ${markOf(p)}`} />
               <span className="who"><b>{p.name}{p.id === game.me && ' (you)'}</b><small>{[game.teams?.[p.team!]?.name, fateOf(p, game)].filter(Boolean).join(', ')}</small></span>
-              {p.startRole !== 'out' && <span className="far">{metres(p.distance)}</span>}
+              {p.startRole !== 'out' && !game.play && <span className="far">{metres(p.distance)}</span>}
             </li>
           ))}
         </ul>
       </section>
-      <p className="aside" role="status">{sure ? 'Remove this game for good? You cannot get it back.' : 'Kept only on this phone, with your route and nobody else\'s.'}</p>
+      <p className="aside" role="status">{sure ? 'Remove this game for good? You cannot get it back.' : game.play ? 'Kept only on this phone.' : 'Kept only on this phone, with your route and nobody else\'s.'}</p>
       <div className="record-end">
         {sure && <button type="button" className="button" onClick={() => setSure(false)}>Keep it</button>}
         <button type="button" className={`button ${sure ? 'danger' : ''}`} onClick={() => (sure ? onForget() : setSure(true))}>

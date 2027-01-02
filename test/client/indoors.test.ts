@@ -48,6 +48,11 @@ describe('sardines in words', () => {
     expect(words('sardines', log, players, { winners: game.winners })).toEqual(['The game began', 'The search began', 'Bob found them, one still looking', 'Cat was last']);
   });
 
+  it('does not say that nobody found them when somebody did', () => {
+    const players = [player('Ann', 'runner'), player('Bob', 'runner', { catches: 1 }), player('Cat', 'hunter'), player('Dan', 'hunter')];
+    expect(headline({ ...round, play: 'sardines' as const, players, winners: ['Ann'] })).toBe('Time is up');
+  });
+
   it('says so when nobody found them', () => {
     const players = [player('Ann', 'runner'), player('Bob', 'hunter'), player('Cat', 'hunter')];
     const game = { ...round, play: 'sardines' as const, players, winners: ['Ann'] };

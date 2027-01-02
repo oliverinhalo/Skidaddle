@@ -125,8 +125,10 @@ export function Game({ state }: { state: StateMsg }) {
     clearToasts();
   }, []);
 
+  const side = mySide(state);
+  // A bright screen in a dark cupboard gives somebody away.
   return (
-    <main className={`game phase-${game.phase} role-${mySide(state)} ${indoors ? 'indoors' : ''}`}>
+    <main className={`game phase-${game.phase} role-${side} ${indoors ? 'indoors' : ''} ${indoors && running && side === 'runner' ? 'dim' : ''}`}>
       {indoors ? <>
         {running ? <IndoorPlay state={state} /> : game.phase === 'ended' ? <IndoorResults state={state} /> : <IndoorLobby state={state} />}
         <Mini state={state} />
@@ -405,7 +407,7 @@ function announce(e: GameEvent, s: StateMsg) {
       const me = s.players.find((p) => p.id === s.you.id);
       play((me && wonBy(s.game, me)) || amReferee(s) ? 'win' : 'lose');
       const line = s.game.teams ? ` ${standingLine(standings(s))}.` : '';
-      const text = s.game.winners ? `Time is up. ${headline({ ...s.game, play: kind, players: s.players })}.`
+      const text = s.game.winners ? `${kind === 'tag' && s.game.endedAt >= s.game.endsAt ? 'Time is up. ' : ''}${headline({ ...s.game, play: kind, players: s.players })}.`
         : line.length > 2 ? `${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}` : endCall(s.game, s.players);
       notify(text);
       return speak(text, true);

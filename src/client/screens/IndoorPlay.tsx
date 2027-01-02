@@ -171,7 +171,7 @@ export function IndoorPlay({ state }: { state: StateMsg }) {
         </> : <>
           {friends.length > 0 && <FriendLine state={state} friends={friends} now={now} onFree={() => setOpen('free')} />}
           {you.role === 'out' ? <>
-            <p className="watching">{frozen ? <><b>{standing(state, now)}</b> <span>{game.teams ? 'If everyone is frozen, your team is out.' : 'If everyone is frozen, the hunters win.'}</span></>
+            <p className="watching">{frozen ? (game.teams ? 'If everyone is frozen, your team is out.' : 'If everyone is frozen, the hunters win.')
               : referee ? 'You see who is on which side, and can stop the game.'
               : neverIn ? `This game started without you. ${you.host ? 'Give yourself a side in the menu' : `${players.find((p) => p.id === game.hostId)?.name ?? 'The host'} can give you a side`}.`
               : 'You are out of this one.'}</p>
@@ -357,7 +357,7 @@ function FriendLine({ state, friends, now, onFree }: { state: StateMsg; friends:
     <div className="lines">
       <button type="button" className={`line goal-line ${beside ? 'here' : ''}`} disabled={wait > 0} onClick={onFree}>
         {beside && <i className="goal-fill" style={{ transform: `scaleX(${thaw.done})` }} />}
-        <i className="goal-mark friend">{initialOf(first.name)}</i>
+        <i className="goal-mark friend" aria-hidden="true">{initialOf(first.name)}</i>
         <span>
           <b>{beside ? `Stay with ${beside.name}` : names.length === 1 ? `Free ${names[0]}` : 'Free a friend'}</b>
           <small>{wait ? `You can set others free in ${wait} second${wait === 1 ? '' : 's'}` : beside ? `Free in ${toGo(thaw.done)}, or type their code`
