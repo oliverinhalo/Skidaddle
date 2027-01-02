@@ -100,6 +100,10 @@ export class Room {
           this.rows.written++;
           this.kv.set(key, structuredClone(value));
         },
+        delete: async (key: string) => {
+          this.rows.written++;
+          return this.kv.delete(key);
+        },
         setAlarm: async (at: number) => {
           this.rows.written++;
           this.alarmAt = at;

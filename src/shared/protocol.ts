@@ -150,6 +150,8 @@ export interface You {
   listen: string[];
   /** Indoors only. Null if the phones on both sides cannot tell. */
   warmth: Warmth | null;
+  /** Once it is over: this round is in your account. */
+  saved: boolean;
   /** In freeze tag: a friend's phone is right beside a frozen one. From 0 to 1, for those two and nobody else. */
   thaw: { id: string; held: number } | null;
 }
@@ -272,6 +274,8 @@ export interface GameView {
   claims: Claim[];
   /** What people agreed on before the game, in the host's words. Empty if nobody wrote it down. */
   houseRules: string;
+  /** Once it is over: how many players have it in their account, with everyone's route who did not opt out. */
+  savedBy: number;
   /** Rounds finished with this code. */
   rounds: number;
   /** Null unless the host made teams. `hunting` hunts in this round, or the one about to start, and `next` in the one after this. */
@@ -301,6 +305,8 @@ export type GameEvent =
   | { kind: 'started' | 'released' | 'closing' | 'back' }
   /** To everyone else in the lobby: the host wrote them, or changed them. */
   | { kind: 'houseRules' }
+  /** To somebody who made an account after the round: it is in there now. */
+  | { kind: 'saved' }
   /** `decoy` only to the runner who sent one, and nothing to a runner whose spot did not go out. */
   | { kind: 'pinged'; decoy?: true }
   /** This runner had no signal at the last ping, and is on the map now that they do. For the hunters and the runner. */

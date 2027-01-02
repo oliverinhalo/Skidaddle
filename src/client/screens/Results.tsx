@@ -18,6 +18,7 @@ import { Icon } from '../ui/icons';
 import { IconButton, Sheet, TallCard, toast, useClearance } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { Confetti } from './Confetti';
+import { KeepLine, whatStays } from './KeepGame';
 import { LogList } from './PastGames';
 import { refereeLine } from './Referee';
 import { ShareSheet } from './Share';
@@ -29,7 +30,7 @@ import { WayBackLine, useWayBack } from './WayBack';
 const REPLAY_SECONDS = 30;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
-export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
+export function Results({ map, state, onKeep }: { map: MapEngine; state: StateMsg; onKeep: () => void }) {
   const { game, you, players } = state;
   const { replay } = useNet();
   /** Puts the card back where the map shows. */
@@ -263,6 +264,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           setPlaying(false);
           setSharing(true);
         }}><Icon name="share" /> Share the result</button>
+        <KeepLine state={state} onKeep={onKeep} />
       </> : <p className="aside latecomer">You joined after this game began, so its map stays private. You are in for the next one.</p>}
       {lines.length > 0 && <section ref={log} className="happened">
         <button type="button" className="menu-row" aria-expanded={listed} onClick={() => {
@@ -305,7 +307,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         </>}
         {referees.length > 0 && <p className="aside">{refereeLine(state, true)}</p>}
       </section>
-      <p className="hint">Everyone’s locations are deleted within 6 hours. What happened stays on this phone, with your own route.</p>
+      <p className="hint">{whatStays(state)} What happened stays on this phone, with your own route.</p>
       <footer className="start-bar">
         {you.host ? <button type="button" className="slab go" onClick={() => net.send({ t: 'again' })}>Play again</button>
           : <p>Stay here to play again when the host is ready.</p>}
@@ -314,7 +316,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
       {sharing && replay && <ShareSheet state={state} replay={replay} onClose={() => setSharing(false)} />}
       {leaving && (
         <Sheet title="Leave this game?" onClose={() => setLeaving(false)}>
-          <p className="aside">You cannot watch the replay again after you leave. What happened stays under Past games.</p>
+          <p className="aside">{you.saved ? 'You can watch the replay again in your account.' : 'You cannot watch the replay again after you leave.'} What happened stays under Past games.</p>
           <button type="button" className="slab danger" onClick={() => net.leave()}>Leave game</button>
         </Sheet>
       )}

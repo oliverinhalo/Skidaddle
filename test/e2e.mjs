@@ -456,6 +456,11 @@ async function friends() {
   await bob.getByRole('button', { name: /^First caught, .*Bob/ }).click();
   await bob.waitForTimeout(900);
   await bob.screenshot({ path: `${SHOTS}/moments.png` });
+  // Nobody here has an account, and that is the only case in which all of it goes.
+  await cat.getByText('With a free account you can watch the replay again').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await cat.getByText('Everyone’s locations are deleted within 6 hours.').waitFor();
+  await cat.waitForTimeout(400);
+  await cat.screenshot({ path: `${SHOTS}/keep-outdoors.png` });
   await ada.locator('.pip-hunter b').first().waitFor();
   await ada.press('Share the result');
   // The chase as a video, which plays while it is being made.
@@ -2545,10 +2550,13 @@ async function patchy() {
 
   // Slow, but it goes. The button says that it has not got there yet.
   line.delay = 2000;
+  // The answer takes the words away again, and a busy computer may not have looked by then. So it waits for that.
+  line.dead = true;
   await bob.press(/^Ghost/);
   await bob.getByRole('button', { name: 'Ghost, waiting for signal' }).waitFor();
   await band.getByText('Weak signal. Still sending 1 thing.').waitFor();
   await bob.screenshot({ path: `${SHOTS}/patchy-slow.png` });
+  line.dead = false;
   await bob.getByRole('button', { name: 'Ghost ready' }).waitFor();
   await band.waitFor({ state: 'detached' });
 
@@ -2777,15 +2785,52 @@ async function saved() {
   await ann.press('End game');
   await ann.press('End it for everyone');
   await ann.getByRole('heading', { name: 'Runners win' }).waitFor();
+  await ann.getByText('Saved in your account.').waitFor();
+  assert.equal(await bea.getByText('Keep this game').count(), 0, 'somebody who opted out was asked to save it');
   await ann.press('Play again');
-  await saves.waitFor();
+
+  // Bea wants the third one after all, and the host does not wait for the email to come.
+  await saves.click();
+  await ann.getByText(/who keep this on, 2 of 2 here/).waitFor();
+  await ann.press('Start the game');
+  await bea.locator('.reveal').waitFor();
+  for (const page of [ann, bea]) await page.locator('.reveal').waitFor({ state: 'detached' });
+  await ann.press('Menu');
+  await ann.press('End game');
+  await ann.press('End it for everyone');
+  await bea.getByText('Keep this game').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await bea.screenshot({ path: `${SHOTS}/keep-offer.png` });
+  // This phone remembers an account from some other time, and is signed out by now.
+  await bea.evaluate(() => localStorage.setItem('skiddadle.account', JSON.stringify({ name: 'Bea', email: 'late@example.com', lifetime: false, gamePasses: 0 })));
+  await bea.reload();
+  await bea.press('Save it');
+  const late = bea.locator('.account-sheet');
+  await late.getByRole('heading', { name: 'Keep this game' }).waitFor();
+  await late.getByLabel('Your name').fill('Bea');
+  await late.getByLabel('Email').fill('late@example.com');
+  await late.getByLabel('Password').fill('correct horse battery');
+  await late.getByRole('checkbox').check();
+  await bea.screenshot({ path: `${SHOTS}/keep-sheet.png` });
+  await late.locator('.slab.go').click();
+  await late.getByLabel('Email code').waitFor();
+  await ann.press('Play again');
+  await saves.waitFor({ state: 'attached' });
+  await late.getByLabel('Email code').fill(out.code('late@example.com'));
+  await late.getByRole('button', { name: 'Verify and save the game' }).click();
+  await bea.getByText('This game is saved in your account.').waitFor();
+  await late.waitFor({ state: 'detached' });
+  await bea.locator('.waiting-line').waitFor();
+  await bea.goto(SITE);
+  await bea.getByRole('button', { name: /^Signed in as/ }).click();
+  await late.getByRole('button', { name: /^(Won|Played)/ }).first().waitFor();
+  assert.equal(await late.getByRole('button', { name: /^(Won|Played)/ }).count(), 1, 'the wrong rounds were saved');
 
   await ann.goto(SITE);
   await ann.getByRole('button', { name: /^Signed in as/ }).click();
   const runs = sheet.getByRole('button', { name: /^(Won|Played)/ });
   await runs.first().waitFor();
-  assert.equal(await runs.count(), 2, 'not every round was saved');
-  await runs.first().click();
+  assert.equal(await runs.count(), 3, 'not every round was saved');
+  await runs.nth(1).click();
   const run = ann.locator('.past-sheet');
   await run.getByRole('heading', { name: 'Runners win' }).waitFor();
   await run.getByText(/^Hide and seek, 0:\d\d$/).waitFor();

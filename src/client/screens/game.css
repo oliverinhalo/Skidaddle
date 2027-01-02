@@ -106,6 +106,7 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 .more { min-width: 48px; }
 .rule-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s5); }
 .rule-tools + .house-rules { margin-bottom: var(--s3); }
+.keep-line .button { flex: none; }
 .rows .hint { padding: var(--s1) 0 0; }
 .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5em), 1fr)); gap: var(--s2); margin-bottom: var(--s4); }
 .summary div { padding: var(--s3); border-radius: var(--r-card); background: var(--well); }

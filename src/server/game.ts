@@ -340,6 +340,8 @@ export class Game {
   /** Somebody is not where they were. */
   moved = false;
   clearTracks = false;
+  /** Players with an account, as far as the room knows. */
+  readonly holders = new Set<string>();
   /** While the phones in a lobby are heard one after the other. */
   private tryingUntil = 0;
 
@@ -1323,6 +1325,14 @@ export class Game {
       const tag = String(Math.floor(this.random() * 10_000)).padStart(4, '0');
       if (!this.d.players.some((p) => p.tag === tag)) return tag;
     }
+  }
+
+  /** Whether this round may go in somebody's account, if they have one. */
+  static keeps(p: Player) {
+    return !p.bot && p.archiveConsent !== false && p.startRole !== 'out';
+  }
+  private savedFor(p: Player) {
+    return this.d.phase === 'ended' && !this.d.practice && Game.keeps(p) && this.holders.has(p.id);
   }
 
   private reset() {
@@ -2782,6 +2792,7 @@ export class Game {
         pause: d.pause,
         claims: this.claimsFor(viewer),
         houseRules: d.houseRules,
+        savedBy: d.players.filter((p) => this.savedFor(p)).length,
         rounds: d.rounds,
         teams: d.settings.teams ? { list: this.teams, hunting: d.hunting ?? this.nextToHunt(), next: this.nextToHunt() } : null,
       },
@@ -2802,6 +2813,7 @@ export class Game {
         listen: this.running && viewer.role === 'runner' ? d.players.flatMap((h) => ((h.role !== 'hunter' && !this.frozenFor(viewer, h)) || h.bot || !h.beacon ? [] : h.beacon)) : [],
         warmth: this.running ? viewer.warmth : null,
         thaw: this.thawFor(viewer),
+        saved: this.savedFor(viewer),
       },
       players: d.players.map((p): PublicPlayer => ({
         id: p.id,

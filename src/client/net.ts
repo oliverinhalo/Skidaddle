@@ -590,6 +590,9 @@ class Net {
     }
   }
 
+  /** The server learns who is signed in when a line opens. */
+  tellAccount = () => this.reopen();
+
   private reopen() {
     if (this.hello) this.open(this.hello);
   }
