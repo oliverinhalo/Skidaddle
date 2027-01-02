@@ -1271,12 +1271,18 @@ async function teams() {
   await eve.getByLabel('Your name').fill('Eve');
   await eve.press('Join game');
   await eve.getByText('This game started without you. Ada can give you a side').waitFor();
+  // The lobby is where the others were asked, and Eve never saw it.
+  const saves = eve.getByRole('switch', { name: /^Save full replay/ });
+  await saves.click();
+  await eve.waitForFunction(() => !document.querySelector('.panel .switch').checked);
+  await eve.screenshot({ path: `${SHOTS}/came-late-eve.png` });
   const line = ada.getByRole('group', { name: 'A side for Eve' });
   await line.waitFor();
   assert.equal(await bob.getByText('came late').count(), 0, 'somebody else was asked to give Eve a side');
   await ada.screenshot({ path: `${SHOTS}/came-late.png` });
   await line.getByRole('button', { name: 'Hunter' }).click();
   await eve.locator('.reveal').getByText(/^You are with Blue\./).waitFor();
+  assert.equal(await saves.count(), 0, 'somebody with a side was still asked');
   await line.waitFor({ state: 'detached' });
   await ada.locator('.pip-hunter').getByText('Eve').waitFor();
   // Someone who only wants to look is left to that.

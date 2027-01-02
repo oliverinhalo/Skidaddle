@@ -724,7 +724,8 @@ export class Game {
         return;
       }
       case 'archive':
-        lobby();
+        // Whoever came late never saw the lobby, and may choose until they have a side.
+        if (!this.running || p.startRole !== 'out') lobby();
         if (p.bot || (p.archiveConsent !== false) === (m.on === true)) return;
         p.archiveConsent = m.on === true;
         break;

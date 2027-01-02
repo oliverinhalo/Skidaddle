@@ -13,8 +13,8 @@
 .game.indoors.phase-lobby ~ .toasts .toast:has(~ .toast) { display: none; }
 .ways button { display: grid; align-content: start; }
 /* Whose phone is being heard. */
-.players .loud { color: var(--ink); font-weight: 700; }
-.players .trying .mark { animation: sounds 0.26s ease-in-out infinite alternate; }
+.players .loud { color: var(--course); font-size: var(--t-note); font-weight: 700; }
+.players .trying .mark { border-color: var(--course); background: var(--course); animation: sounds 0.26s ease-in-out infinite alternate; }
 @keyframes sounds { to { scale: 1.45; } }
 .noises button { min-height: 48px; padding: 0 var(--s2); font-size: min(var(--t-note), 4.4vw); font-weight: 600; text-align: center; }
 .page .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }

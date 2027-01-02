@@ -316,11 +316,23 @@ function useTrying(): string | null {
   return whose;
 }
 
+/** Whoever came late gets to choose too, for as long as they have no side. */
+export function SaveToggle({ state: { game, you, players } }: { state: StateMsg }) {
+  const { indoors } = game.settings;
+  const people = players.filter((p) => !p.bot);
+  const late = game.phase !== 'lobby';
+  if (game.practice) return null;
+  return (
+    <Toggle label={indoors ? 'Save this game' : 'Save full replay'} hint={`${late ? '' : `Goes in the accounts of players who keep this on, ${people.filter((p) => p.archiveConsent !== false).length} of ${people.length} here. `}If you turn it off you appear as Anonymous${indoors ? '' : ', without your route'}.`}
+      value={people.find((p) => p.id === you.id)?.archiveConsent !== false}
+      onChange={(on) => net.send({ t: 'archive', on })} />
+  );
+}
+
 /** What each person settles for themselves before a game. */
 export function YourPhone({ state }: { state: StateMsg }) {
   const { game, you, players } = state;
   const { indoors } = game.settings;
-  const people = players.filter((p) => !p.bot);
   return (
     <section>
       <h2>Your phone</h2>
@@ -328,11 +340,7 @@ export function YourPhone({ state }: { state: StateMsg }) {
       <WitnessLine state={state} />
       {indoors && !amReferee(state) && <YourNoise mine={players.find((p) => p.id === you.id)?.noise ?? NOISES[0]} />}
       {!indoors && <BackgroundLine state={state} />}
-      {!game.practice && (
-        <Toggle label={indoors ? 'Save this game' : 'Save full replay'} hint={`Goes in the accounts of players who keep this on, ${people.filter((p) => p.archiveConsent !== false).length} of ${people.length} here. If you turn it off you appear as Anonymous${indoors ? '' : ', without your route'}.`}
-          value={players.find((p) => p.id === you.id)?.archiveConsent !== false}
-          onChange={(on) => net.send({ t: 'archive', on })} />
-      )}
+      <SaveToggle state={state} />
       <Colours />
     </section>
   );
