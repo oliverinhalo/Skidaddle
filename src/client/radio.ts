@@ -22,7 +22,7 @@ export interface Talker {
   to: Channel;
 }
 
-export interface RadioState {
+interface RadioState {
   /** Who I am talking to, from the moment I press the button. */
   to: Channel | null;
   /** The microphone is still opening, it is on, or it is on but there is no signal to send it with. */

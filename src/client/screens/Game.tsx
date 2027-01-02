@@ -37,7 +37,7 @@ import { Play } from './Play';
 import { Results } from './Results';
 import { TalkNews } from './Talk';
 
-export function Game({ state }: { state: StateMsg }) {
+function Game({ state }: { state: StateMsg }) {
   const { link } = useNet();
   const { gps } = useMe();
   const { game, you } = state;

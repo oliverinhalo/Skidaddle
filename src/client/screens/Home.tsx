@@ -1,6 +1,6 @@
 import { type FormEvent, type SyntheticEvent, Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
-import { ACCOUNT_TITLE, LEGAL_MENU, SITE_NAME } from '../../shared/vars';
+import { ACCOUNT_TITLE, LEGAL_MENU, REPO_URL, SITE_NAME } from '../../shared/vars';
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
 import { canDraw } from '../map/can';
 import { lostAnswer, net, useNet } from '../net';
@@ -171,6 +171,7 @@ export function Home() {
         {LEGAL_MENU.map(({ href, label }) => (
           <a key={href} className="menu-row" href={href} target="_blank" rel="noopener noreferrer">{label}</a>
         ))}
+        <a className="menu-row" href={REPO_URL} target="_blank" rel="noopener noreferrer">Source code on GitHub</a>
         <Colours />
       </Sheet>}
       {open === 'iphone' && (

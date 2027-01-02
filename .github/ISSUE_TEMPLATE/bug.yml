@@ -1,0 +1,22 @@
+name: Something went wrong
+description: A bug in the website, the Android app or the iPhone app
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How can somebody else make it happen?
+      placeholder: Start a game, draw a zone, ...
+  - type: input
+    id: phone
+    attributes:
+      label: Phone or computer, and browser or app
+      placeholder: Pixel 8, Android 16, the app
+    validations:
+      required: true

@@ -382,16 +382,19 @@ const WHAT: Record<HostPass, [string, string]> = {
   lifetime: ['Lifetime', 'Host as many games as you like'],
 };
 
+/** Anyone may host where it is free, and where payments are not set up there is nothing to buy yet. */
+type Prices = Record<HostPass, number> & { hosting: 'sold' | 'free' | 'closed' };
+
 function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }) {
   const [pass, setPass] = useState<HostPass>('game');
   const [agree, setAgree] = useState(false);
   const [opening, setOpening] = useState(false);
   const [problem, setProblem] = useState('');
   /** In pence, as whoever runs the site last set them. Until they are here, the usual ones. */
-  const [prices, setPrices] = useState<Record<HostPass, number>>({ game: HOST_PASSES.game.amount, lifetime: HOST_PASSES.lifetime.amount });
+  const [prices, setPrices] = useState<Prices>({ game: HOST_PASSES.game.amount, lifetime: HOST_PASSES.lifetime.amount, hosting: 'sold' });
   useEffect(() => {
     let here = true;
-    request<Record<HostPass, number>>('/api/payments/prices').then((now) => here && setPrices(now), () => {});
+    request<Prices>('/api/payments/prices').then((now) => here && setPrices(now), () => {});
     return () => void (here = false);
   }, []);
   // Back from the payment page. In the apps that is another app, and in some browsers this page never went away.
@@ -404,6 +407,7 @@ function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }
       document.removeEventListener('visibilitychange', back);
     };
   }, []);
+  if (prices.hosting === 'free') return <p className="pass-now"><b>Hosting is free here</b> Host as many games as you like.</p>;
   if (account.lifetime) return <p className="pass-now"><b>Lifetime pass</b> Host as many games as you like.</p>;
   const buy = async (e: FormEvent) => {
     e.preventDefault();
@@ -424,9 +428,11 @@ function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }
       setOpening(false);
     }
   };
+  const left = <p className="pass-now"><b>{account.gamePasses ? `${many(account.gamePasses, 'game')} to host` : hosting ? 'Your free game is used' : 'No games left to host'}</b> Joining games is always free.</p>;
+  if (prices.hosting === 'closed') return <>{left}<p className="aside">Passes are not on sale here yet.</p></>;
   return (
     <form onSubmit={buy}>
-      <p className="pass-now"><b>{account.gamePasses ? `${many(account.gamePasses, 'game')} to host` : hosting ? 'Your free game is used' : 'No games left to host'}</b> Joining games is always free.</p>
+      {left}
       <div className="pass-options" role="group" aria-label="Which pass">
         {(['game', 'lifetime'] as const).map((it) => (
           <button key={it} type="button" aria-pressed={pass === it} onClick={() => setPass(it)}>
