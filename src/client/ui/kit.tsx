@@ -11,6 +11,14 @@ import { type Choice, setTheme, useKeptDark, useThemeChoice } from './theme';
 
 export * from './motion';
 
+/**
+ * For the heading of a screen that takes the place of another. Whatever had the focus went with the old one, so without
+ * this a keyboard starts again at the top of the page, and a screen reader says nothing.
+ */
+export const arrive = (heading: HTMLElement | null) => {
+  if (heading && document.activeElement === document.body) heading.focus({ preventScroll: true });
+};
+
 // ---- toasts ---------------------------------------------------------------------
 
 export interface Toast {

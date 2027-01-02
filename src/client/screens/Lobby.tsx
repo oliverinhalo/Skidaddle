@@ -17,7 +17,7 @@ import { roughly } from '../roughly';
 import { play } from '../fx';
 import { dayAndTime, fullDay } from '../plans';
 import { SOUNDS_LIKE, noiseOf, sideName } from '../indoors';
-import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, loadQr, toast, useClearance } from '../ui/kit';
+import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, arrive, loadQr, toast, useClearance } from '../ui/kit';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
@@ -261,11 +261,11 @@ export function WayOut({ state: { game, you, players } }: { state: StateMsg }) {
 export function LobbyHead({ state: { game } }: { state: StateMsg }) {
   const [qr, setQr] = useState(false);
   useEffect(() => void loadQr().catch(() => {}), []);
-  if (game.practice) return <header><h1 className="practice-title">Practice game</h1></header>;
+  if (game.practice) return <header><h1 className="practice-title" ref={arrive} tabIndex={-1}>Practice game</h1></header>;
   return <>
     <header className="lobby-head">
-      <h1 className="unseen">Game {game.code}</h1>
-      <button type="button" className="big-code" aria-label={`Game code ${[...game.code].join(' ')}. Show the QR code.`} onClick={() => setQr(true)}>
+      <h1 className="unseen" ref={arrive} tabIndex={-1}>Game {game.code}</h1>
+      <button type="button" className="big-code" aria-label={`${game.code}, show the QR code. Spelled ${[...game.code].join(' ')}.`} onClick={() => setQr(true)}>
         {[...game.code].map((c, i) => <span key={i} style={{ '--i': i } as React.CSSProperties}>{c}</span>)}
         <Icon name="qr" />
       </button>

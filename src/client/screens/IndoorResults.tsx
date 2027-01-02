@@ -13,7 +13,7 @@ import { amReferee } from '../referee';
 import { standingLine, standings } from '../teams';
 import { clock } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { Sheet } from '../ui/kit';
+import { Sheet, arrive } from '../ui/kit';
 import { Confetti } from './Confetti';
 import { Bars } from './Lasted';
 import { KeepLine } from './KeepGame';
@@ -77,7 +77,7 @@ export function IndoorResults({ state, onKeep }: { state: StateMsg; onKeep: () =
       <div className="leaf">
         <header ref={top} className={`verdict side-${colour}`}>
           <small>{WAYS[play].name}</small>
-          <h1>{headline({ ...game, play, players })}</h1>
+          <h1 ref={arrive} tabIndex={-1}>{headline({ ...game, play, players })}</h1>
           <p>{why}</p>
           {game.teams && <p>{standingLine(standings(state))}</p>}
           {best && <p className="best">{best}</p>}

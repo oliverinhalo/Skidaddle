@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { darkBetween } from '../../src/client/sun.ts';
 import { SHOTS, SITE, phone } from './kit.mjs';
 
+/** A new screen starts at its heading, for a keyboard and a screen reader. */
+const arrived = (page, title) => page.waitForFunction((title) => document.activeElement.matches('h1') && document.activeElement.textContent === title, title);
+
 /** The smallest phone we support, and a laptop: nothing may spill sideways. */
 export default async function layouts() {
   for (const viewport of [{ width: 320, height: 568 }, { width: 1280, height: 800 }]) {
@@ -40,6 +43,18 @@ export default async function layouts() {
     assert.equal(page.url(), `${SITE}/`, 'Back left the first screen');
     await page.press('Play against bots');
     await page.getByText(/^Zone set/).waitFor();
+    await arrived(page, 'Practice game');
+    // Somebody with only a keyboard sees what they are about to press.
+    await page.getByRole('button', { name: /^Make teams/ }).focus();
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press('Tab');
+      const behind = await page.evaluate(() => {
+        const [on, bar] = [document.activeElement, document.querySelector('.start-bar')];
+        return on.closest('.lobby') && !bar.contains(on) && on.getBoundingClientRect().bottom > bar.getBoundingClientRect().top + 1 ? on.textContent : '';
+      });
+      assert.equal(behind, '', `the bar covers what has the focus at ${viewport.width}px`);
+      if (await page.evaluate(() => !!document.activeElement.closest('.start-bar'))) break;
+    }
     await page.getByRole('button', { name: /More rules/ }).click();
     await fits('lobby');
     await page.locator('.zone-card').click();
@@ -54,6 +69,7 @@ export default async function layouts() {
     await page.press('Start the game');
     await page.locator('.side-chip.side-runner').waitFor();
     await page.locator('.reveal').waitFor({ state: 'detached' });
+    await arrived(page, 'Runner');
     await fits('game');
     await page.press('Menu');
     await fits('menu');

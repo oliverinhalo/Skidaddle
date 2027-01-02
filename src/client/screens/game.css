@@ -22,6 +22,8 @@
  * moves it. At rest a finger moves the card and not what is in it, so there is nothing for the browser to scroll.
  */
 .panel.tall { --rest: 48dvh; top: var(--rest); bottom: 0; left: 0; right: 0; border-radius: var(--r-sheet) var(--r-sheet) 0 0; corner-shape: var(--corner); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: none; }
+/* What a keyboard moves to is not to end up behind the bar at the bottom. */
+:is(.panel.tall, .page) { scroll-padding-bottom: 150px; }
 .panel.tall:where([data-up]) { top: calc(var(--top) + 60px); touch-action: auto; }
 .panel.tall::-webkit-scrollbar { display: none; }
 .tall > .leaf { position: relative; display: flex; flex-direction: column; gap: var(--s6); min-height: 100%; min-height: calc(100% + 0px); padding: 0 var(--gap); }

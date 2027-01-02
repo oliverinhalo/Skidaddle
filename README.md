@@ -278,3 +278,7 @@ npm run dev
 Open http://localhost:5173. Anyone can host there, without an account. Browsers only share location with `localhost` and `https` pages, so put it online to try it on real phones. Speech is not written down here, because the model only runs at Cloudflare.
 
 [Contributing](CONTRIBUTING.md) has the tests and the other commands.
+
+## Licence
+
+[MIT](LICENSE). Use the code, change it and host your own, as long as the licence stays with it. The map data is from [OpenStreetMap](https://www.openstreetmap.org/copyright) and the Archivo typeface is under the [Open Font License](https://openfontlicense.org), and both keep their own terms.
