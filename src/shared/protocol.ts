@@ -509,6 +509,8 @@ export type ClientMsg =
   /** Where to reach this browser about a planned game, or null to be left alone. */
   | { t: 'remind'; to: PushTo | null }
   | { t: 'kick'; id: string }
+  /** The host lets somebody else be it, and plays on. */
+  | { t: 'host'; id: string }
   /** The host says whether somebody new is who they were called after, on another phone. */
   | { t: 'same'; id: string; yes: boolean }
   | { t: 'bots'; n: number }

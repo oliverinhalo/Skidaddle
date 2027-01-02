@@ -971,6 +971,17 @@ export class Game {
         host();
         if (m.id === id) return;
         return this.leave(m.id, now);
+      case 'host': {
+        host();
+        const q = this.player(m.id);
+        if (!q || q.bot || q === p) return;
+        if (!q.online || q.left) throw new Refused(`${q.name} is not here just now, so they cannot be the host.`);
+        // They could give themselves a side, and see people.
+        if (this.running && !this.insider(q)) throw new Refused(`Give ${q.name} a side first.`);
+        this.setHost(q.id);
+        this.tell({ kind: 'host', id: q.id });
+        break;
+      }
       case 'same': {
         host();
         const q = this.player(m.id);

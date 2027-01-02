@@ -21,6 +21,7 @@ import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard,
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
+import { PickHost, heirs } from './Host';
 import { HouseRules, WriteHouseRules } from './HouseRules';
 import { COMPASS_ONLY, Modes, PATCHY, QUESTIONS, VIP, mustReach } from './objectives';
 import { DarkLine } from './DarkLine';
@@ -408,6 +409,7 @@ export function Players({ state }: { state: StateMsg }) {
   const { game, you, players } = state;
   const bots = players.filter((p) => p.bot).length;
   const [removing, setRemoving] = useState<PublicPlayer | null>(null);
+  const [handing, setHanding] = useState(false);
   const [naming, setNaming] = useState(false);
   const [tidying, setTidying] = useState(false);
   const [moving, setMoving] = useState<PublicPlayer | null>(null);
@@ -471,11 +473,13 @@ export function Players({ state }: { state: StateMsg }) {
         {you.host && teams && players.length - referees.length > 2 && <button type="button" className="text-button more" onClick={() => net.send({ t: 'shuffle' })}>Shuffle the teams</button>}
         {you.host && indoors && players.length > 1 && <button type="button" className="text-button more" disabled={!!trying} onClick={() => net.send({ t: 'try' })}>Try every phone</button>}
         {you.host && !game.practice && <button type="button" className="text-button more" onClick={() => setPicking(true)}>{referees.length ? 'Change the referee' : 'Add a referee'}</button>}
+        {you.host && heirs(state).length > 0 && <button type="button" className="text-button more" onClick={() => setHanding(true)}>Change the host</button>}
         {you.host && players.some((p) => !p.bot && p.id !== you.id) && (
           <button type="button" className="text-button more" aria-pressed={tidying} onClick={() => setTidying(!tidying)}>{tidying ? 'Done' : 'Remove someone'}</button>
         )}
       </div>
       {picking && <PickReferee state={state} onClose={() => setPicking(false)} />}
+      {handing && you.host && <PickHost state={state} onClose={() => setHanding(false)} />}
       {moving && <PickTeam state={state} player={moving} onClose={() => setMoving(null)} />}
       {you.host && game.practice && (
         <Stepper label="Bots" value={bots} shown={String(bots)} steps={upTo(1, 8)} onChange={(n) => net.send({ t: 'bots', n })} />
