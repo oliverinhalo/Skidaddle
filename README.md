@@ -25,6 +25,8 @@ More: [Phone apps](docs/apps.md) · [Privacy](docs/privacy.md) · [How it works]
 4. **Start.** Runners get a head start, and then the hunters are let go.
 5. **Play again** with the same code. Points add up from round to round.
 
+**Not now?** Tap **Later** and pick a day and a time, up to a month ahead. Friends join with the same link, and everyone can add the game to their calendar and get directions to the zone. Until then it waits on the first screen. It starts without whoever has not come, and lets them in when they do.
+
 ### Catching
 
 The hunter taps the name of whoever they caught, or types the four digits on the runner's screen. Nobody can make a catch up, and nobody can deny one.

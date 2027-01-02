@@ -26,6 +26,7 @@ import {
   type LivePositions,
   type LogEntry,
   MAX_PLAYERS,
+  PLAN_AHEAD,
   type Mark,
   NAME_LENGTH,
   NEAR_DBM,
@@ -102,6 +103,9 @@ const STEP_BREAK = 15_000;
 const STEP_VAGUE = 5;
 const KEEP_RESULTS = 6 * 3600_000;
 const KEEP_IDLE = 24 * 3600_000;
+/** In a game that was planned: whoever has not been seen for this long has not come, and the host may be this late. */
+const ABSENT_AFTER = 3600_000;
+const HOST_LATE = 600_000;
 const TAG_TRIES = 5;
 const TAG_LOCK = 30_000;
 const SAY_EVERY = 1500;
@@ -301,6 +305,8 @@ export interface GameData {
   /** What every hunter's beacon in this round starts with. */
   beacons: string;
   houseRules: string;
+  /** When the game is, if it was planned for later. 0 once it starts. */
+  meetAt: number;
   /** As many as there can be. The first `settings.teams` of them play. */
   teams: Team[];
   /** The team that hunts. Until the start, null unless the host picked one. */
@@ -385,6 +391,7 @@ export class Game {
     d.teams ??= newTeams();
     d.hunting ??= null;
     d.houseRules ??= '';
+    d.meetAt ??= 0;
     d.swapAt ??= 0;
     d.winners ??= null;
     d.turns ??= [];
@@ -440,6 +447,7 @@ export class Game {
       pause: null,
       rounds: 0,
       houseRules: '',
+      meetAt: 0,
       away: [],
       objectives: null,
       vip: null,
@@ -842,6 +850,16 @@ export class Game {
         if (text) this.tell({ kind: 'houseRules' }, (q) => q.id !== id);
         break;
       }
+      case 'meet': {
+        host();
+        lobby();
+        if (d.practice || !Number.isFinite(m.at) || m.at === d.meetAt) return;
+        if (m.at !== 0 && m.at <= now) throw new Refused('That time has passed.');
+        if (m.at > now + PLAN_AHEAD) throw new Refused('Pick a day within a month.');
+        d.meetAt = Math.round(m.at);
+        this.tell({ kind: 'meet', at: d.meetAt }, (q) => q.id !== id);
+        break;
+      }
       case 'bots':
         host();
         lobby();
@@ -1205,22 +1223,28 @@ export class Game {
   // ---- match flow ------------------------------------------------------------
 
   /** Why the host cannot start now, or null if they can. Leaves the game unchanged. */
-  startBlocker(): string | null {
+  /** Whether somebody who is in a game that was planned has not come to it. It starts without them. */
+  private absent(p: Player, now: number): boolean {
+    return !!this.d.meetAt && !p.bot && !p.online && now - p.offlineAt > ABSENT_AFTER;
+  }
+
+  startBlocker(now: number): string | null {
     const { d } = this;
     if (!d.zone && !d.settings.indoors) return 'Set the zone first.';
-    const playing = d.players.filter((p) => !this.referee(p));
+    const here = d.players.filter((p) => !this.absent(p, now));
+    const playing = here.filter((p) => !this.referee(p));
     const least = playersNeeded(d.settings);
-    if (playing.length < least) return playing.length < d.players.length ? `You need at least ${least} players besides the referee.` : `You need at least ${least} players.`;
+    if (playing.length < least) return playing.length < here.length ? `You need at least ${least} players besides the referee.` : `You need at least ${least} players${here.length < d.players.length ? ' who are here' : ''}.`;
     if (d.settings.teams) {
       const team = d.hunting ?? this.nextToHunt();
-      const hunters = this.members(team);
+      const hunters = this.members(team).filter((p) => here.includes(p));
       const { name } = d.teams[team];
       if (!hunters.length) return `Nobody is in ${name}. Pick another team to hunt.`;
       if (hunters.length === playing.length) return `Everyone is in ${name}. Someone has to run.`;
       return null;
     }
-    const pinned = d.players.filter((p) => p.pin === 'hunter').length;
-    const auto = d.players.filter((p) => p.pin === 'auto').length;
+    const pinned = here.filter((p) => p.pin === 'hunter').length;
+    const auto = here.filter((p) => p.pin === 'auto').length;
     const want = huntersFor(d.settings, playing.length);
     const hunters = pinned + Math.min(auto, Math.max(0, want - pinned));
     if (!hunters) return this.nobody('hunter');
@@ -1237,8 +1261,11 @@ export class Game {
 
   start(now: number) {
     const { d } = this;
-    const blocker = this.startBlocker();
+    const blocker = this.startBlocker(now);
     if (blocker) throw new Refused(blocker);
+    // They can still come back, like anyone else who is late.
+    this.putAside(d.players.filter((p) => this.absent(p, now)));
+    d.meetAt = 0;
     const playing = d.players.filter((p) => !this.referee(p));
 
     const hunters = d.settings.teams ? this.huntingTeam(playing.length) : this.pickHunters(playing.length);
@@ -1362,13 +1389,20 @@ export class Game {
     return this.d.phase === 'ended' && !this.d.practice && Game.keeps(p) && this.holders.has(p.id);
   }
 
+  /** Takes them off the list, and keeps what they need to come back to it. */
+  private putAside(gone: Player[]) {
+    const { d } = this;
+    d.players = d.players.filter((p) => !gone.includes(p));
+    d.away = [...gone, ...d.away]
+      .slice(0, MAX_PLAYERS)
+      .map(({ id, token, name, points, hunts, team, pin, got, noise, archiveConsent }) => ({ id, token, name, points, hunts, team, pin, got, noise, archiveConsent }));
+  }
+
   private reset() {
     const { d } = this;
     // Everybody is it sooner or later in tag, so only the one who began counts there.
     for (const p of d.players) if (p.hunted || (p.startRole === 'hunter' && d.settings.play !== 'tag')) p.hunts++;
-    d.away = [...d.players.filter((p) => !p.online && !p.bot && !p.left), ...d.away]
-      .slice(0, MAX_PLAYERS)
-      .map(({ id, token, name, points, hunts, team, pin, got, noise, archiveConsent }) => ({ id, token, name, points, hunts, team, pin, got, noise, archiveConsent }));
+    this.putAside(d.players.filter((p) => !p.online && !p.bot && !p.left));
     d.phase = 'lobby';
     d.plan = null;
     d.drop = null;
@@ -1410,8 +1444,7 @@ export class Game {
   /** Moves the clock on. Safe to call late, early or twice. */
   advance(now: number) {
     const { d } = this;
-    const host = this.player(d.hostId);
-    if (host && !host.online && now - host.offlineAt >= this.hostGrace) {
+    if (now >= this.hostGoneAt) {
       const before = d.hostId;
       this.passHost(before);
       if (d.hostId !== before) this.dirty = true;
@@ -1483,8 +1516,12 @@ export class Game {
     while (this.d.nextPing <= now) this.d.nextPing += every;
   }
 
-  private get hostGrace() {
-    return this.d.settings.patchy ? HOST_GRACE_PATCHY : HOST_GRACE;
+  /** When somebody else becomes the host, if this one does not come back. Until a planned game begins, everybody is away. */
+  private get hostGoneAt(): number {
+    const { hostId, settings, meetAt } = this.d;
+    const host = this.player(hostId);
+    if (!host || host.online) return Infinity;
+    return Math.max(host.offlineAt + (settings.patchy ? HOST_GRACE_PATCHY : HOST_GRACE), meetAt && meetAt + HOST_LATE);
   }
 
   /**
@@ -2864,6 +2901,7 @@ export class Game {
         claims: this.claimsFor(viewer),
         ...(d.overtime && { awaits: Object.keys(d.overtime) }),
         houseRules: d.houseRules,
+        meetAt: d.meetAt,
         savedBy: d.players.filter((p) => this.savedFor(p)).length,
         rounds: d.rounds,
         teams: d.settings.teams ? { list: this.teams, hunting: d.hunting ?? this.nextToHunt(), next: this.nextToHunt() } : null,
@@ -2912,6 +2950,7 @@ export class Game {
         archiveConsent: p.archiveConsent !== false,
         ...(p.noise && { noise: p.noise }),
         ...(!this.running && p.mute && { mute: true }),
+        ...(this.absent(p, now) && { absent: true }),
         ...(p.it ? { it: p.it } : {}),
         battery: !this.running || p.id === viewer.id || this.together(p, viewer) || this.referee(viewer) ? p.battery ?? null : null,
       })),
@@ -2924,17 +2963,15 @@ export class Game {
   /** When everything about this game should be erased. */
   expiresAt(): number {
     const { d } = this;
-    return d.phase === 'ended' ? d.endedAt + KEEP_RESULTS : d.touchedAt + KEEP_IDLE;
+    return d.phase === 'ended' ? d.endedAt + KEEP_RESULTS : Math.max(d.touchedAt, d.meetAt) + KEEP_IDLE;
   }
 
   /** The next time `advance` must run even if nobody sends anything. An empty game has only its end to wait for. */
   nextWake(now: number, empty: boolean): number {
     const { pause, endsAt } = this.d;
     if (this.running) return empty ? Math.max(now + 1000, pause ? pause.at + PAUSE_LIMIT : endsAt) : now + 30_000;
-    const host = this.player(this.d.hostId);
-    const waiting = host && !host.online && this.d.players.some((p) => p.online && !p.bot);
-    const at = waiting ? Math.min(this.expiresAt(), host.offlineAt + this.hostGrace) : this.expiresAt();
-    return Math.max(now + 1000, at);
+    const waiting = this.d.players.some((p) => p.online && !p.bot);
+    return Math.max(now + 1000, waiting ? Math.min(this.expiresAt(), this.hostGoneAt) : this.expiresAt());
   }
 }
 

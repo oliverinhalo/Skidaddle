@@ -1,4 +1,5 @@
 import { Capacitor, CapacitorHttp, type PluginListenerHandle, registerPlugin } from '@capacitor/core';
+import type { LatLng } from '../shared/geo';
 import { SITE_NAME } from '../shared/vars';
 
 export const native = Capacitor.isNativePlatform();
@@ -189,12 +190,35 @@ export const triedApp = location.search === NO_APP;
  */
 export const appLink = (code: string): string | null =>
   native ? null
-    : /Android/.test(navigator.userAgent)
+    : android
       ? `intent://${location.host}/${code}#Intent;scheme=https;package=app.skiddadle;S.browser_fallback_url=${encodeURIComponent(joinLink(code) + NO_APP)};end`
     : iPhoneBrowser ? `skiddadle://join/${code}` : null;
 
-export async function shareGame(code: string): Promise<'shared' | 'copied' | 'failed'> {
-  const data = { title: SITE_NAME, text: `Join my ${SITE_NAME} game. The code is ${code}.`, url: joinLink(code) };
+const android = /Android/.test(navigator.userAgent);
+/**
+ * Puts a planned game in somebody's calendar. iPhones and computers open the file for it. Android would only save that,
+ * and its apps not even so much, but it has a calendar that takes a link.
+ */
+export function calendarLink({ code, name, at, lasts }: { code: string; name: string; at: number; lasts: number }): string {
+  if (!android) return `${SERVER}/api/games/${code}/calendar`;
+  const stamp = (at: number) => new Date(at).toISOString().replace(/[-:]|\.\d+/g, '');
+  return `https://calendar.google.com/calendar/render?${new URLSearchParams({
+    action: 'TEMPLATE', text: name, dates: `${stamp(at)}/${stamp(at + lasts)}`, details: `The code is ${code}. Open this to join: ${joinLink(code)}`,
+  })}`;
+}
+
+/** In a browser the file opens over the page, or is saved. Anywhere else it would take the place of the game. */
+export const calendarInPlace = !android && !native && (!isIOS || iPhoneBrowser);
+
+/** The way there, in the phone's own maps. */
+export const directionsLink = ({ lat, lng }: LatLng) => {
+  const to = `${lat.toFixed(5)},${lng.toFixed(5)}`;
+  return isIOS ? `https://maps.apple.com/?daddr=${to}` : `https://www.google.com/maps/dir/?api=1&destination=${to}`;
+};
+
+/** `when` for a game that was planned, in words that are still right on another day. */
+export async function shareGame(code: string, when?: string): Promise<'shared' | 'copied' | 'failed'> {
+  const data = { title: SITE_NAME, text: `Join my ${SITE_NAME} game${when ? ` on ${when}` : ''}. The code is ${code}.`, url: joinLink(code) };
   try {
     if (native) {
       const { Share } = await import('@capacitor/share');

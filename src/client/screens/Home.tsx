@@ -3,7 +3,8 @@ import { CODE_LENGTH, type GameInfo, NAME_LENGTH, cleanCode, isCode } from '../.
 import { ACCOUNT_TITLE, LEGAL_MENU, REPO_URL, SITE_NAME } from '../../shared/vars';
 import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
 import { canDraw } from '../map/can';
-import { lostAnswer, net, useNet } from '../net';
+import { type Mine, lostAnswer, net, useNet } from '../net';
+import { capital, dayAndTime } from '../plans';
 import { awaited, refreshAccount, useAccount } from '../account';
 import { APK_URL, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
@@ -63,10 +64,10 @@ export function Home() {
     return () => document.removeEventListener('visibilitychange', seen);
   }, [account?.id]);
 
-  const [unfinished, setUnfinished] = useState<string | null>(null);
+  const [{ on: unfinished, planned }, setGames] = useState<{ on: Mine | null; planned: Mine[] }>({ on: null, planned: [] });
   useEffect(() => {
     let here = true;
-    if (!code) void net.unfinished().then((found) => here && setUnfinished(found));
+    if (!code) void net.unfinished().then((found) => here && setGames(found));
     return () => {
       here = false;
     };
@@ -141,8 +142,15 @@ export function Home() {
           </div>
           {notice}
           {update ? <UpdateLine update={update} /> : <LinksLine />}
+          {planned.slice(0, 3).map(({ code, at, host }) => (
+            <button key={code} type="button" className="planned" onClick={() => net.visit(code)}>
+              <Icon name="clock" />
+              <span><b>{capital(dayAndTime(at, net.now()))}</b><small>{host && `${host}’s game, `}{code}</small></span>
+              <Icon name="chevron" turn={-90} />
+            </button>
+          ))}
           <div className="home-main">
-            {unfinished && <button type="button" className="slab go wide" onClick={() => net.visit(unfinished)}>Back to game {unfinished}</button>}
+            {unfinished && <button type="button" className="slab go wide" onClick={() => net.visit(unfinished.code)}>Back to game {unfinished.code}</button>}
             <button type="button" className={`slab ${unfinished ? '' : 'go wide'}`} disabled={busy}
               onClick={start}>
               {busy ? <Busy>Making your game</Busy> : 'Start a game'}

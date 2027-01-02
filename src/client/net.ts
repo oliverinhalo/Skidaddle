@@ -15,6 +15,7 @@ import {
 } from '../shared/protocol';
 import { carryOn } from './alone';
 import { Outbox, type Unsent, called, worth } from './outbox';
+import { SOON } from './plans';
 import { SERVER, post, store } from './platform';
 
 declare const __BUILD__: string;
@@ -42,7 +43,18 @@ type Talk = Extract<ServerMsg, { t: 'talk' }>;
 /** Sound waiting to leave the phone, in bytes. Any more than about a second, and it would hold up everything else. */
 const SOUND_WAITING = 9000;
 
-type Tokens = Record<string, { token: string; at: number }>;
+/** `meet` is when the game is, if it was planned for later. */
+type Tokens = Record<string, { token: string; at: number; meet?: number }>;
+
+/** A game this phone is in. `at` is when it was planned for, or 0. */
+export interface Mine {
+  code: string;
+  at: number;
+  /** The host's name, unless there was no signal to ask for it. */
+  host: string;
+}
+/** A game is worth going back to for this long. */
+const WORTH_BACK = 6 * 3600_000;
 
 /** The game as it was when the page closed. Another version of the app might not understand it. */
 interface Last {
@@ -172,36 +184,50 @@ class Net {
     return this.tokens()[code]?.token;
   }
 
-  /** A game this phone was in and that is still on, if the page was closed on the way. */
-  async unfinished(): Promise<string | null> {
-    try {
-      for (const code of this.recent()) {
+  /** The game this phone was in and that is still on, if the page was closed on the way, and those that are still to come. */
+  async unfinished(): Promise<{ on: Mine | null; planned: Mine[] }> {
+    const found = await Promise.all(this.recent().map(async ([code, { meet = 0 }]): Promise<Mine | null> => {
+      // With no signal, what was planned is still planned.
+      const kept = meet ? { code, at: meet, host: '' } : null;
+      try {
         const res = await fetch(`${SERVER}/api/games/${code}`);
-        if (res.status === 404) this.remember(code, null);
-        if (!res.ok) continue;
-        const { phase, practice } = (await res.json()) as GameInfo;
-        if (!practice && phase !== 'ended') return code;
+        if (res.status === 404) {
+          this.remember(code, null);
+          return null;
+        }
+        if (!res.ok) return kept;
+        const { phase, practice, meetAt, host } = (await res.json()) as GameInfo;
+        return practice || phase === 'ended' ? null : { code, at: meetAt ?? 0, host };
+      } catch {
+        return kept;
       }
-    } catch {
-      // No signal.
-    }
-    return null;
+    }));
+    const mine = found.filter((it) => it !== null);
+    const later = (it: Mine) => it.at > this.now() + SOON;
+    return { on: mine.find((it) => !later(it)) ?? null, planned: mine.filter(later).sort((a, b) => a.at - b.at) };
   }
 
+  /** Newest first. Every one costs a question to the server, so there are only a few, besides what was planned. */
   private recent = () =>
     Object.entries(this.tokens())
-      .filter(([, v]) => Date.now() - v.at < 6 * 3600_000)
+      .filter(([, v]) => Date.now() - Math.max(v.at, v.meet ?? 0) < WORTH_BACK)
       .sort((a, b) => b[1].at - a[1].at)
-      .slice(0, 3)
-      .map(([code]) => code);
+      .filter(([, v], i) => i < 3 || v.meet);
 
-  /** Those that are still there, newest first. */
-  private remember(code: string, token: string | null) {
+  /** Keeps the last few, and whatever is still to come. */
+  private remember(code: string, token: string | null, meet = this.tokens()[code]?.meet ?? 0) {
     const all = this.tokens();
-    if (token) all[code] = { token, at: Date.now() };
+    if (token) all[code] = { token, at: Date.now(), ...(meet && { meet }) };
     else delete all[code];
-    const recent = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 8);
+    const last = (v: Tokens[string]) => Math.max(v.at, v.meet ?? 0);
+    const recent = Object.entries(all).sort((a, b) => last(b[1]) - last(a[1])).slice(0, 8);
     store.set('games', Object.fromEntries(recent));
+  }
+
+  /** So that the first screen can say when it is, also where there is no signal. */
+  private notePlan({ code, meetAt }: StateMsg['game']) {
+    const mine = this.tokens()[code];
+    if (mine && (mine.meet ?? 0) !== meetAt) this.remember(code, mine.token, meetAt);
   }
 
   /** Points the app at a code, and slips straight back in if we were already playing. */
@@ -495,6 +521,7 @@ class Net {
         this.skew = Math.max(this.skew, m.now - Date.now());
         this.live = m.live;
         this.liveAt = m.now;
+        if (m.game.meetAt !== this.snap.state?.game.meetAt) this.notePlan(m.game);
         this.update({
           state: m,
           link: 'open',

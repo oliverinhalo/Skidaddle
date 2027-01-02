@@ -125,7 +125,7 @@ async function api(request: Request, env: Env, url: URL, path: string): Promise<
     return json({ error: 'Could not make a game. Try again.' }, 503);
   }
 
-  const match = path.match(/^\/api\/games\/([A-Z]+)(?:\/(ws|loc|letter|leave))?$/);
+  const match = path.match(/^\/api\/games\/([A-Z]+)(?:\/(ws|loc|letter|leave|calendar))?$/);
   if (match && isCode(match[1])) {
     const moving = match[2] === 'loc' || match[2] === 'letter';
     if (!moving && (await tooMany(request, env.DOOR, 'door'))) return json({ error: 'Too many tries. Wait a minute.' }, 429);
@@ -150,6 +150,16 @@ async function api(request: Request, env: Env, url: URL, path: string): Promise<
     if (match[2] === 'loc' && request.method === 'POST') {
       const loc = await bodyOf(request);
       return (await room.locate(token, loc)) ? json({ ok: true }) : json({ error: 'Unknown player.' }, 401);
+    }
+    if (match[2] === 'calendar' && request.method === 'GET') {
+      const file = await room.calendar(url.origin);
+      if (!file) return json({ error: 'No planned game with that code.' }, 404);
+      return new Response(file, { headers: {
+        'content-type': 'text/calendar; charset=utf-8',
+        // Shown where the phone knows what to do with it, and only saved elsewhere.
+        'content-disposition': `inline; filename="skidaddle-${match[1]}.ics"`,
+        'cache-control': 'no-store',
+      } });
     }
     if (!match[2] && request.method === 'GET') {
       const info = await room.info();

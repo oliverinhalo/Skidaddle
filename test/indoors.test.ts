@@ -81,10 +81,10 @@ describe('the settings', () => {
 
 describe('a game without a map', () => {
   it('starts without a zone, and nobody has a place in it', () => {
-    expect(game.startBlocker()).toBe('Set the zone first.');
+    expect(game.startBlocker(now)).toBe('Set the zone first.');
     send(ann, { t: 'zone', zone: ZONE });
     settle({ indoors: true });
-    expect(game.startBlocker()).toBeNull();
+    expect(game.startBlocker(now)).toBeNull();
     expect(view(bea).game.zone).toBeNull();
     begin();
     send(bea, { t: 'loc', ...CENTER, acc: 5 });
@@ -457,9 +457,9 @@ describe('sardines', () => {
     settle({ indoors: true, play: 'sardines' });
     expect(huntersFor(game.d.settings, 4)).toBe(3);
     game.leave(dot.id, now);
-    expect(game.startBlocker()).toBeNull();
+    expect(game.startBlocker(now)).toBeNull();
     game.leave(cal.id, now);
-    expect(game.startBlocker()).toBe('You need at least 3 players.');
+    expect(game.startBlocker(now)).toBe('You need at least 3 players.');
   });
 
   it('squeezes in whoever finds them, and the last one looking loses', () => {

@@ -7,7 +7,8 @@ import { minutes, seconds } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
 import { Fold, Stepper, Toggle } from '../ui/kit';
-import { HEAD_STARTS, LobbyHead, Players, WayOut, YourPhone, upTo } from './Lobby';
+import { HEAD_STARTS, LobbyHead, Players, WayOut, YourPhone, notHere, upTo } from './Lobby';
+import { PlanButton, PlanLine, usePlan } from './Plan';
 import { refereeLine } from './Referee';
 import { HouseRules, WriteHouseRules } from './HouseRules';
 import { SoundCard } from './Sound';
@@ -27,24 +28,27 @@ const caughtLine = (s: Settings) => (s.play !== 'hide' ? null : s.infection && !
 export function IndoorLobby({ state }: { state: StateMsg }) {
   const { game, you, players } = state;
   const { settings, teams } = game;
-  const playing = players.filter((p) => !isReferee(p, game.phase));
-  const hunting = teams && players.filter((p) => p.team === teams.hunting).length;
+  const playing = players.filter((p) => !isReferee(p, game.phase) && !p.absent);
+  const hunting = teams && playing.filter((p) => p.team === teams.hunting).length;
   const hunters = hunting ?? huntersFor(settings, playing.length);
   const host = players.find((p) => p.id === game.hostId);
+  const plan = usePlan(game);
+  const ahead = !!plan && !plan.soon;
   return (
     <>
       <WayOut state={state} />
       <div className="page lobby">
         <div className="leaf">
           <LobbyHead state={state} />
-          <SoundCard state={state} wrong />
-          {you.host ? <Where settings={settings} /> : <p className="waiting-line">Waiting for {host?.name ?? 'the host'} to start.</p>}
+          <PlanLine state={state} />
+          {!ahead && <SoundCard state={state} wrong />}
+          {you.host ? <Where settings={settings} /> : !ahead && <p className="waiting-line">Waiting for {host?.name ?? 'the host'} to start.</p>}
           {!you.host && <HouseRules state={state} />}
           {you.host ? <Rules state={state} playerCount={playing.length} hunters={hunters} /> : <Summary s={settings} hunters={hunters} referee={refereeLine(state)} />}
           <Players state={state} />
           <TalkLine state={state} />
           <YourPhone state={state} />
-          {you.host && <StartBar state={state} hunting={hunting} />}
+          {you.host && !ahead && <StartBar state={state} hunting={hunting} />}
         </div>
       </div>
     </>
@@ -54,9 +58,10 @@ export function IndoorLobby({ state }: { state: StateMsg }) {
 /** The server has the last word. This only says it before anyone presses the button. */
 function blockerOf({ game, players }: StateMsg, hunting: number | null): string | null {
   const { settings, teams } = game;
-  const playing = players.filter((p) => !isReferee(p, game.phase));
+  const here = players.filter((p) => !p.absent);
+  const playing = here.filter((p) => !isReferee(p, game.phase));
   const least = playersNeeded(settings);
-  if (playing.length < least) return `You need at least ${least} players${playing.length < players.length ? ' besides the referee' : ''}.`;
+  if (playing.length < least) return `You need at least ${least} players${playing.length < here.length ? ' besides the referee' : ''}.`;
   if (teams) {
     return !hunting ? `Nobody is in ${teams.list[teams.hunting].name}. Pick another team to hunt.`
       : hunting === playing.length ? `Everyone is in ${teams.list[teams.hunting].name}. Someone has to run.` : null;
@@ -70,21 +75,27 @@ function blockerOf({ game, players }: StateMsg, hunting: number | null): string 
 function StartBar({ state, hunting }: { state: StateMsg; hunting: number | null }) {
   const { game, you, players } = state;
   const blocker = blockerOf(state, hunting);
+  const plan = usePlan(game);
+  const missing = players.filter((p) => p.absent);
   const tag = game.settings.play === 'tag';
   const silent = players.filter((p) => !isReferee(p, game.phase) && p.mute);
   const empty = players.filter((p) => !isReferee(p, game.phase) && p.battery !== null);
   return (
     <footer className="start-bar">
-      <p>{blocker ?? (silent.length > 1 ? `Nobody would hear ${silent.length} of the phones. Their sound is off.`
+      <p>{blocker ?? (missing.length ? notHere(missing)
+        : silent.length > 1 ? `Nobody would hear ${silent.length} of the phones. Their sound is off.`
         : silent.length ? `Nobody would hear ${silent[0].id === you.id ? 'your' : `${silent[0].name}’s`} phone. Its sound is off.`
         : empty.length > 1 ? `${empty.length} phones have little battery left.`
         : empty.length ? `${empty[0].id === you.id ? 'Your' : `${empty[0].name}’s`} battery is at ${empty[0].battery}%.`
         : game.houseRules ? (tag ? 'Everyone can read your house rules.' : 'Turn your phones up.')
         : tag ? 'Agree on which rooms are in.' : 'Agree on which rooms are in, and turn your phones up.')}</p>
-      <button type="button" className="slab go" disabled={!!blocker} onClick={() => {
-        rememberIndoors(game.settings);
-        net.send({ t: 'start' });
-      }}>Start the game</button>
+      <div className="start-ways">
+        <button type="button" className="slab go" disabled={!!blocker} onClick={() => {
+          rememberIndoors(game.settings);
+          net.send({ t: 'start' });
+        }}>Start the game</button>
+        {!game.practice && !plan && <PlanButton />}
+      </div>
     </footer>
   );
 }
