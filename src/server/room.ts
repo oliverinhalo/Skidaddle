@@ -715,6 +715,7 @@ export class GameRoom extends DurableObject<Env> {
     if (settings.teams) modes.push('teams');
     if (settings.objectives) modes.push('objectives');
     if (settings.compassOnly) modes.push('compass only');
+    if (settings.questions) modes.push('questions');
     if (settings.indoors) modes.push('indoors', `indoors: ${settings.play}`);
     else if (settings.rescue) modes.push('rescue');
     if (settings.vip) modes.push('VIP');

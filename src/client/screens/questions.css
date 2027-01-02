@@ -1,0 +1,9 @@
+.caption.asked { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s3); font-variant-numeric: tabular-nums; }
+.targets [aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+.targets [aria-pressed='true'] small { color: inherit; opacity: 0.8; }
+.targets button:disabled { color: var(--soft); }
+.ask-ways { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ask-ways button { display: grid; justify-items: center; align-content: start; gap: var(--s1); min-height: 66px; padding: var(--s2) var(--s1); border-radius: var(--r-card); corner-shape: var(--corner); background: var(--well); font-size: min(var(--t-small), 3.4vw); font-weight: 600; line-height: 1.15; text-align: center; text-wrap: balance; transition: background-color 0.15s, scale 0.15s ease-out; }
+.ask-ways button:active { scale: 0.96; }
+.ask-ways button:disabled { color: var(--soft); }
+.ask-ways button:disabled .icon { opacity: 0.55; }

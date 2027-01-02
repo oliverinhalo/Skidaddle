@@ -6,6 +6,7 @@ import { outside } from './indoors';
 import { locator } from './location';
 import { net } from './net';
 import { Live, type LiveView, hasLive, isIOS, store } from './platform';
+import { questionsLeft } from './questions';
 import { amReferee } from './referee';
 import { amWaiting } from './rescue';
 import { withMe } from './teams';
@@ -119,7 +120,7 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
       you.role === 'runner' && near.live && near.metres < CLOSE,
     );
   }
-  if (you.role === 'hunter') return say(runners, goal ?? 'Nobody on the map yet');
+  if (you.role === 'hunter') return say(runners, goal ?? (game.asking ? questionsLeft(game.asking) : 'Nobody on the map yet'));
   return say(left === 1 ? 'You are the last runner' : runners, goal ?? 'Stay in the zone until the clock runs out');
 }
 

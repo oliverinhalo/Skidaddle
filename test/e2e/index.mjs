@@ -5,7 +5,7 @@ import { SHOTS, SITE, broken, close, pages } from './kit.mjs';
 
 /** Each is a file here. The longest first, so that every part of "2/4" gets one of those. */
 const GAMES = [
-  'rounds', 'compass', 'catching', 'signal', 'patchy', 'friends', 'rescue', 'teams', 'indoors', 'tag', 'practice',
+  'rounds', 'compass', 'questions', 'catching', 'signal', 'patchy', 'friends', 'rescue', 'teams', 'indoors', 'tag', 'practice',
   'talk', 'bluetooth', 'layouts', 'updates', 'recovery', 'vip', 'door', 'account', 'admin', 'referee', 'saved', 'plans',
 ];
 

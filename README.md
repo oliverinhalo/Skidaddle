@@ -100,6 +100,7 @@ These can be combined, and are all off at first.
 |---|---|
 | **Objectives** | 1 to 12 spots, at most one for each minute. A runner takes one by standing there for 15 seconds. The runners must take them all before time is up |
 | **Compass only** | Hunters get a direction and a distance at each ping, and no spot on the map |
+| **Questions** | Hunters see no spots at all. At each ping every hunter can ask two questions, such as "north or south of me?" or "within 150 m of me?". All hunters get the answers, their map goes dark where nobody can have been, and runners hear what was found out about them. Not with **Compass only** |
 | **Rescue** | Caught runners wait where they were caught. A friend frees one by standing next to them for 10 seconds |
 | **VIP** | One runner is the VIP, and only the runners know who. If the hunters catch that one, they win. Not with teams |
 | **Poor signal** | For woods, hills and crowds. There is longer to answer a catch, time outside the zone waits for the signal, a missed ping comes as soon as the phone is back, and the end waits up to a minute for a catch that was made in time. Can also be turned on during a game |

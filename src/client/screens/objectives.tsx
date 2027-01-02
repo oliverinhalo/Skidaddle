@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { OBJECTIVE_HOLD, type Objective, type StateMsg } from '../../shared/protocol';
+import { ASKS_TIME } from '../../shared/questions';
 import { DEFAULTS, RANGES, type Settings, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import type { Me } from '../location';
 import { Holding, nearestOf, onIt } from '../objectives';
@@ -51,6 +52,8 @@ export const mustReach = (n: number) =>
   `Runners must reach ${n === 1 ? 'the objective' : `all ${n} objectives`} before time is up, or the hunters win.`;
 export const COMPASS_ONLY = 'Hunters get a direction and a distance at each ping, not a spot on the map.';
 
+export const QUESTIONS = 'A ping shows hunters nothing. Each can ask two questions about it, and their map goes dark where nobody was.';
+
 export const PATCHY = 'There is longer to answer a catch, time outside the zone waits for the signal, a missed ping comes as soon as the phone is back, and the end waits a minute for a last catch.';
 export const VIP = 'One runner is the VIP, and only the runners know who. If the hunters catch that one, they win.';
 
@@ -67,13 +70,23 @@ export function Modes({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
     const on = { rescue, vip, ...next };
     set({ ...next, infection: on.rescue || on.vip ? false : joined.current });
   };
+  // It takes time to ask, think and run. Without the questions, pings come as often as they did.
+  const often = useRef(0);
+  const ask = (on: boolean) => {
+    if (on) often.current = s.pingEvery;
+    const back = !on && s.pingEvery === ASKS_TIME && often.current ? often.current : s.pingEvery;
+    set({ questions: on, compassOnly: false, pingEvery: on ? Math.max(ASKS_TIME, s.pingEvery) : back });
+  };
   return <>
     <div className="modes">
       <button type="button" aria-pressed={goals > 0} onClick={() => set({ objectives: goals ? 0 : Math.min(5, most) })}>
         <b>Objectives</b><small>Places runners must reach</small>
       </button>
-      <button type="button" aria-pressed={s.compassOnly} onClick={() => set({ compassOnly: !s.compassOnly })}>
+      <button type="button" aria-pressed={s.compassOnly} onClick={() => set({ compassOnly: !s.compassOnly, questions: false })}>
         <b>Compass only</b><small>Hunters only get directions</small>
+      </button>
+      <button type="button" aria-pressed={s.questions} onClick={() => ask(!s.questions)}>
+        <b>Questions</b><small>Hunters ask where to look</small>
       </button>
       <button type="button" aria-pressed={rescue} onClick={() => twist({ rescue: !rescue })}>
         <b>Rescue</b><small>{s.teams ? 'Teams can free their own' : 'Friends can free caught runners'}</small>

@@ -1,5 +1,6 @@
 import {
   AttributionControl,
+  type CanvasSourceSpecification,
   type GeoJSONSource,
   LngLatBounds,
   Map as MapLibre,
@@ -13,6 +14,7 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { type LatLng, distance, lerpLatLng, offset } from '../../shared/geo';
+import type { Clue } from '../../shared/questions';
 import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } from '../../shared/zone';
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
@@ -21,6 +23,7 @@ import { aim } from './aim';
 import { Keeper, type View } from './keep';
 import { drew, fromKept, missed, viaKept } from './kept';
 import keptUrl from './kept.worker.js?url';
+import { edges, shade } from './shade';
 import { type Theme, mapStyle } from './style';
 import { DEEPEST } from './tiles';
 
@@ -72,6 +75,8 @@ const SIDE = { hunter: { day: '#ff5a1f', night: '#ff5a1f' }, runner: { day: '#11
 const COURSE = { day: '#c4007a', night: '#ff5cbc' };
 const PAPER = { day: '#ffffff', night: '#0e0e0e' };
 const AWAY = { day: '#e5e6e9', night: '#0b0c0e' };
+/** Where nobody can have been, by what the hunters found out. */
+const SHADE = { day: { colour: '#15171c', opacity: 0.46 }, night: { colour: '#000000', opacity: 0.62 } };
 const GLIDE = 1000;
 /** Pixels something must move before it is worth drawing again. */
 const SEEN = 1 / 3;
@@ -277,7 +282,7 @@ export class MapEngine {
 
   private dress() {
     const { map, theme } = this;
-    for (const id of ['off', 'outside', 'edge', 'next', 'final', 'trails']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.02 });
+    for (const id of ['off', 'outside', 'edge', 'next', 'final', 'clues', 'trails']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.02 });
     const under = map.getLayer('street-name') ? 'street-name' : undefined;
     // Off limits is under the paper, so that whatever of it is outside the zone fades with the rest, and under the names of lakes.
     const low = map.getLayer('water-name') ? 'water-name' : under;
@@ -291,6 +296,7 @@ export class MapEngine {
     map.addLayer({ id: 'next', type: 'line', source: 'next', layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 2.5, 'line-dasharray': [3, 2] } });
     map.addLayer({ id: 'final-fill', type: 'fill', source: 'final', paint: { 'fill-color': COURSE[theme], 'fill-opacity': 0.14 } });
     map.addLayer({ id: 'final', type: 'line', source: 'final', paint: { 'line-color': COURSE[theme], 'line-width': 2, 'line-dasharray': [3, 2] } });
+    map.addLayer({ id: 'clues', type: 'line', source: 'clues', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': SIDE.hunter[theme], 'line-width': 2 } });
     const colour = ['match', ['get', 'side'], 'hunter', SIDE.hunter[theme], SIDE.runner[theme]] as never;
     map.addLayer({ id: 'tracks', type: 'line', source: 'trails', filter: ['==', ['get', 'kind'], 'track'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': colour, 'line-width': 3, 'line-opacity': 0.65 } });
     map.addLayer({ id: 'ping-trail', type: 'line', source: 'trails', filter: ['==', ['get', 'kind'], 'pings'], layout: { 'line-cap': 'round' }, paint: { 'line-color': colour, 'line-width': 2.5, 'line-dasharray': [0.1, 2.2], 'line-opacity': 0.8 } });
@@ -300,6 +306,7 @@ export class MapEngine {
     this.drawTrails();
     this.drawGhost();
     this.drawOff();
+    this.drawClues();
   }
 
   // ---- zone --------------------------------------------------------------------
@@ -328,6 +335,31 @@ export class MapEngine {
         { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring(a) } },
       ]),
     });
+  }
+
+  /** What the hunters found out, about these runners. */
+  setClues(clues: Clue[], ids: string[]) {
+    const about = ids.filter((id) => clues.some((c) => c.yes.includes(id) || c.no.includes(id)));
+    const key = JSON.stringify([clues, about]);
+    if (key === this.cluesKey) return;
+    this.cluesKey = key;
+    this.clues = { clues, about };
+    this.drawClues();
+  }
+  private cluesKey = '';
+  private clues: { clues: Clue[]; about: string[] } = { clues: [], about: [] };
+  private drawClues() {
+    if (!this.ready) return;
+    const { map, base, theme, clues: { clues, about } } = this;
+    if (map.getLayer('shade')) map.removeLayer('shade');
+    if (map.getSource('shade')) map.removeSource('shade');
+    this.source('clues').setData(base && clues.length ? { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: edges(base, clues) } } : EMPTY);
+    if (!base || !about.length) return;
+    const canvas = document.createElement('canvas');
+    const { colour, opacity } = SHADE[theme];
+    const coordinates = shade(canvas, base, clues, about, colour);
+    map.addSource('shade', { type: 'canvas', canvas, coordinates, animate: false } as CanvasSourceSpecification);
+    map.addLayer({ id: 'shade', type: 'raster', source: 'shade', paint: { 'raster-opacity': opacity, 'raster-fade-duration': 0 } }, 'outside');
   }
 
   /** How small the zone will be at the end. Where that is stays a secret unless the host chose the spot, so then it sits in the middle. */

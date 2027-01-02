@@ -22,7 +22,7 @@ import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
 import { HouseRules, WriteHouseRules } from './HouseRules';
-import { COMPASS_ONLY, Modes, PATCHY, VIP, mustReach } from './objectives';
+import { COMPASS_ONLY, Modes, PATCHY, QUESTIONS, VIP, mustReach } from './objectives';
 import { DarkLine } from './DarkLine';
 import { SaveMap } from './SaveMap';
 import { SoundCard } from './Sound';
@@ -37,7 +37,7 @@ import { ZoneEditor } from './ZoneEditor';
 const RESCUE = 'Caught runners wait where they are. A friend sets them free by standing next to them for 10 seconds.';
 const onceCaught = (s: Settings) => (infectionOn(s) ? 'Caught runners become hunters.' : rescueOn(s) ? RESCUE : 'Caught runners sit out.');
 const whoSees = (s: Settings) => {
-  if (s.compassOnly) return s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.';
+  if (s.compassOnly || s.questions) return s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.';
   return s.huntersLive ? 'A ping shows hunters where every runner is. Runners see the hunters live.' : 'A ping shows both sides where the other one is.';
 };
 const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
@@ -516,7 +516,7 @@ function Rules({ state, playerCount, hunting, talk }: { state: StateMsg; playerC
       <Modes s={s} set={set} />
       <p className="aside now">
         {hunters}, ping every {seconds(s.pingEvery)}{active ? '' : `, ${minutes(s.duration)}`}.
-        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{vipOn(s) && ` ${VIP}`} {onceCaught(s)}{s.patchy && ` ${PATCHY}`}
+        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{s.questions && ` ${QUESTIONS}`}{vipOn(s) && ` ${VIP}`} {onceCaught(s)}{s.patchy && ` ${PATCHY}`}
       </p>
       <div className="rule-tools">
         <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
@@ -581,6 +581,7 @@ function RulesSummary({ s, zone, hunters, referee }: { s: Settings; zone: Zone |
         {referee && <li>{referee}</li>}
         {s.objectives > 0 && <li>{mustReach(objectivesFor(s))}</li>}
         {s.compassOnly && <li>Compass only. {COMPASS_ONLY}</li>}
+        {s.questions && <li>Questions. {QUESTIONS}</li>}
         {vipOn(s) && <li>{VIP}</li>}
         <li>{onceCaught(s)}</li>
         {s.autoCatch && <li>A hunter who stays right next to a runner for 5 seconds catches them.</li>}

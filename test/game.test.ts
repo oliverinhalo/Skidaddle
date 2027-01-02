@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
 import { type ClientMsg, type GameEvent, HOUSE_RULES_LENGTH, LINES_KEPT, OBJECTIVES_OPEN, PLAN_AHEAD } from '../src/shared/protocol';
-import { DEFAULTS, type Settings, huntersFor, objectivesFor, rescueOn, vipOn } from '../src/shared/settings';
+import { type Ask } from '../src/shared/questions';
+import { DEFAULTS, type Settings, huntersFor, mergeSettings, objectivesFor, rescueOn, vipOn } from '../src/shared/settings';
 import { insideBase } from '../src/shared/zone';
 
 const CENTER = { lat: 51.5073, lng: -0.1657 };
@@ -1440,12 +1441,160 @@ describe('compass only', () => {
   });
 });
 
+describe('questions', () => {
+  const ask = (p: Player, what: Ask) => send(p, { t: 'question', ask: what });
+  /** Ada hunts from the middle. Bob is 100 m to the east, and Cat 300 m to the north. */
+  function asking(settings: Partial<Settings> = {}) {
+    begin({ questions: true, wander: false, shrinks: 0, ...settings });
+    wait(30);
+    go(bob, at(100, 90));
+    go(cat, at(300, 0));
+    wait(50);
+    go(ada, at(0));
+    go(bob, at(100, 90));
+    go(cat, at(300, 0));
+    wait(10);
+  }
+
+  it('shows hunters nothing of a ping, and answers what they ask about it', () => {
+    asking();
+    expect(view(ada).pings).toEqual({});
+    expect(view(ada).live).toEqual({});
+    expect(view(ada).game.asking).toEqual({ at: now, near: 200, left: 2, clues: [] });
+    expect(view(bob).game.asking).toBeNull();
+    expect(view(bob).you.lastPing).not.toBeNull();
+    go(ada, at(20, 270));
+    ask(ada, 'near');
+    ask(ada, 'north');
+    const { left, clues } = view(ada).game.asking!;
+    expect(left).toBe(0);
+    expect(clues).toMatchObject([
+      { by: ada.id, ask: 'near', metres: 200, yes: [bob.id], no: [cat.id] },
+      { by: ada.id, ask: 'north', yes: [cat.id], no: [bob.id] },
+    ]);
+    expect(() => ask(ada, 'east')).toThrow('No questions left until the next ping.');
+    expect(JSON.stringify(view(ada))).not.toContain(String(at(100, 90).lng).slice(0, 9));
+    wait(60);
+    expect(view(ada).game.asking).toMatchObject({ at: now, left: 2, clues: [] });
+  });
+
+  it('is about where they were at the ping, wherever they have run since', () => {
+    asking();
+    go(bob, at(400, 90));
+    ask(ada, 'near');
+    expect(view(ada).game.asking!.clues[0].yes).toEqual([bob.id]);
+  });
+
+  it('measures from the middle of the zone, and not from somebody who stands in it', () => {
+    asking();
+    expect(() => ask(ada, 'middle')).toThrow('You are in the middle yourself.');
+    go(ada, at(200, 180));
+    ask(ada, 'middle');
+    expect(view(ada).game.asking!.clues[0]).toMatchObject({ metres: 200, yes: [bob.id], no: [cat.id] });
+    expect(() => ask(ada, 'middle')).toThrow('You have asked that already.');
+    expect(view(ada).game.asking!.left).toBe(1);
+  });
+
+  it('tells each runner what the hunters now know about them, and nobody else', () => {
+    asking();
+    game.outbox = [];
+    ask(ada, 'near');
+    expect(events(bob)).toEqual([{ kind: 'asked', id: ada.id, ask: 'near', metres: 200, yes: true }]);
+    expect(events(cat)).toEqual([{ kind: 'asked', id: ada.id, ask: 'near', metres: 200, yes: false }]);
+    expect(kinds(ada)).toEqual(['clue']);
+  });
+
+  it('believes a decoy, and gets no answer about a ghost', () => {
+    begin({ questions: true });
+    wait(31);
+    send(bob, { t: 'decoy', at: at(300, 270) });
+    send(cat, { t: 'ghost' });
+    go(ada, at(0));
+    wait(59);
+    game.outbox = [];
+    ask(ada, 'east');
+    expect(view(ada).game.asking!.clues[0]).toMatchObject({ yes: [], no: [bob.id] });
+    expect(events(bob)).toMatchObject([{ kind: 'asked', yes: false, decoy: true }]);
+    expect(events(cat)).toEqual([]);
+  });
+
+  it('starts again with a scan, and forgets whoever is caught', () => {
+    asking({ infection: true });
+    ask(ada, 'near');
+    ask(ada, 'east');
+    send(ada, { t: 'catch', tag: bob.tag });
+    expect(view(ada).game.asking!.clues).toMatchObject([{ yes: [], no: [cat.id] }, { no: [cat.id] }]);
+    // Bob hunts now, and has questions too.
+    expect(view(bob).game.asking!.left).toBe(2);
+    ada.powerups.scan = 1;
+    send(ada, { t: 'scan' });
+    expect(view(ada).game.asking).toMatchObject({ left: 2, clues: [] });
+  });
+
+  it('asks only in a game that has them', () => {
+    begin();
+    wait(95);
+    ask(ada, 'near');
+    expect(view(ada).game.asking).toBeNull();
+  });
+
+  it('asks after the first ping, and from a known place', () => {
+    begin({ questions: true });
+    wait(31);
+    expect(() => ask(ada, 'near')).toThrow('Wait for the first ping.');
+    wait(65);
+    expect(() => ask(ada, 'near')).toThrow('Your phone does not know where you are yet.');
+    go(ada, at(0));
+    ask(bob, 'near');
+    ask(ada, 'constructor' as Ask);
+    expect(view(ada).game.asking!.clues).toEqual([]);
+    send(ada, { t: 'pause' });
+    expect(() => ask(ada, 'near')).toThrow('The game is paused.');
+  });
+
+  it('answers for a runner whose signal comes back after the ping', () => {
+    begin({ questions: true, patchy: true, wander: false, shrinks: 0 });
+    wait(1);
+    go(bob, at(100, 0));
+    wait(59);
+    go(ada, at(0));
+    go(cat, at(300, 0));
+    wait(30);
+    ask(ada, 'north');
+    // For Bob that goes by the last that was heard.
+    expect([...view(ada).game.asking!.clues[0].yes].sort()).toEqual([bob.id, cat.id].sort());
+    go(bob, at(100, 180));
+    wait(1);
+    expect(view(ada).game.asking!.clues[0]).toMatchObject({ yes: [cat.id], no: [bob.id] });
+  });
+
+  it('takes the place of compass only, and the other way round', () => {
+    const compass = mergeSettings(DEFAULTS, { compassOnly: true });
+    const asks = mergeSettings(compass, { questions: true });
+    expect(asks).toMatchObject({ compassOnly: false, questions: true });
+    expect(mergeSettings(asks, { compassOnly: true })).toMatchObject({ compassOnly: true, questions: false });
+    expect(mergeSettings(asks, { indoors: true }).questions).toBe(false);
+  });
+
+  it('is enough for bots to hunt by, and they ask as well', () => {
+    game = new Game(Game.create('BCDFG', 'key', true, now), seeded(3));
+    ada = game.join('Ada', 'key', now);
+    send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 200 } });
+    send(ada, { t: 'settings', patch: { questions: true, duration: 20 } });
+    send(ada, { t: 'pin', id: ada.id, pin: 'runner' });
+    send(ada, { t: 'start' });
+    wait(1300);
+    expect(game.d.phase).toBe('ended');
+    expect(game.d.players.some((p) => p.bot && p.catches)).toBe(true);
+  });
+});
+
 it('carries on a game saved before talk, objectives and compasses', () => {
   begin();
   wait(31);
   const old = JSON.parse(JSON.stringify(game.d));
   for (const key of ['objectives', 'floor', 'lines', 'lineId']) delete old[key];
-  for (const key of ['objectives', 'compassOnly']) delete old.settings[key];
+  for (const key of ['objectives', 'compassOnly', 'questions']) delete old.settings[key];
   for (const p of old.players) for (const key of ['lead', 'took', 'wroteAt', 'askedAt']) delete p[key];
   game = new Game(old, seeded(1));
   [ada, bob, cat] = game.d.players;
@@ -2512,6 +2661,16 @@ describe('a game on poor signal', () => {
       expect(game.d.phase).toBe('active');
       wait(1);
       expect(game.d).toMatchObject({ phase: 'ended', winner: 'runners' });
+    });
+
+    it('keeps what happens in that minute in order', () => {
+      runOut();
+      wait(20);
+      send(bob, { t: 'pause', help: true });
+      wait(30);
+      send(game.player(game.d.hostId)!, { t: 'carryOn' });
+      const end = game.d.endsAt - game.d.startedAt;
+      expect(game.d.log.slice(-2)).toMatchObject([{ kind: 'paused', at: end }, { kind: 'resumed', at: end }]);
     });
 
     it('goes on waiting for the others when one of them is back', () => {

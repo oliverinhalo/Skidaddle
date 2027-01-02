@@ -491,7 +491,7 @@ function Help({ onClose }: { onClose: () => void }) {
         <li><span><b>Stick together.</b> Hold the button to talk to your side, or write if you need to keep quiet. The other side gets none of it.</span></li>
         <li><span><b>Follow the compass.</b> It points to the nearest player or objective, and turns with your phone.</span></li>
         <li><span><b>Catch.</b> Touch a runner, then tap their name and your phones settle it, or type the 4 digits on their screen. If anyone is still free when time is up, the runners win.</span></li>
-        <li><span><b>Mix it up.</b> The host can add objectives for the runners to reach in time, give the hunters only a compass to go by, let runners set caught friends free, or make one runner the VIP that the rest protect.</span></li>
+        <li><span><b>Mix it up.</b> The host can add objectives for the runners to reach in time, give the hunters only a compass to go by or have them ask questions, let runners set caught friends free, or make one runner the VIP that the rest protect.</span></li>
         <li><span><b>Play indoors.</b> Pick <b>Indoors</b> in the lobby for a house with no map: hide and seek, tag, freeze tag or sardines. Hidden phones squeak now and then, so you find each other by ear.</span></li>
         <li><span><b>No signal? Play on.</b> What you do goes out as soon as there is some. For woods and hills, the host can pick <b>Poor signal</b>.</span></li>
         <li><span><b>Look after them.</b> Somebody who does not want to run can be the referee. They see everyone live, can talk to all and pause the game, and settle a catch in doubt.</span></li>

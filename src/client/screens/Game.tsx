@@ -18,6 +18,7 @@ import { endCall } from '../objectives';
 import { dayAndTime } from '../plans';
 import { native } from '../platform';
 import { amReferee } from '../referee';
+import { askedWords, clueWords } from '../questions';
 import { amWaiting, isNews, mySide } from '../rescue';
 import { standingLine, standings, withMe } from '../teams';
 import { clearNews, clearToasts, toast } from '../ui/kit';
@@ -277,6 +278,7 @@ function announce(e: GameEvent, s: StateMsg) {
       play('ping');
       // With only a compass to go by, the needle is the news.
       if (s.you.role === 'hunter' && s.game.settings.compassOnly) return;
+      if (s.game.settings.questions) return say(e.decoy ? 'Pinged! Your decoy answers for you.' : s.you.role === 'runner' ? 'Pinged! Hunters can ask about where you are now.' : s.you.role === 'hunter' ? 'New ping. Ask two things about it.' : 'New ping');
       return say(e.decoy ? 'Pinged! Hunters see you at your decoy.' : s.you.role === 'runner' ? 'Pinged! Hunters just got your position.' : 'New positions are in');
     case 'found':
       if (amReferee(s)) return;
@@ -289,6 +291,13 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'scan':
       play('scan');
       return show(indoors ? `${mine(e.id) ? 'You' : name(e.id)} made the phones squeak` : mine(e.id) ? 'Scan sent' : `${name(e.id)} used a scan`, 'hunter');
+    case 'clue':
+      if (amReferee(s)) return;
+      play('said');
+      return say(clueWords(e.clue, mine(e.clue.by) ? 'you' : name(e.clue.by), name), 'hunter');
+    case 'asked':
+      play('said');
+      return say(askedWords(e, name(e.id)), e.decoy ? 'runner' : 'hunter');
     case 'dropped':
       play('drop');
       return say('A supply drop has landed. First one there gets it.', 'warn');
