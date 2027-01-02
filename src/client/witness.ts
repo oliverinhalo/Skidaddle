@@ -57,6 +57,18 @@ const look = () => void Witness.state().then(see).catch(() => {});
 /** Asks the person. Only ever from a button. */
 export const allowWitness = async () => see(await Witness.allow());
 
+/** Android passes on what it hears only to an app that may know where it is. Asks for that, and lets go of it again. */
+export async function allowPlace(): Promise<boolean> {
+  void locator.start();
+  // Inside a house it can take very long to find out where that is, and nobody needs to know.
+  for (let i = 0; i < 90 && !phone?.listens && locator.get().gps === 'asking'; i++) {
+    await new Promise((go) => setTimeout(go, 400));
+    see(await Witness.state());
+  }
+  locator.stop();
+  return !!phone?.listens;
+}
+
 /** What Bluetooth can do on this phone, or null on the website and in apps too old for it. */
 export const useWitness = () =>
   useSyncExternalStore((fn) => {

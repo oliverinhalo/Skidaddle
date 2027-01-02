@@ -36,9 +36,9 @@ const whoSees = (s: Settings) => {
   if (s.compassOnly) return s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.';
   return s.huntersLive ? 'A ping shows hunters where every runner is. Runners see the hunters live.' : 'A ping shows both sides where the other one is.';
 };
-const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
-const PINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1800];
-const HEAD_STARTS = [0, 15, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900];
+export const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
+export const PINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1800];
+export const HEAD_STARTS = [0, 15, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900];
 const GRACES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 const SIZES = [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80];
 export const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -52,9 +52,6 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { gps, me } = useMe();
   const panel = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
-  const [qr, setQr] = useState(false);
-  const [leaving, setLeaving] = useState(false);
-  useBack(() => setLeaving(true));
   const [start, setStart] = useState<LatLng | null>(null);
   const host = players.find((p) => p.id === game.hostId);
   // Looked up again after drawing, where its zone can be renamed or removed.
@@ -102,7 +99,6 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
     map.setGhost(last, last ? endWords(game.zone!, last) : '');
   }, [map, zoneKey, editing, shrinks, finalPct]);
   useEffect(() => () => map.setGhost(null), [map]);
-  useEffect(() => void loadQr().catch(() => {}), []);
   useEffect(() => {
     map.setPips(me && !game.practice ? [{ id: 'me', kind: 'me', side: 'runner', ...me }] : []);
   }, [map, me, game.practice]);
@@ -140,24 +136,9 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   return (
     <>
-      <div className="corner">
-        <IconButton icon="back" label="Leave game" className="float" onClick={() => setLeaving(true)} />
-      </div>
+      <WayOut state={state} />
       <LobbyPanel map={map} panel={panel}>
-        <header className={game.practice ? '' : 'lobby-head'}>
-          {game.practice ? <h1 className="practice-title">Practice game</h1> : <>
-            <h1 className="unseen">Game {game.code}</h1>
-            <button type="button" className="big-code" aria-label={`Game code ${[...game.code].join(' ')}. Show the QR code.`} onClick={() => setQr(true)}>
-              {[...game.code].map((c, i) => <span key={i} style={{ '--i': i } as React.CSSProperties}>{c}</span>)}
-              <Icon name="qr" />
-            </button>
-            <button type="button" className="button" onClick={async () => {
-              const how = await shareGame(game.code);
-              if (how === 'copied') toast('Link copied. Paste it in your group chat.');
-              if (how === 'failed') toast(`Tell everyone the code: ${game.code}`);
-            }}><Icon name="share" /> Invite</button>
-          </>}
-        </header>
+        <LobbyHead state={state} />
 
         {!game.practice && !referee && gps !== 'ok' && <LocationCard gps={gps} />}
         {!referee && <BackgroundCard state={state} />}
@@ -205,18 +186,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
         {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={playing.length} hunting={hunting} talk={!game.practice} />
           : <RulesSummary s={game.settings} zone={game.zone} referee={refereeLine(state)} hunters={hunting ?? huntersFor(game.settings, playing.length)} />}
 
-        <section>
-          <h2>Your phone</h2>
-          <SoundCard state={state} />
-          <WitnessLine state={state} />
-          <BackgroundLine state={state} />
-          {!game.practice && (
-            <Toggle label="Save full replay" hint={`Goes in the accounts of players who keep this on, ${players.filter((p) => !p.bot && p.archiveConsent !== false).length} of ${players.filter((p) => !p.bot).length} here. If you turn it off you appear as Anonymous, without your route.`}
-              value={players.find((p) => p.id === you.id)?.archiveConsent !== false}
-              onChange={(on) => net.send({ t: 'archive', on })} />
-          )}
-          <Colours />
-        </section>
+        <YourPhone state={state} />
 
         {you.host && (
           <footer className="start-bar">
@@ -244,21 +214,73 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
           </footer>
         )}
       </LobbyPanel>
-
-      {qr && (
-        <Sheet title="Scan to join" onClose={() => setQr(false)} className="qr-sheet">
-          <QrCode text={joinLink(game.code)} />
-          <p className="qr-code-text">{game.code}</p>
-          <p className="aside">Point any phone camera at this. It opens the app, or the browser on a phone without it.</p>
-        </Sheet>
-      )}
-      {leaving && (
-        <Sheet title="Leave this game?" onClose={() => setLeaving(false)}>
-          <p className="aside">{you.host && players.some((p) => !p.bot && p.id !== you.id) ? 'Someone else will become the host.' : 'You can come back with the same code.'}</p>
-          <button type="button" className="slab danger" onClick={() => net.leave()}>Leave game</button>
-        </Sheet>
-      )}
     </>
+  );
+}
+
+/** The button at the top, which asks first. */
+export function WayOut({ state: { you, players } }: { state: StateMsg }) {
+  const [leaving, setLeaving] = useState(false);
+  useBack(() => setLeaving(true));
+  return <>
+    <div className="corner">
+      <IconButton icon="back" label="Leave game" className="float" onClick={() => setLeaving(true)} />
+    </div>
+    {leaving && (
+      <Sheet title="Leave this game?" onClose={() => setLeaving(false)}>
+        <p className="aside">{you.host && players.some((p) => !p.bot && p.id !== you.id) ? 'Someone else will become the host.' : 'You can come back with the same code.'}</p>
+        <button type="button" className="slab danger" onClick={() => net.leave()}>Leave game</button>
+      </Sheet>
+    )}
+  </>;
+}
+
+/** The code, big enough to read across a table, and the ways to send it round. */
+export function LobbyHead({ state: { game } }: { state: StateMsg }) {
+  const [qr, setQr] = useState(false);
+  useEffect(() => void loadQr().catch(() => {}), []);
+  if (game.practice) return <header><h1 className="practice-title">Practice game</h1></header>;
+  return <>
+    <header className="lobby-head">
+      <h1 className="unseen">Game {game.code}</h1>
+      <button type="button" className="big-code" aria-label={`Game code ${[...game.code].join(' ')}. Show the QR code.`} onClick={() => setQr(true)}>
+        {[...game.code].map((c, i) => <span key={i} style={{ '--i': i } as React.CSSProperties}>{c}</span>)}
+        <Icon name="qr" />
+      </button>
+      <button type="button" className="button" onClick={async () => {
+        const how = await shareGame(game.code);
+        if (how === 'copied') toast('Link copied. Paste it in your group chat.');
+        if (how === 'failed') toast(`Tell everyone the code: ${game.code}`);
+      }}><Icon name="share" /> Invite</button>
+    </header>
+    {qr && (
+      <Sheet title="Scan to join" onClose={() => setQr(false)} className="qr-sheet">
+        <QrCode text={joinLink(game.code)} />
+        <p className="qr-code-text">{game.code}</p>
+        <p className="aside">Point any phone camera at this. It opens the app, or the browser on a phone without it.</p>
+      </Sheet>
+    )}
+  </>;
+}
+
+/** What each person settles for themselves before a game. */
+export function YourPhone({ state }: { state: StateMsg }) {
+  const { game, you, players } = state;
+  const { indoors } = game.settings;
+  const people = players.filter((p) => !p.bot);
+  return (
+    <section>
+      <h2>Your phone</h2>
+      <SoundCard state={state} />
+      <WitnessLine state={state} />
+      {!indoors && <BackgroundLine state={state} />}
+      {!game.practice && (
+        <Toggle label={indoors ? 'Save this game' : 'Save full replay'} hint={`Goes in the accounts of players who keep this on, ${people.filter((p) => p.archiveConsent !== false).length} of ${people.length} here. If you turn it off you appear as Anonymous${indoors ? '' : ', without your route'}.`}
+          value={players.find((p) => p.id === you.id)?.archiveConsent !== false}
+          onChange={(on) => net.send({ t: 'archive', on })} />
+      )}
+      <Colours />
+    </section>
   );
 }
 

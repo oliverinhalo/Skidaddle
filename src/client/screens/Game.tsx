@@ -3,14 +3,14 @@ import { useEffect, useRef, useState } from 'react';
 import { followAlarm } from '../alarm';
 import { keepAwake } from '../awake';
 import { useLowBattery } from '../battery';
-import { type GameEvent, LOW_BATTERY, type Proof, SAYINGS, type StateMsg } from '../../shared/protocol';
+import { type GameEvent, LOW_BATTERY, type Proof, SAYINGS, type StateMsg, wonBy } from '../../shared/protocol';
 import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
 import { followBackground, useBackground } from '../background';
 import { notify, nudge, play } from '../fx';
 import { followGame } from '../live';
 import { locator, useMe } from '../location';
-import { PRIZE, SIDES } from '../log';
+import { PRIZE, SIDES, headline } from '../log';
 import { MapEngine } from '../map/engine';
 import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
@@ -26,6 +26,9 @@ import { speak } from '../voice';
 import { bandFor, followSignal } from '../signal';
 import { useClock } from '../ui/format';
 import { followWitness } from '../witness';
+import { IndoorLobby } from './IndoorLobby';
+import { IndoorPlay } from './IndoorPlay';
+import { IndoorResults } from './IndoorResults';
 import { Lobby } from './Lobby';
 import { Mini } from './Mini';
 import { Play } from './Play';
@@ -35,40 +38,13 @@ import { TalkNews } from './Talk';
 export function Game({ state }: { state: StateMsg }) {
   const { link } = useNet();
   const { gps } = useMe();
-  const theme = useTheme();
-  const box = useRef<HTMLDivElement>(null);
-  const [map, setMap] = useState<MapEngine | null>(null);
   const { game, you } = state;
+  const { indoors } = game.settings;
   const running = game.phase === 'hiding' || game.phase === 'active';
   const helping = !!game.pause?.help.includes(you.id);
   // Someone set free is seen again at once, so their phone never stops saying where it is.
   const playing = you.role !== 'out' || amWaiting(state);
 
-  useEffect(() => {
-    const engine = new MapEngine(box.current!, theme);
-    setMap(engine);
-    // End-to-end tests read the camera through this.
-    if (import.meta.env.DEV) (window as unknown as { __map: MapEngine }).__map = engine;
-    return () => engine.destroy();
-  }, []);
-  useEffect(() => map?.setTheme(theme), [map, theme]);
-  useEffect(() => {
-    if (!running || game.practice) return;
-    const look = () => {
-      const zone = net.get().state?.game.zone;
-      const dark = !!zone && isDark(net.now(), zoneCenter(zone));
-      if (darkOutside(dark) && dark) toast('It is dark outside, so night colours are on.');
-    };
-    // Not while the screen is telling them who they are.
-    const first = setTimeout(look, 6000), every = setInterval(look, 60_000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(every);
-    };
-  }, [running, game.practice]);
-  // The map of the zone, for places with no signal. Practice is played from one spot.
-  const toKeep = game.zone && game.phase !== 'ended' && !game.practice && link === 'open' ? JSON.stringify(game.zone) : '';
-  useEffect(() => (map && toKeep ? keepMap(JSON.parse(toKeep) as Zone, map.askAgain) : undefined), [map, toKeep]);
   useEffect(() => net.onEvent(announce), []);
   useEffect(clearNews, [running, game.phase === 'ended']);
   useEffect(followGame, []);
@@ -77,10 +53,16 @@ export function Game({ state }: { state: StateMsg }) {
   useEffect(followAlarm, []);
   useEffect(followSignal, []);
 
-  // Location: asked for in the lobby, shared only while the game is running.
+  // Location: asked for in the lobby, shared only while the game is running. In a house nobody needs it, so it goes off.
+  const had = useRef(false);
   useEffect(() => {
-    if (!game.practice) void locator.resume();
-  }, [game.practice]);
+    if (game.practice) return;
+    if (indoors) {
+      had.current = locator.get().gps === 'ok';
+      locator.stop();
+    } else if (had.current) void locator.start();
+    else void locator.resume();
+  }, [game.practice, indoors]);
   useEffect(() => {
     if (game.practice || link !== 'open') return;
     const status = gps === 'asking' ? 'none' : gps;
@@ -115,28 +97,28 @@ export function Game({ state }: { state: StateMsg }) {
       const spot = offset(mid, 60, Math.random() * 360);
       locator.beginWalk(inPlay(game.zone, spot, 5) ? spot : stepOut(game.zone, mid, 5) ?? mid);
     }
-    locator.share(running && (playing || helping));
-  }, [running, playing, helping]);
+    locator.share(running && (playing || helping) && !indoors);
+  }, [running, playing, helping, indoors]);
   // The whole game, and while waiting for it to start. A phone left lying in a lobby may go to sleep after a while.
   const waiting = game.phase === 'lobby' && !game.practice;
   useEffect(() => {
     void keepAwake(running || waiting, running && !game.practice
-      ? () => toast('Your browser lets the screen go to sleep, and then you are off the map. Touch it now and then.', 'warn') : undefined);
+      ? () => toast(`Your browser lets the screen go to sleep, and then ${indoors ? 'your phone cannot squeak' : 'you are off the map'}. Touch it now and then.`, 'warn') : undefined);
     if (!waiting) return;
     const id = setTimeout(() => void keepAwake(false), 30 * 60_000);
     return () => clearTimeout(id);
   }, [running, waiting, game.practice]);
   // A browser stops sharing location when the phone locks. Say so, or nobody would know why they were caught.
   useEffect(() => {
-    if (!running || native || game.practice || you.role === 'out') return;
+    if (!running || (native && !indoors) || game.practice || you.role === 'out') return;
     let left = 0;
     const turn = () => {
       if (document.visibilityState === 'hidden') left = Date.now();
-      else if (left && Date.now() - left > 15_000) toast('Your location was paused while you were away. Keep this page open.', 'warn');
+      else if (left && Date.now() - left > 15_000) toast(indoors ? 'Your phone cannot squeak while the game is in the background. Keep it open.' : 'Your location was paused while you were away. Keep this page open.', 'warn');
     };
     document.addEventListener('visibilitychange', turn);
     return () => document.removeEventListener('visibilitychange', turn);
-  }, [running, game.practice, you.role]);
+  }, [running, game.practice, you.role, indoors]);
   useEffect(() => () => {
     locator.share(false);
     void keepAwake(false);
@@ -144,18 +126,58 @@ export function Game({ state }: { state: StateMsg }) {
   }, []);
 
   return (
-    <main className={`game phase-${game.phase} role-${mySide(state)}`}>
-      <div ref={box} className="map" />
-      {map && (
-        running ? <Play map={map} state={state} />
-          : game.phase === 'ended' ? <Results map={map} state={state} />
-          : <Lobby map={map} state={state} />
-      )}
-      {map && <Mini map={map} state={state} />}
+    <main className={`game phase-${game.phase} role-${mySide(state)} ${indoors ? 'indoors' : ''}`}>
+      {indoors ? <>
+        {running ? <IndoorPlay state={state} /> : game.phase === 'ended' ? <IndoorResults state={state} /> : <IndoorLobby state={state} />}
+        <Mini state={state} />
+      </> : <Outdoors state={state} running={running} />}
       {!game.practice && <TalkNews state={state} />}
-      <Band route={running && playing && !game.practice && gps === 'ok'} />
+      <Band route={running && playing && !game.practice && !indoors && gps === 'ok'} />
     </main>
   );
+}
+
+/** Everything that goes with the map. In a house there is none, and it is made anew when the host goes back outside. */
+function Outdoors({ state, running }: { state: StateMsg; running: boolean }) {
+  const { game } = state;
+  const { link } = useNet();
+  const theme = useTheme();
+  const box = useRef<HTMLDivElement>(null);
+  const [map, setMap] = useState<MapEngine | null>(null);
+  useEffect(() => {
+    const engine = new MapEngine(box.current!, theme);
+    setMap(engine);
+    // End-to-end tests read the camera through this.
+    if (import.meta.env.DEV) (window as unknown as { __map: MapEngine }).__map = engine;
+    return () => engine.destroy();
+  }, []);
+  useEffect(() => map?.setTheme(theme), [map, theme]);
+  useEffect(() => {
+    if (!running || game.practice) return;
+    const look = () => {
+      const zone = net.get().state?.game.zone;
+      const dark = !!zone && isDark(net.now(), zoneCenter(zone));
+      if (darkOutside(dark) && dark) toast('It is dark outside, so night colours are on.');
+    };
+    // Not while the screen is telling them who they are.
+    const first = setTimeout(look, 6000), every = setInterval(look, 60_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(every);
+    };
+  }, [running, game.practice]);
+  // The map of the zone, for places with no signal. Practice is played from one spot.
+  const toKeep = game.zone && game.phase !== 'ended' && !game.practice && link === 'open' ? JSON.stringify(game.zone) : '';
+  useEffect(() => (map && toKeep ? keepMap(JSON.parse(toKeep) as Zone, map.askAgain) : undefined), [map, toKeep]);
+  return <>
+    <div ref={box} className="map" />
+    {map && (
+      running ? <Play map={map} state={state} />
+        : game.phase === 'ended' ? <Results map={map} state={state} />
+        : <Lobby map={map} state={state} />
+    )}
+    {map && <Mini map={map} state={state} />}
+  </>;
 }
 
 /** What is going on with the signal, for as long as something is. */
@@ -193,6 +215,7 @@ function announce(e: GameEvent, s: StateMsg) {
     if (e.kind !== 'pinged' || s.you.role === 'runner') speak(text);
   };
   if (!isNews(e, s)) return;
+  const { indoors, play: kind } = s.game.settings;
   switch (e.kind) {
     case 'joined':
       if (s.game.phase !== 'lobby') return;
@@ -209,7 +232,8 @@ function announce(e: GameEvent, s: StateMsg) {
       return play('go');
     case 'released':
       play('go');
-      return say(s.you.role === 'hunter' ? 'Go! The hunt is on.' : 'The hunters are loose!', 'hunter');
+      return say(s.you.role === 'hunter' ? (kind === 'tag' ? 'Go! Tag somebody.' : 'Go! The hunt is on.')
+        : kind === 'tag' ? 'Run! They are coming.' : kind === 'sardines' ? 'They are looking now.' : 'The hunters are loose!', 'hunter');
     case 'paused':
       play('alert');
       // The panel says the same to anyone looking at the screen.
@@ -233,10 +257,11 @@ function announce(e: GameEvent, s: StateMsg) {
       return say(mine(e.id) ? 'Pinged! You had no signal the last time, so it was now.' : `${name(e.id)} has signal again, so here is their ping`);
     case 'ghosted':
       play('slip');
+      if (indoors) return show(mine(e.id) ? 'Your phone kept quiet' : 'One phone kept quiet', 'runner');
       return say(mine(e.id) ? 'You slipped that ping' : `${name(e.id)} slipped that ping`, 'runner');
     case 'scan':
       play('scan');
-      return show(mine(e.id) ? 'Scan sent' : `${name(e.id)} used a scan`, 'hunter');
+      return show(indoors ? `${mine(e.id) ? 'You' : name(e.id)} made the phones squeak` : mine(e.id) ? 'Scan sent' : `${name(e.id)} used a scan`, 'hunter');
     case 'dropped':
       play('drop');
       return say('A supply drop has landed. First one there gets it.', 'warn');
@@ -300,7 +325,7 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'claimed': {
       play('alert');
       // The question comes up by itself. This is for a phone in a pocket.
-      const text = `${name(e.by)} says they caught you`;
+      const text = `${name(e.by)} says they ${kind === 'tag' ? 'tagged' : kind === 'sardines' ? 'found' : 'caught'} you`;
       notify(`${text}. Open the game to answer.`);
       return speak(text);
     }
@@ -331,7 +356,37 @@ function announce(e: GameEvent, s: StateMsg) {
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
       // Nobody was caught, so without this nobody would know why it is over.
       if (e.how === 'host') return say(`${who} ${SIDES[caught?.role ?? 'out']}`, undefined, true);
-      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}${e.vip === false && s.you.role === 'hunter' ? '. Not the VIP.' : ''}`, 'hunter');
+      return say(`${who} ${kind === 'freeze' ? 'frozen' : 'caught'}${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' && caught && withMe(s, caught) ? '. You can set them free.' : ''}${mine(e.id) && e.proof ? WHY[e.proof] : ''}${e.vip === false && s.you.role === 'hunter' ? '. Not the VIP.' : ''}`, 'hunter');
+    }
+    // See IndoorPlay. This is for a phone that somebody looks at and does not hear.
+    case 'squeak':
+      return;
+    case 'it':
+      play(mine(e.by) ? 'gotcha' : mine(e.id) ? 'caught' : 'said');
+      if (!e.by) return say(mine(e.id) ? 'You are it now' : `${name(e.id)} is it now`, 'hunter');
+      return say(mine(e.id) ? `${name(e.by)} tagged you. You are it!` : `${mine(e.by) ? 'You' : name(e.by)} tagged ${name(e.id)}${mine(e.by) ? '. Get away!' : ''}`, mine(e.by) ? 'runner' : 'hunter');
+    case 'spotted': {
+      play(mine(e.id) ? 'gotcha' : 'said');
+      if (mine(e.id)) return say('You found them. Squeeze in and keep quiet!', 'runner');
+      const text = `${name(e.id)} found ${s.you.role === 'runner' ? 'you' : 'them'}. ${e.left === 1 && s.you.role === 'hunter' ? 'You are the last one looking!' : `${e.left} still looking.`}`;
+      // Somebody who is still looking may be at the door.
+      return s.you.role === 'runner' ? show(text, 'runner') : say(text, 'warn');
+    }
+    case 'swapped': {
+      play(mine(e.hunter) || mine(e.runner) ? 'alert' : 'said');
+      const why = `Nobody was ${kind === 'tag' ? 'tagged' : 'caught'}`;
+      // Your new side also comes up across the screen.
+      if (mine(e.hunter) || mine(e.runner)) {
+        const text = `${why}, so you changed places with ${name(mine(e.hunter) ? e.runner : e.hunter)}`;
+        notify(text);
+        return speak(text);
+      }
+      return say(`${why}, so ${name(e.hunter)} and ${name(e.runner)} changed places`, 'warn');
+    }
+    case 'sides': {
+      const team = s.game.teams?.list[e.team];
+      play('alert');
+      return team && say(`Nobody was caught. ${team.name} hunts now.`, 'warn');
     }
     case 'vip': {
       // Not out loud, where a hunter could hear it.
@@ -348,10 +403,10 @@ function announce(e: GameEvent, s: StateMsg) {
     }
     case 'ended': {
       const me = s.players.find((p) => p.id === s.you.id);
-      const side = me?.startRole === 'hunter' ? 'hunters' : 'runners';
-      play(side === e.winner || amReferee(s) ? 'win' : 'lose');
+      play((me && wonBy(s.game, me)) || amReferee(s) ? 'win' : 'lose');
       const line = s.game.teams ? ` ${standingLine(standings(s))}.` : '';
-      const text = line.length > 2 ? `${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}` : endCall(s.game, s.players);
+      const text = s.game.winners ? `Time is up. ${headline({ ...s.game, play: kind, players: s.players })}.`
+        : line.length > 2 ? `${e.winner === 'runners' ? 'Runners win!' : 'Hunters win!'}${line}` : endCall(s.game, s.players);
       notify(text);
       return speak(text, true);
     }

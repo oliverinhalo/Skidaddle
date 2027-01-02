@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { distance } from '../../shared/geo';
 import { type Claim, type ClientMsg, GRAB_HOLD, type PublicPlayer, type StateMsg, askTime, isReferee, judgeTime } from '../../shared/protocol';
-import type { Play } from '../../shared/settings';
+import type { Play, Settings } from '../../shared/settings';
 import { play } from '../fx';
 import { useMe } from '../location';
 import { net, useNet } from '../net';
@@ -109,13 +109,15 @@ function Keypad({ code: { tag, setTag, refused, problem, press } }: { code: Code
 }
 
 /** What catching is called in each game, on both sides of it. */
-const CAUGHT = { title: 'Caught someone?', button: 'Caught?', who: 'who you caught', count: 'is still in the game', did: 'catch you' };
+const CAUGHT = { title: 'Caught someone?', button: 'Caught?', mine: 'Catch someone', past: 'caught', who: 'who you caught', count: 'is still in the game', did: 'catch you' };
 const WORDS: Record<Play, typeof CAUGHT> = {
   hide: CAUGHT,
-  freeze: CAUGHT,
-  tag: { ...CAUGHT, title: 'Tagged someone?', button: 'Tagged?', who: 'who you tagged', did: 'tag you' },
-  sardines: { title: 'Found them?', button: 'Found?', who: 'who you found', count: 'has not been found yet', did: 'find you' },
+  freeze: { ...CAUGHT, mine: 'Freeze someone' },
+  tag: { ...CAUGHT, title: 'Tagged someone?', button: 'Tagged?', mine: 'Tag someone', past: 'tagged', who: 'who you tagged', did: 'tag you' },
+  sardines: { title: 'Found them?', button: 'Found?', mine: 'I found them', past: 'found', who: 'who you found', count: 'has not been found yet', did: 'find you' },
 };
+
+export const catchWords = ({ play }: Pick<Settings, 'play'>) => WORDS[play];
 
 /** For hunters: name who you caught, or type their code. */
 export function CatchSheet({ state, now, onClose }: { state: StateMsg; now: number; onClose: () => void }) {

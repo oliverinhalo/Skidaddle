@@ -21,7 +21,7 @@ import { friendFirst, friendsWaiting, mySide, sideOf, waitingPips } from '../res
 import { liveFirst } from '../sights';
 import { act } from '../signal';
 import { myTeam, withMe } from '../teams';
-import { sideName } from '../indoors';
+import { type Way, sideName } from '../indoors';
 import { clock, metres, useClock } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon, type IconName } from '../ui/icons';
@@ -399,7 +399,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const friend = friendFirst(friends[0], state, me);
   const lines = [friend && rescueLine, onGoal && goalLine, dropLine, markLine, goalLine, rescueLine].filter((it, i, all) => it && all.indexOf(it) === i) as ReactNode[];
   const nextPing = nextPingOf(game);
-  const next = Math.min(zone.stages > 0 && zone.start > now ? zone.start : Infinity, nextPing ?? Infinity);
+  const next = Math.min(zone.stages > 0 && zone.start > now ? zone.start : Infinity, nextPing ?? Infinity, game.swapAt || Infinity);
   const nameOf = (id: string) => byId.get(id)?.name ?? 'Someone';
   const showZone = () => {
     setFollow(false);
@@ -469,8 +469,8 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             {/* Only whichever comes first. The map shows the zone closing. */}
             {next < Infinity && <div className={`next ${next - now < 10_000 ? 'soon' : ''}`}>
               {nextPing && <i className="closing" style={{ '--left': Math.max(0, Math.min(1, (nextPing - now) / (game.settings.pingEvery * 1000))) } as React.CSSProperties} />}
-              <small>{next === nextPing ? 'Ping in' : 'Shrinks in'}</small>
-              <b><Digits label={next === nextPing ? 'Next ping in' : 'The zone shrinks in'}>{clock(next - now)}</Digits></b>
+              <small>{next === nextPing ? 'Ping in' : next === game.swapAt ? 'Swap in' : 'Shrinks in'}</small>
+              <b><Digits label={next === nextPing ? 'Next ping in' : next === game.swapAt ? 'Sides change in' : 'The zone shrinks in'}>{clock(next - now)}</Digits></b>
             </div>}
             <IconButton icon="menu" label="Menu" onClick={() => setOpen('menu')} />
           </div>
@@ -546,6 +546,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       </div>
 
       {!pause && deadline - now < 11_500 && <LastSeconds at={deadline} ground={map.ground} />}
+      {!pause && game.swapAt > 0 && game.swapAt - now < 11_500 && <LastSeconds at={game.swapAt} ground={map.ground} />}
       <RoleReveal role={mySide(state)} referee={referee} startedAt={game.startedAt} waits={game.hideUntil > now} now={now} objectives={objectivesFor(game.settings)}
         vip={vipOn(game.settings) ? (game.vip === you.id ? 'you' : byId.get(game.vip!)?.name ?? 'someone') : undefined}
         team={myTeam(state)?.name} against={game.teams?.list[game.teams.hunting].name} />
@@ -660,11 +661,12 @@ function Lines({ panel, lines }: { panel: RefObject<HTMLDivElement | null>; line
 /** Wider as it gets nearer, so closeness can be felt without reading the number. */
 const looming = (m: number) => ({ fontStretch: `${Math.round(66 + 44 * Math.max(0, 1 - m / 250))}%` });
 
-function PausePanel({ state, me, bearingOf, onPick }: {
+export function PausePanel({ state, me, bearingOf, onPick }: {
   state: StateMsg; me: LatLng | null; bearingOf: number; onPick: (at: LatLng) => void;
 }) {
   const { game, you, players } = state;
   const pause = game.pause!;
+  const { indoors } = game.settings;
   const name = (id: string) => players.find((p) => p.id === id)?.name ?? 'Someone';
   const helping = pause.help.includes(you.id);
   const referee = amReferee(state);
@@ -673,7 +675,7 @@ function PausePanel({ state, me, bearingOf, onPick }: {
   return (
     <div className={`paused ${pause.help.length ? 'help' : ''}`}>
       <div className="calling">
-        {helping && <p><b>Everyone can see you</b> The game has stopped and your friends know where you are. If someone is hurt, call the emergency services first.</p>}
+        {helping && <p><b>{indoors ? 'Everyone knows' : 'Everyone can see you'}</b> The game has stopped{indoors ? '. Shout, so that they can find you.' : ' and your friends know where you are.'} If someone is hurt, call the emergency services first.</p>}
         {others.map((id) => {
           const l = net.live[id];
           const at = l && { lat: l[0], lng: l[1] };
@@ -681,11 +683,11 @@ function PausePanel({ state, me, bearingOf, onPick }: {
             <button key={id} type="button" disabled={!at} onClick={() => at && onPick(at)}>
               <b>{name(id)} needs help</b>
               {at && me ? <span><Icon name="arrow" size={20} turn={bearing(me, at) - bearingOf} /> {metres(distance(me, at))} away</span>
-                : <span>{at ? 'They are on the map' : 'Their phone is not sharing where they are'}</span>}
+                : <span>{at ? 'They are on the map' : indoors ? 'Go and look for them' : 'Their phone is not sharing where they are'}</span>}
             </button>
           );
         })}
-        {!pause.help.length && <p><b>Paused</b> {you.host || referee ? 'The clock, the pings and the zone are all waiting for you.' : `Stay where you are. ${keeper} will start the clock again.`}</p>}
+        {!pause.help.length && <p><b>Paused</b> {you.host || referee ? `The clock${indoors ? ' and the squeaks are both' : ', the pings and the zone are all'} waiting for you.` : `Stay where you are. ${keeper} will start the clock again.`}</p>}
       </div>
       {helping && <button type="button" className="button" onClick={() => act({ t: 'ok' })}>I am OK now</button>}
       {you.host || referee ? (
@@ -803,8 +805,8 @@ function useNudge(metres: number, near: number, words: string) {
  * For running with the phone in a hand or a pocket: nothing on it can be pressed by accident,
  * and a mostly black screen saves battery while keeping a web page awake.
  */
-function Pocket({ role, left, hiding, outside, nearest, lead, me, now, onOpen, children }: {
-  role: 'hunter' | 'runner'; left: string; hiding: boolean; outside: string | null; nearest: Target | null;
+export function Pocket({ role, called, left, note, hiding, outside, nearest, lead, me, now, onOpen, children }: {
+  role: 'hunter' | 'runner'; called?: string; left: string; note?: string; hiding: boolean; outside: string | null; nearest: Target | null;
   lead: Lead | null; me: LatLng | null; now: number; onOpen: () => void; children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -814,7 +816,7 @@ function Pocket({ role, left, hiding, outside, nearest, lead, me, now, onOpen, c
   return (
     // Going back by accident must not open it, but a browser may insist.
     <dialog ref={ref} className={`pocket side-${role} ${outside ? 'out' : ''}`} aria-label="Pocket screen" onCancel={(e) => e.preventDefault()} onClose={onOpen}>
-      <p>{role === 'hunter' ? 'Hunter' : 'Runner'}</p>
+      <p>{called ?? (role === 'hunter' ? 'Hunter' : 'Runner')}</p>
       <b className="pocket-clock">{left}</b>
       {outside ? <p className="pocket-out">{outside}</p>
         : me && nearest && !hiding ? (
@@ -823,7 +825,7 @@ function Pocket({ role, left, hiding, outside, nearest, lead, me, now, onOpen, c
             <b>{metres(distance(me, nearest.at))}</b>
           </p>
         ) : lead ? <p className="pocket-near">Nearest runner, {clock(now - lead.at)} ago<b>{metres(lead.metres)}</b></p>
-        : <p>{hiding ? 'Head start' : 'Nobody on the map yet'}</p>}
+        : <p>{hiding ? 'Head start' : note ?? 'Nobody on the map yet'}</p>}
       {children}
       <HoldButton onHeld={onOpen}>Hold to open</HoldButton>
       <Toasts />
@@ -831,21 +833,22 @@ function Pocket({ role, left, hiding, outside, nearest, lead, me, now, onOpen, c
   );
 }
 
-/** The last ten seconds of the head start, and of the game, fill the map. They lie on it, so that nobody is hidden by them. */
-function LastSeconds({ at, ground }: { at: number; ground: HTMLElement }) {
+/** The last ten seconds of the head start, and of the game, fill the map. They lie on it, so that nobody is hidden by them. Without a map they come where this stands. */
+export function LastSeconds({ at, ground }: { at: number; ground?: HTMLElement }) {
   const now = useClock(100); // So that the beeps are even.
   const n = Math.ceil((at - now) / 1000);
   const on = n > 0 && n <= 10;
   useEffect(() => {
     if (on) play('tick');
   }, [n, on]);
-  return on ? createPortal(<div className="last-seconds" aria-hidden="true"><b key={n}>{n}</b></div>, ground) : null;
+  const big = on && <div className="last-seconds" aria-hidden="true"><b key={n}>{n}</b></div>;
+  return big && ground ? createPortal(big, ground) : big || null;
 }
 
 const REVEAL = 4200;
 
-function RoleReveal({ role, referee, startedAt, waits, now, objectives, vip, team, against }: {
-  role: Role; referee: boolean; startedAt: number; waits: boolean; now: number; objectives: number; vip?: string; team?: string; against?: string;
+export function RoleReveal({ role, referee, startedAt, waits, now, objectives, vip, team, against, way }: {
+  role: Role; referee: boolean; startedAt: number; waits: boolean; now: number; objectives: number; vip?: string; team?: string; against?: string; way?: Way;
 }) {
   const [shown, setShown] = useState<{ role: Role; turned: boolean } | null>(null);
   const last = useRef<Role | null>(null);
@@ -862,10 +865,12 @@ function RoleReveal({ role, referee, startedAt, waits, now, objectives, vip, tea
   const hunter = shown?.role === 'hunter';
   const precious = vip === 'you' && !hunter;
   const judge = shown?.role === 'out';
-  const lead = `${shown?.turned ? 'Now you are' : 'You are'} ${precious || judge ? 'the' : 'a'}`;
-  const what = judge ? 'Referee' : hunter ? 'Hunter' : precious ? 'VIP' : 'Runner';
+  const side = way && shown && !judge && !precious ? way[hunter ? 'hunter' : 'runner'] : null;
+  const what = judge ? 'Referee' : side ?? (hunter ? 'Hunter' : precious ? 'VIP' : 'Runner');
+  // Nobody is "a hiding".
+  const lead = `${shown?.turned ? 'Now you are' : 'You are'}${precious || judge ? ' the' : side && side !== 'Hunter' && side !== 'Runner' ? '' : ' a'}`;
   const sides = team && (hunter ? `You are with ${team}. ` : `You are with ${team}, up against ${against}. `);
-  const how = judge ? 'You see everyone, and nobody sees you. Talk to them all, and stop the game if you have to.' : (sides ?? '') + (objectives
+  const how = judge ? `${way ? 'You see who is on which side.' : 'You see everyone, and nobody sees you.'} Talk to them all, and stop the game if you have to.` : (sides ?? '') + (way ? way[hunter ? 'hunt' : 'run'] : objectives
     ? hunter ? `Catch them all, or keep them from their ${objectives === 1 ? 'objective' : `${objectives} objectives`} until time is up.`
       : `Reach ${objectives === 1 ? 'the objective' : `all ${objectives} objectives`} before time is up, and do not get caught.`
     : !hunter ? 'Get away, stay in the zone, outlast the clock.' : shown?.turned ? 'Go and get the rest of them.' : waits ? 'Wait for the signal, then catch them all.' : 'Catch them all before time is up.')

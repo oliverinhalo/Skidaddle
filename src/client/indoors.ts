@@ -3,7 +3,7 @@ import { type Play, type Settings, playOf } from '../shared/settings';
 import { clock } from './ui/format';
 
 /** What is said about a game in a house: how each way to play goes, and what its two sides are called. */
-interface Way {
+export interface Way {
   name: string;
   /** On its button in the lobby. */
   short: string;
@@ -64,6 +64,26 @@ export function standing({ game, you, players }: Pick<StateMsg, 'game' | 'you' |
     default:
       return `${left} runner${left === 1 ? '' : 's'} left`;
   }
+}
+
+export interface Group {
+  title: string;
+  side: 'hunter' | 'runner' | 'out';
+  members: PublicPlayer[];
+}
+
+/** Everyone, by where they stand, those to go by first. */
+export function inGroups({ game, players }: Pick<StateMsg, 'game' | 'players'>): Group[] {
+  const { play } = game.settings;
+  const are = (role: Role) => players.filter((p) => p.role === role);
+  const waiting = players.filter((p) => p.waiting);
+  const gone = players.filter((p) => p.role === 'out' && p.startRole !== 'out' && !p.waiting);
+  const hunters: Group = { title: play === 'sardines' ? 'Still looking' : 'Hunters', side: 'hunter', members: are('hunter') };
+  const runners: Group = { title: play === 'sardines' ? 'Hiding together' : play === 'freeze' ? 'Free' : 'Not caught yet', side: 'runner', members: are('runner') };
+  return [
+    ...(play === 'sardines' ? [hunters, runners] : [runners, { title: 'Frozen', side: 'out', members: waiting } satisfies Group, hunters]),
+    { title: 'Out', side: 'out', members: gone },
+  ];
 }
 
 /** When the next squeak is, or null when the game is over before it. */
