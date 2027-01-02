@@ -397,6 +397,11 @@ async function friends() {
   await cat.screenshot({ path: `${SHOTS}/mark.png` });
   await cat.mouse.move(120, 400);
   await cat.mouse.down();
+  // As on a slow phone: too busy to notice how long it has been until the finger is up again.
+  await cat.evaluate(() => void setTimeout(() => {
+    const from = performance.now();
+    while (performance.now() - from < 900);
+  }, 300));
   await cat.waitForTimeout(800);
   await cat.mouse.up();
   await bob.getByRole('button', { name: /^Cat\u2019s mark/ }).waitFor();

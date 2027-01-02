@@ -13,6 +13,7 @@ import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.verify.domain.DomainVerificationManager;
 import android.content.pm.verify.domain.DomainVerificationUserState;
+import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -111,6 +112,22 @@ public class ShellPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Could not read the app version.", e);
         }
+    }
+
+    /** What shows behind the clock and the bar at the bottom, where the page does not reach under them. */
+    @PluginMethod
+    public void paint(PluginCall call) {
+        int colour;
+        try {
+            colour = Color.parseColor(call.getString("colour", ""));
+        } catch (RuntimeException e) {
+            call.reject("Needs a colour.");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            getActivity().getWindow().getDecorView().setBackgroundColor(colour);
+            call.resolve();
+        });
     }
 
     /** Opens the settings page where the person allows this app to install its own updates. */

@@ -26,6 +26,8 @@ export interface BackgroundUse {
 export interface ShellPlugin {
   /** `back` is whether Android shows where back leads while the finger is still on its way. Apps from before that do not say. */
   about(): Promise<{ version: number; shell: string; allowed: boolean; quiet: boolean; back?: boolean }>;
+  /** Such as #0e0e0e, for behind the clock. In older versions of Android's browser the page does not reach that far. */
+  paint(o: { colour: string }): Promise<void>;
   allow(): Promise<{ allowed: boolean }>;
   download(o: { url: string; version: number }): Promise<void>;
   install(o: { version: number }): Promise<void>;

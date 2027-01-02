@@ -6,6 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { Webview } from './webview.mjs';
 
 const PORT = 8792;
@@ -207,12 +208,12 @@ async function play() {
     await ada.press('Menu');
     await ada.shows('dialog.sheet');
     await sleep(1000);
-    // Slowly, so that there is time to look.
-    const finger = spawn('adb', ['shell', `input swipe 2 ${Math.round(high / 2)} ${Math.round(wide * 0.6)} ${Math.round(high / 2)} 5000`], { stdio: 'ignore' });
-    const lifted = new Promise((done) => finger.once('exit', done));
+    // Off the edge at once, or Android takes it for a finger that rests there. Then it waits, so that there is time to look.
+    const finger = (what, across) => `input motionevent ${what} ${Math.round(across * wide)} ${Math.round(high / 2)}`;
+    sh([finger('DOWN', 0.005), finger('MOVE', 0.08), finger('MOVE', 0.2), finger('MOVE', 0.4)].join('; '));
     await until('the menu follows the finger that goes back', () => ada.run(() => new DOMMatrix(getComputedStyle(document.querySelector('dialog.sheet')).transform).m42 > 20), 5000);
     shot('back');
-    await lifted;
+    sh([finger('MOVE', 0.5), finger('UP', 0.5)].join('; '));
     await ada.hides('dialog.sheet');
     await ada.press('Menu');
     await ada.shows('dialog.sheet');
@@ -264,6 +265,12 @@ async function play() {
   await until('the game is over', () => ada.sees('button', 'What happened', true));
   await part('sleep', () => until('the phone may sleep again', () => !sh('dumpsys power').match(/Wake Locks:[\s\S]*?\n\n/)?.[0].includes('skiddadle:game')));
   shot('results');
+  await part('clock', async () => {
+    const night = await ada.run(() => document.documentElement.dataset.theme === 'night');
+    const { channels } = await sharp(adb('exec-out', 'screencap', '-p')).extract({ left: 0, top: 0, width: 20, height: 20 }).stats();
+    assert.equal(channels[0].mean < 80, night, `behind the clock it is ${channels[0].mean} bright, and the page is ${night ? 'dark' : 'light'}`);
+    console.log('ok   the clock is on the same colour as the page');
+  });
 
   await ada.press('Share the result');
   await part('video', async () => {
@@ -301,6 +308,7 @@ async function play() {
     if (await ada.sees('dialog.sheet')) back();
     await ada.hides('dialog.sheet');
     back();
+    await ada.press('Leave game', { css: 'dialog.sheet button' });
     await ada.shows('.home');
     await sleep(1500);
     back();

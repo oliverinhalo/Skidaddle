@@ -79,6 +79,8 @@ const FOLLOW = 700;
 const STEER = 130;
 /** How long names on the map take to fade in. After the smallest move, the map is drawn every frame until they have. */
 const FADE = 150;
+/** How long a finger stays on one spot before that marks it. */
+const HOLD = 550;
 /** Dots of the screen that the map moves at a time while it keeps up with someone. */
 const STRIDE = 1.5;
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -212,8 +214,20 @@ export class MapEngine {
   private touched = false;
   private watchHolds(el: HTMLElement) {
     let timer = 0;
-    let from = { x: 0, y: 0 };
-    const stop = () => clearTimeout(timer);
+    let from = { x: 0, y: 0, at: 0 };
+    /** The press is still on one spot, and nothing has come of it yet. */
+    let waiting = false;
+    const stop = () => {
+      clearTimeout(timer);
+      waiting = false;
+    };
+    const hold = () => {
+      stop();
+      this.held = true;
+      const box = el.getBoundingClientRect();
+      const at = this.map.unproject([from.x - box.left, from.y - box.top]);
+      this.onHold?.({ lat: at.lat, lng: at.lng });
+    };
     el.addEventListener('pointerdown', (e) => {
       stop();
       this.held = false;
@@ -221,17 +235,15 @@ export class MapEngine {
       this.map._fadeDuration = FADE;
       // A second finger means they are zooming.
       if (!e.isPrimary || e.button !== 0 || !this.onHold) return;
-      from = { x: e.clientX, y: e.clientY };
-      const box = el.getBoundingClientRect();
-      timer = window.setTimeout(() => {
-        this.held = true;
-        const at = this.map.unproject([from.x - box.left, from.y - box.top]);
-        this.onHold?.({ lat: at.lat, lng: at.lng });
-      }, 550);
+      from = { x: e.clientX, y: e.clientY, at: e.timeStamp };
+      waiting = true;
+      timer = window.setTimeout(hold, HOLD);
     });
     el.addEventListener('pointermove', (e) => Math.hypot(e.clientX - from.x, e.clientY - from.y) > 9 && stop());
-    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
-      el.addEventListener(type, () => {
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
+      el.addEventListener(type, (e) => {
+        // A busy phone hears of the finger lifting before its own clock, although it was down for long enough.
+        if (type === 'pointerup' && waiting && e.timeStamp - from.at >= HOLD) hold();
         stop();
         this.touched = false;
         this.zooming.until = 0;
