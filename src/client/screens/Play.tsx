@@ -32,6 +32,7 @@ import { canSpeak, setVoice, speak, voiceOn } from '../voice';
 import { BackgroundLine } from './Background';
 import { CatchSheet, ClaimSheets, GrabAlarm } from './Catching';
 import { Compass, LeadReadout, NO_PING } from './Compass';
+import { heirs } from './Host';
 import { HouseRules } from './HouseRules';
 import { Latecomer, Returned } from './Latecomer';
 import { SaveToggle } from './Lobby';
@@ -938,6 +939,7 @@ export function Menu({ state, onClose }: { state: StateMsg; onClose: () => void 
   const [float, setFloatState] = useState(floatOn);
   /** What was asked for and needs a second tap: to end it, to leave, or to remove the player with this id. */
   const [sure, setSure] = useState<string | null>(null);
+  const next = heirs(state);
   const [picked, setPicked] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
   const order = (p: PublicPlayer) => (isReferee(p, game.phase) ? 3 : { runner: 0, hunter: 1, out: 2 }[p.role]);
@@ -1003,10 +1005,15 @@ export function Menu({ state, onClose }: { state: StateMsg; onClose: () => void 
             return (
               <li key={p.id}>
                 {you.host ? <button type="button" className="player-row" aria-expanded={picked === p.id} onClick={() => { setPicked(picked === p.id ? null : p.id); setSure(null); }}>{row}</button> : row}
-                <Fold open={picked === p.id}>
+                <Fold open={you.host && picked === p.id}>
                   <div className="host-tools">
                     <Segmented label={`Side for ${p.name}`} value={p.role} onChange={(role) => act({ t: 'role', id: p.id, role })}
                       options={[{ value: 'runner', label: sideName(game.settings, 'runner') }, { value: 'hunter', label: sideName(game.settings, 'hunter') }, { value: 'out', label: 'Out' }]} />
+                    {next.includes(p) && (
+                      <button type="button" className={`button ${sure === `host ${p.id}` ? 'danger' : ''}`} onClick={() => (sure === `host ${p.id}` ? act({ t: 'host', id: p.id }) : setSure(`host ${p.id}`))}>
+                        {sure === `host ${p.id}` ? `Yes, make ${p.name} host` : 'Make host'}
+                      </button>
+                    )}
                     {p.id !== you.id && !p.bot && (
                       <button type="button" className={`button ${sure === p.id ? 'danger' : ''}`} onClick={() => (sure === p.id ? act({ t: 'kick', id: p.id }) : setSure(p.id))}>
                         {sure === p.id ? `Yes, remove ${p.name}` : 'Remove'}

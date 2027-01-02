@@ -31,7 +31,7 @@ type Dice = ReturnType<typeof dice>;
 const junk = (d: Dice) => d.pick<unknown>([null, undefined, NaN, -1, 1e308, '', 'x'.repeat(5000), [], {}, true, '__proto__', { lat: 'a', lng: null }, { lat: 1e9, lng: 1e9 }, [[]]]);
 
 const KINDS = [
-  'leave', 'name', 'gps', 'battery', 'stops', 'loc', 'trail', 'settings', 'zone', 'pin', 'role', 'team', 'shuffle', 'hunting', 'teamName', 'kick', 'same', 'bots',
+  'leave', 'name', 'gps', 'battery', 'stops', 'loc', 'trail', 'settings', 'zone', 'pin', 'role', 'team', 'shuffle', 'hunting', 'teamName', 'kick', 'host', 'same', 'bots',
   'start', 'end', 'again', 'pause', 'ok', 'carryOn', 'catch', 'caught', 'claim', 'answer', 'judge', 'witness', 'heard', 'ghost', 'decoy', 'scan', 'say',
   'mark', 'text', 'ask', 'grant', 'free', 'noise', 'mute', 'try', 'houseRules', 'meet', 'remind', 'question',
 ] as const;
@@ -78,7 +78,7 @@ function move(d: Dice, game: Game, p: Player, near: () => LatLng): ClientMsg {
     case 16: return d.chance(0.5) ? { t: 'free', tag: other.tag } : { t: 'carryOn' };
     case 17: return d.chance(0.3) ? { t: 'role', id: other.id, role: d.pick(['hunter', 'runner', 'out']) } : { t: 'stops', on: d.chance(0.5) };
     case 18: return d.chance(0.05) ? { t: 'end' } : { t: 'ok' };
-    case 19: return d.chance(0.1) ? { t: 'kick', id: other.id } : { t: 'ok' };
+    case 19: return d.chance(0.1) ? { t: 'kick', id: other.id } : d.chance(0.3) ? { t: 'host', id: other.id } : { t: 'ok' };
     case 20: return d.chance(0.1) ? { t: 'leave' } : { t: 'ok' };
     case 21: return { t: 'team', id: other.id, team: d.upTo(5) };
     default: return { t: d.pick(KINDS), at: junk(d), id: junk(d), by: junk(d), tag: junk(d), text: junk(d), to: junk(d), what: junk(d), heard: junk(d), steps: junk(d), lat: junk(d), lng: junk(d), acc: junk(d), zone: junk(d), patch: junk(d), name: 'Zed', role: junk(d), pin: junk(d), team: junk(d), n: junk(d), low: junk(d), gps: junk(d) } as unknown as ClientMsg;

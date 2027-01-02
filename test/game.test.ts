@@ -245,6 +245,28 @@ describe('lobby', () => {
     expect(game.d.hostId).toBe(bob.id);
   });
 
+  it('lets the host make somebody else the host, and play on', () => {
+    expect(() => send(bob, { t: 'host', id: bob.id })).toThrow('Only the host');
+    game.setOnline(cat.id, false, now);
+    expect(() => send(ada, { t: 'host', id: cat.id })).toThrow('not here just now');
+    send(ada, { t: 'host', id: bob.id });
+    expect(view(bob).you.host).toBe(true);
+    expect(view(ada).you.host).toBe(false);
+    expect(kinds(ada)).toContain('host');
+    expect(() => send(ada, { t: 'start' })).toThrow('Only the host');
+
+    // Nobody who came late and has no side, because a host can give themselves one.
+    send(bob, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+    for (const p of [ada, bob]) send(p, { t: 'loc', ...CENTER, acc: 5 });
+    send(bob, { t: 'pin', id: bob.id, pin: 'hunter' });
+    send(bob, { t: 'start' });
+    const dan = game.join('Dan', undefined, now);
+    expect(() => send(bob, { t: 'host', id: dan.id })).toThrow('Give Dan a side first.');
+    send(bob, { t: 'role', id: dan.id, role: 'runner' });
+    send(bob, { t: 'host', id: dan.id });
+    expect(view(dan).you.host).toBe(true);
+  });
+
   it('is never left without a host', () => {
     for (const p of [bob, cat]) game.setOnline(p.id, false, now);
     send(ada, { t: 'leave' });

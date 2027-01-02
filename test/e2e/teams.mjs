@@ -48,6 +48,21 @@ export default async function teams() {
   await ada.press('Save', { exact: true });
   await bob.getByText('Stay off the road.').waitFor();
 
+  // Ada hands over, and gets it back.
+  const pass = async (from, name, to) => {
+    await from.press('Change the host');
+    await from.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+    await to.getByText('You are the host now').waitFor();
+    await from.getByRole('button', { name: 'Change the host' }).waitFor({ state: 'detached' });
+  };
+  await pass(ada, 'Bob', bob);
+  assert.equal(await ada.getByRole('button', { name: 'Start the game' }).count(), 0, 'two people can start the game');
+  await bob.press('Change the host');
+  await bob.waitForTimeout(500);
+  await bob.screenshot({ path: `${SHOTS}/change-host.png` });
+  await bob.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await pass(bob, 'Ada', ada);
+
   await ada.getByRole('button', { name: /^Blitz/ }).click();
   await ada.getByRole('button', { name: /^Rescue/ }).click();
   await ada.getByRole('button', { name: /More rules/ }).click();
@@ -123,6 +138,20 @@ export default async function teams() {
   await other.locator('.reveal').getByText(/^You are with Blue\./).waitFor();
   await returned.waitFor({ state: 'detached' });
   await ada.locator('.pip-hunter').getByText('Eve', { exact: true }).waitFor();
+  // The host can also change in the middle of it all.
+  const hand = async (from, name, to, shot) => {
+    await from.press('Menu');
+    await from.getByRole('button', { name: /^Players/ }).click();
+    await from.locator('.player-row').filter({ hasText: name }).click();
+    await from.press('Make host');
+    if (shot) { await from.waitForTimeout(400); await from.screenshot({ path: `${SHOTS}/make-host.png` }); }
+    await from.press(`Yes, make ${name} host`);
+    await to.getByText('You are the host now').waitFor();
+    await from.getByRole('button', { name: 'End game' }).waitFor({ state: 'detached' });
+    await from.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  };
+  await hand(ada, 'Bob', bob, true);
+  await hand(bob, 'Ada', ada);
   // Once the news that somebody joined has gone by, there is only one Eve left.
   await ada.getByText('Eve 2').waitFor({ state: 'detached' });
 
