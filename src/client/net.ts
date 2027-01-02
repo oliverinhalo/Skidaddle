@@ -153,7 +153,11 @@ class Net {
   }
 
   /** Server time. Every message is a sample; the least delayed one is the truest. */
-  now = () => Date.now() + (this.skew === -Infinity ? 0 : this.skew);
+  now = () => Date.now() + (this.ahead ?? 0);
+  /** How far the server's clock is ahead of this phone's. Null before anything has come from it. */
+  private get ahead(): number | null {
+    return this.skew === -Infinity ? null : this.skew;
+  }
 
   private update(patch: Partial<Snapshot>) {
     this.snap = { ...this.snap, ...patch };
@@ -338,7 +342,7 @@ class Net {
     const stuck = !this.known || this.snap.link !== 'open';
     const one = this.outbox.add(m, ms, stuck);
     if (!one) return false;
-    if (this.known) this.say(this.outbox.wrap(one));
+    if (this.known) this.say(this.outbox.wrap(one, this.ahead));
     if (stuck) {
       this.outbox.save(this.snap.code);
       this.showUnsent();
@@ -388,7 +392,7 @@ class Net {
     this.writing = true;
     this.hurry = false;
     this.wroteAt = Date.now();
-    const letter: Letter = { sent: this.outbox.due(), since: this.since || undefined };
+    const letter: Letter = { sent: this.outbox.due(this.ahead), since: this.since || undefined };
     for (const more of this.cargo) Object.assign(letter, more());
     void post<Answer>(`/api/games/${code}/letter`, hello.token, letter).then((answer) => {
       this.writing = false;
@@ -480,7 +484,7 @@ class Net {
         this.known = true;
         this.outbox.got(m.got ?? 0);
         this.drop();
-        for (const one of this.outbox.due()) this.say(one);
+        for (const one of this.outbox.due(this.ahead)) this.say(one);
         if (this.snap.weak) this.say({ t: 'line', weak: true });
         this.showUnsent();
         break;

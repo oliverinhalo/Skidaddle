@@ -90,12 +90,9 @@ export class Outbox {
     return late;
   }
 
-  /** As it goes to the server. */
-  due = (now = Date.now()): Sent[] => this.list.map((u) => this.wrap(u, now));
-  wrap = ({ n, at, m }: Unsent, now = Date.now()): Sent => {
-    const ago = Math.round((now - at) / 1000);
-    return { ...m, n, ...(ago > 0 && { ago }) };
-  };
+  /** As it goes to the server, whose clock is this much ahead. Null is not known yet. */
+  due = (ahead: number | null): Sent[] => this.list.map((u) => this.wrap(u, ahead));
+  wrap = ({ n, at, m }: Unsent, ahead: number | null): Sent => ({ ...m, n, ...(m.t === 'text' && ahead !== null && { when: at + ahead }) });
 
   clear() {
     this.list = [];

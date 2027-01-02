@@ -577,11 +577,12 @@ it('does what was done without signal once, however often it comes', async () =>
   // The answers never got there, so the phone sends them again by both ways, and something new after them.
   await bob.say(text('one', 11));
   await bob.say(text('two', 12));
-  const answer = (await letter(bob, { sent: [text('two', 12), { t: 'text', to: 'team', text: 'three', n: 13, ago: 40 }] }))!;
+  const answer = (await letter(bob, { sent: [text('two', 12), { t: 'text', to: 'team', text: 'three', n: 13, when: Date.now() - 40_000 }] }))!;
   await sleep(1);
   expect(bob.got.filter((m) => m.t === 'got').map((m) => m.n)).toEqual([11, 12, 11, 12]);
   expect(answer.got).toBe(13);
   expect(answer.lines.map((l) => l.text)).toEqual(['one', 'two', 'three']);
+  expect(Math.round(answer.lines[2].late! / 1000)).toBe(40);
   const read = cat.got.flatMap((m) => (m.t === 'said' || m.t === 'lines' ? m.lines : [])).map((l) => l.text);
   expect(read).toEqual(['one', 'two', 'three']);
 
