@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { type StateMsg, isReferee } from '../../shared/protocol';
+import { sideName } from '../indoors';
 import { net } from '../net';
 import { IconButton } from '../ui/kit';
 
@@ -13,8 +14,8 @@ export function Latecomer({ state: { game, you, players } }: { state: StateMsg }
   return (
     <div className="asks latecomer-line" role="group" aria-label={`A side for ${name}`}>
       <p><b>{name}</b> came late</p>
-      <button type="button" className="button yes" onClick={() => net.send({ t: 'role', id, role: 'runner' })}>Runner</button>
-      <button type="button" className="button yes" onClick={() => net.send({ t: 'role', id, role: 'hunter' })}>Hunter</button>
+      <button type="button" className="button yes" onClick={() => net.send({ t: 'role', id, role: 'runner' })}>{sideName(game.settings, 'runner')}</button>
+      <button type="button" className="button yes" onClick={() => net.send({ t: 'role', id, role: 'hunter' })}>{sideName(game.settings, 'hunter')}</button>
       <IconButton icon="close" label={`Let ${name} watch`} onClick={() => setWatching([...watching, id])} />
     </div>
   );

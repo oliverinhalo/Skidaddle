@@ -19,6 +19,8 @@ export function carryOn(state: StateMsg, now: number): StateMsg {
     next.ahead = null;
   }
   if (game.drop && now >= game.drop.until) next.drop = null;
+  // Nobody here knows whether sides changed then, or whether somebody was caught before that.
+  if (game.swapAt && now >= game.swapAt) next.swapAt = 0;
   return Object.keys(next).length ? { ...state, game: { ...game, ...next } } : state;
 }
 

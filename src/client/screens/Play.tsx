@@ -21,6 +21,7 @@ import { friendFirst, friendsWaiting, mySide, sideOf, waitingPips } from '../res
 import { liveFirst } from '../sights';
 import { act } from '../signal';
 import { myTeam, withMe } from '../teams';
+import { sideName } from '../indoors';
 import { clock, metres, useClock } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon, type IconName } from '../ui/icons';
@@ -769,12 +770,12 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
 }
 
 /** Whether something was tapped that still has to get through. */
-function useWaits() {
+export function useWaits() {
   const { unsent } = useNet();
   return (t: ClientMsg['t']) => unsent.some((u) => u.m.t === t);
 }
 
-function Power({ icon, name, left, ready, waits, disabled, onClick }: {
+export function Power({ icon, name, left, ready, waits, disabled, onClick }: {
   icon: 'ghost' | 'decoy' | 'scan'; name: string; left: number; ready?: boolean; waits: boolean; disabled: boolean; onClick: () => void;
 }) {
   return (
@@ -892,7 +893,7 @@ function Poor({ settings }: { settings: Settings }) {
 }
 
 /** Somebody has asked for help, and nobody knows yet. */
-function NoHelp({ me, onClose }: { me: LatLng | null; onClose: () => void }) {
+export function NoHelp({ me, onClose }: { me: LatLng | null; onClose: () => void }) {
   const at = me && `${me.lat.toFixed(5)},${me.lng.toFixed(5)}`;
   return (
     <Sheet title="Nobody knows yet" onClose={onClose} className="no-help">
@@ -907,8 +908,9 @@ function NoHelp({ me, onClose }: { me: LatLng | null; onClose: () => void }) {
   );
 }
 
-function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
+export function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
   const { you, players, game } = state;
+  const { indoors } = game.settings;
   const [sound, setSoundState] = useState(soundOn);
   const [buzz, setBuzzState] = useState(buzzOn);
   const [voice, setVoiceState] = useState(voiceOn);
@@ -926,7 +928,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
           // If it does not get through, NoHelp comes up by itself.
           if (!net.send({ t: 'pause', help: true })) toast('No signal, so nobody was told. Call someone.', 'warn');
         }}>Hold if you need help</HoldButton>
-        <p className="aside">This stops the game and shows everyone playing where you are.</p>
+        <p className="aside">{indoors ? 'This stops the game and tells everyone.' : 'This stops the game and shows everyone playing where you are.'}</p>
       </>}
       <div className="menu-tools">
         <button type="button" className="button" onClick={() => { setSound(!sound); setSoundState(!sound); }}>
@@ -941,7 +943,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
           <button type="button" className="button" onClick={() => {
             setVoice(!voice);
             setVoiceState(!voice);
-            if (!voice) toast('It calls out who is near and which way. Use earphones if you are hiding.');
+            if (!voice) toast(indoors ? 'It reads out the news while you hunt. It keeps quiet while you hide.' : 'It calls out who is near and which way. Use earphones if you are hiding.');
           }}>
             <Icon name="say" /> {voice ? 'Voice on' : 'Voice off'}
           </button>
@@ -950,7 +952,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
           <button type="button" className="button" onClick={() => {
             setFloat(!float);
             setFloatState(!float);
-            if (!float) toast('Leave the app during a game, and a small map stays on your screen.');
+            if (!float) toast(`Leave the app during a game, and a small ${indoors ? 'clock' : 'map'} stays on your screen.`);
           }}>
             <Icon name="float" /> {float ? 'Float on' : 'Float off'}
           </button>
@@ -959,7 +961,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
       {!game.practice && <RadioTools />}
       {you.host && !game.practice && <Poor settings={game.settings} />}
       <Colours />
-      <BackgroundLine state={state} />
+      {!indoors && <BackgroundLine state={state} />}
       {/* Up to 50 people, so they wait until someone wants them. */}
       <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
         Players <span className="count">{players.length}</span> <Icon name="chevron" turn={listed ? 180 : 0} />
@@ -973,7 +975,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
             const row = <>
               <i className={`mark ${isReferee(p, game.phase) ? 'referee' : p.role}`} />
               <span className="who"><b>{p.name}{p.id === you.id && ' (you)'}</b>{about && <small>{about}</small>}</span>
-              <span className={`pin side-${p.role}`}>{p.waiting ? 'Caught' : isReferee(p, game.phase) ? 'Referee' : p.role === 'out' ? 'Out' : p.role === 'hunter' ? 'Hunter' : p.id === game.vip ? 'VIP' : 'Runner'}</span>
+              <span className={`pin side-${p.role}`}>{p.waiting ? (indoors ? 'Frozen' : 'Caught') : isReferee(p, game.phase) ? 'Referee' : p.role === 'out' ? 'Out' : p.role === 'runner' && p.id === game.vip ? 'VIP' : sideName(game.settings, p.role)}</span>
             </>;
             return (
               <li key={p.id}>
@@ -981,7 +983,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
                 <Fold open={picked === p.id}>
                   <div className="host-tools">
                     <Segmented label={`Side for ${p.name}`} value={p.role} onChange={(role) => act({ t: 'role', id: p.id, role })}
-                      options={[{ value: 'runner', label: 'Runner' }, { value: 'hunter', label: 'Hunter' }, { value: 'out', label: 'Out' }]} />
+                      options={[{ value: 'runner', label: sideName(game.settings, 'runner') }, { value: 'hunter', label: sideName(game.settings, 'hunter') }, { value: 'out', label: 'Out' }]} />
                     {p.id !== you.id && !p.bot && <button type="button" className="button" onClick={() => act({ t: 'kick', id: p.id })}>Remove</button>}
                   </div>
                 </Fold>

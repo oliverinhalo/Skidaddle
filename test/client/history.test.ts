@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogEntry, PublicPlayer, Replay, StateMsg, Track } from '../../src/shared/protocol';
+import { DEFAULTS, mergeSettings } from '../../src/shared/settings';
 
 const { saved, room } = vi.hoisted(() => {
   vi.stubGlobal('navigator', { language: 'en-GB' });
@@ -20,7 +21,7 @@ vi.mock('../../src/client/platform', () => ({
   },
 }));
 const { forgetGame, forgetGames, keepGame, pastCount, pastGames, won } = await import('../../src/client/history');
-const { fateOf, logLines } = await import('../../src/client/log');
+const { fateOf, headline, logLines } = await import('../../src/client/log');
 const { rivals } = await import('../../src/client/rivals');
 
 const MIN = 60_000;
@@ -30,7 +31,7 @@ const player = (id: string, startRole: string, more: Partial<PublicPlayer> = {})
 const game = (n: number, more: { game?: object; me?: Partial<PublicPlayer>; others?: PublicPlayer[] } = {}) => ({
   you: { id: 'Me' }, players: [player('Me', 'runner', more.me), player('Ada', 'hunter', { catches: 1 }), ...(more.others ?? [])],
   game: {
-    code: 'QKWRZ', phase: 'ended', practice: false, winner: 'runners', teams: null, startedAt: n * 100 * MIN, endedAt: n * 100 * MIN + 10 * MIN,
+    code: 'QKWRZ', phase: 'ended', practice: false, winner: 'runners', teams: null, settings: DEFAULTS, startedAt: n * 100 * MIN, endedAt: n * 100 * MIN + 10 * MIN,
     zone: { type: 'circle', center: { lat: 51.5, lng: -0.16 }, radius: 300 }, ...more.game,
   },
 }) as unknown as StateMsg;
@@ -182,5 +183,29 @@ describe('the log in words', () => {
     expect(caught({ caughtProof: 'near' })).toBe('Caught at 3:20 by Ada, who stayed close');
     expect(caught({ caughtHow: 'zone', caughtBy: null })).toBe('Zone got them at 3:20');
     expect(caught({ caughtHow: 'left', caughtBy: null })).toBe('Left after 3:20');
+  });
+});
+
+describe('past games played indoors', () => {
+  const inside = (play: string) => mergeSettings(DEFAULTS, { indoors: true, play });
+
+  it('keeps how it was played, and who won where no side does', () => {
+    keepGame(game(1, { game: { settings: inside('tag'), zone: null, winners: ['Me'] }, me: { it: { time: 20_000, since: null } } }), null);
+    const [past] = pastGames();
+    expect(past).toMatchObject({ play: 'tag', winners: ['Me'], zone: null, place: null, route: [] });
+    expect(won(past)).toBe(true);
+    expect(fateOf(past.players[0], past)).toBe('It for 0:20');
+    expect(headline(past)).toBe('Me wins');
+  });
+
+  it('knows who lost, whatever side they ended on', () => {
+    keepGame(game(1, { game: { settings: inside('tag'), winners: ['Ada'] } }), null);
+    expect(won(pastGames()[0])).toBe(false);
+  });
+
+  it('says nothing of any of it for a game outside', () => {
+    keepGame(game(1, { game: { winners: null } }), null);
+    expect(Object.keys(pastGames()[0])).not.toEqual(expect.arrayContaining(['play']));
+    expect(headline(pastGames()[0])).toBe('Runners win');
   });
 });

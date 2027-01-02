@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { type LatLng, bearing, distance } from '../shared/geo';
 import type { GameView, LivePositions, PublicPlayer, StateMsg } from '../shared/protocol';
 import { wayBack } from '../shared/zone';
+import { outside } from './indoors';
 import { locator } from './location';
 import { net } from './net';
 import { Live, type LiveView, hasLive, isIOS, store } from './platform';
@@ -64,7 +65,8 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
     clock: hiding ? 'Head start' : endsAt - at < 60_000 ? 'Last minute' : 'Time left',
     startedAt: (hiding ? game.startedAt : game.hideUntil) - ahead,
     endsAt: endsAt - ahead,
-    pingAt: nextPing ? nextPing - ahead : 0,
+    // Phones squeak indoors, and the lock screen calls it a ping.
+    pingAt: nextPing && !game.settings.indoors ? nextPing - ahead : 0,
     urgent: false,
     pausedAt: pause ? pause.at - ahead : 0,
   };
@@ -76,15 +78,17 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
     : game.objectives && `${game.objectives.taken} of ${game.objectives.total} objectives taken`;
   const and = (...facts: (string | null)[]) => facts.filter(Boolean).join('. ');
 
+  const { indoors } = game.settings;
   if (pause) {
     const inNeed = pause.help.find((id) => id !== you.id);
-    if (inNeed) return say(`${players.find((p) => p.id === inNeed)?.name ?? 'Someone'} needs help`, 'Open the game to see where they are', true);
-    if (pause.help.length) return say('Everyone can see you', 'The game has stopped and your friends know where you are', true);
+    if (inNeed) return say(`${players.find((p) => p.id === inNeed)?.name ?? 'Someone'} needs help`, indoors ? 'The game has stopped' : 'Open the game to see where they are', true);
+    if (pause.help.length) return indoors ? say('You asked for help', 'The game has stopped and everyone knows', true) : say('Everyone can see you', 'The game has stopped and your friends know where you are', true);
     return say('Paused', you.host ? 'The game is waiting for you' : 'Stay where you are');
   }
   const asked = game.claims.find((c) => c.id === you.id && !c.judge);
   if (asked) return say('Were you caught?', `${players.find((p) => p.id === asked.by)?.name ?? 'A hunter'} says so. Open the game to answer`, true);
   if (game.claims.some((c) => c.judge === you.id)) return say('You decide', 'Someone says they were not caught. Open the game', true);
+  if (indoors) return say(...outside(s, at));
   if (you.grab) return say('Get away!', `${players.find((p) => p.id === you.grab!.by)?.name ?? 'A hunter'} is right next to you`, true);
   if (you.outsideSince !== null && game.live) {
     const back = me && wayBack(game.live, me, at);

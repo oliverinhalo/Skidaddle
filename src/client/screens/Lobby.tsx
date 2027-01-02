@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type Pin, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
-import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
+import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, mayTeam, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import { SITE_NAME } from '../../shared/vars';
 import { type Zone, finalRadius, inPlay, lastCircle } from '../../shared/zone';
 import { useBack } from '../back';
@@ -13,9 +13,10 @@ import { endWords, minutes, onFoot, seconds, wide } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
 import { amReferee } from '../referee';
+import { roughly } from '../roughly';
+import { sideName } from '../indoors';
 import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, loadQr, toast, useClearance } from '../ui/kit';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
-import { roughly } from './Game';
 import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
 import { COMPASS_ONLY, Modes, PATCHY, VIP, mustReach } from './objectives';
@@ -25,6 +26,7 @@ import { SoundCard } from './Sound';
 import { TalkLine } from './Talk';
 import { PickReferee, refereeLine } from './Referee';
 import { PickTeam, TeamGroups } from './Teams';
+import { SwapStepper, Where, whenSwaps } from './Where';
 import { WitnessLine } from './Witness';
 import { ZoneEditor } from './ZoneEditor';
 
@@ -39,7 +41,7 @@ const PINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1
 const HEAD_STARTS = [0, 15, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900];
 const GRACES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 const SIZES = [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80];
-const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+export const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 /** How wide the last circle will be: the same sum as the game does, before anything is random. */
 const finalWide = (z: Zone, pct: number) => wide(2 * finalRadius(z, pct));
@@ -160,6 +162,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
         {!game.practice && !referee && gps !== 'ok' && <LocationCard gps={gps} />}
         {!referee && <BackgroundCard state={state} />}
         <SoundCard state={state} wrong />
+        {you.host && !game.practice && <Where settings={game.settings} />}
 
         {you.host ? (
           <section className="zone-cards">
@@ -291,10 +294,10 @@ function LocationCard({ gps }: { gps: string }) {
   );
 }
 
-const PIN_NAMES: Record<Pin, string> = { auto: 'Random', hunter: 'Hunter', runner: 'Runner', referee: 'Referee' };
+const pinName = (s: Settings, pin: Pin) => (pin === 'auto' ? 'Random' : pin === 'referee' ? 'Referee' : sideName(s, pin));
 const NEXT_PIN: Record<Pin, Pin> = { auto: 'hunter', hunter: 'runner', runner: 'auto', referee: 'auto' };
 
-function Players({ state }: { state: StateMsg }) {
+export function Players({ state }: { state: StateMsg }) {
   const { game, you, players } = state;
   const bots = players.filter((p) => p.bot).length;
   const [removing, setRemoving] = useState<PublicPlayer | null>(null);
@@ -305,13 +308,15 @@ function Players({ state }: { state: StateMsg }) {
   const referees = players.filter((p) => p.pin === 'referee');
   const [s, set] = useSettings(game.settings);
   const { teams } = game;
+  const { indoors } = s;
+  const called = (pin: Pin) => pinName(s, pin);
   const move = (p: PublicPlayer) => (teams?.list.length === 2 ? net.send({ t: 'team', id: p.id, team: 1 - p.team! }) : setMoving(p));
   const row = (p: PublicPlayer) => {
           // Only what is out of the ordinary, so that a problem stands out.
           const notes = [
             p.id === game.hostId && !game.practice && 'Host',
-            p.bot ? 'Bot' : !p.online ? 'Offline' : !game.practice && p.pin !== 'referee' && p.gps !== 'ok' && (p.gps === 'denied' ? 'Location blocked' : 'Location off'),
-            p.stops && p.pin !== 'referee' && 'Background use off',
+            p.bot ? 'Bot' : !p.online ? 'Offline' : !game.practice && !indoors && p.pin !== 'referee' && p.gps !== 'ok' && (p.gps === 'denied' ? 'Location blocked' : 'Location off'),
+            !indoors && p.stops && p.pin !== 'referee' && 'Background use off',
             p.battery !== null && `Battery ${p.battery}%`,
             game.rounds > 0 && !game.practice && (p.points > 0 || p.pin !== 'referee') && `${p.points} point${p.points === 1 ? '' : 's'}`,
           ].filter(Boolean);
@@ -331,11 +336,11 @@ function Players({ state }: { state: StateMsg }) {
                 {p.id === you.id ? 'Switch' : 'Move'}
               </button>
             ) : you.host ? (
-              <button type="button" className={`pin pin-${p.pin}`} aria-label={`${p.name} plays as ${PIN_NAMES[p.pin]}. Change.`}
+              <button type="button" className={`pin pin-${p.pin}`} aria-label={`${p.name} plays as ${called(p.pin)}. Change.`}
                 onClick={() => net.send({ t: 'pin', id: p.id, pin: NEXT_PIN[p.pin] })}>
-                {PIN_NAMES[p.pin]}
+                {called(p.pin)}
               </button>
-            ) : p.pin !== 'auto' && <span className={`pin pin-${p.pin}`}>{PIN_NAMES[p.pin]}</span>}
+            ) : p.pin !== 'auto' && <span className={`pin pin-${p.pin}`}>{called(p.pin)}</span>}
           </li>
           );
   };
@@ -343,7 +348,7 @@ function Players({ state }: { state: StateMsg }) {
     <section>
       <div className="players-head">
         <h2>Players <span className="count">{players.length - referees.length}</span></h2>
-        {you.host && <button type="button" className="text-button" onClick={() => set({ teams: s.teams ? 0 : 2 })}>{s.teams ? 'No teams' : 'Make teams'}</button>}
+        {you.host && mayTeam(s) && <button type="button" className="text-button" onClick={() => set({ teams: s.teams ? 0 : 2 })}>{s.teams ? 'No teams' : 'Make teams'}</button>}
       </div>
       {you.host && game.rounds > 0 && !teams && <p className="hint">Random picks whoever has hunted least.</p>}
       {teams ? <>
@@ -428,6 +433,7 @@ function Rules({ settings, zone, playerCount, hunting, talk }: { settings: Setti
           <h3>Twists</h3>
           {!s.teams && <Toggle label="Caught runners become hunters" hint={rescueOn(s) || vipOn(s) ? `Turns ${[rescueOn(s) && 'Rescue', vipOn(s) && 'VIP'].filter(Boolean).join(' and ')} off` : 'When off, they sit out'} value={s.infection} onChange={(infection) => set(infection ? { infection, rescue: false, vip: false } : { infection })} />}
           <Toggle label="Catch by staying close" hint="Right next to a runner for 5 seconds catches them. For open places, where GPS is good" value={s.autoCatch} onChange={(autoCatch) => set({ autoCatch })} />
+          <SwapStepper s={s} set={set} />
           <Stepper label="Power-ups each" value={s.powerups} shown={s.powerups ? String(s.powerups) : 'Off'} steps={upTo(0, 5)} onChange={(powerups) => set({ powerups })} />
           <Toggle label="Supply drops" hint="Power-ups land in the zone. First one there gets it" value={s.drops} onChange={(drops) => set({ drops })} />
           <p className="hint">Runners get a ghost, which skips a ping, and a decoy, which fakes one. Hunters get a scan, which pings everyone at once.</p>
@@ -463,6 +469,7 @@ function RulesSummary({ s, zone, hunters, referee }: { s: Settings; zone: Zone |
         {vipOn(s) && <li>{VIP}</li>}
         <li>{onceCaught(s)}</li>
         {s.autoCatch && <li>A hunter who stays right next to a runner for 5 seconds catches them.</li>}
+        {s.swap > 0 && <li>{whenSwaps(s)}</li>}
         {s.drops && <li>Supply drops land in the zone. The first player there gets a power-up.</li>}
         {s.patchy && <li>Made for poor signal. {PATCHY}</li>}
         {s.captions && <li>What you say out loud is also written down, for whoever has the sound off.</li>}

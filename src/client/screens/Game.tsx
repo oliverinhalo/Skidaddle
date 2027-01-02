@@ -15,7 +15,7 @@ import { MapEngine } from '../map/engine';
 import { keepMap } from '../map/kept';
 import { net, useNet } from '../net';
 import { endCall } from '../objectives';
-import { SERVER, native } from '../platform';
+import { native } from '../platform';
 import { amReferee } from '../referee';
 import { amWaiting, isNews, mySide } from '../rescue';
 import { standingLine, standings, withMe } from '../teams';
@@ -170,16 +170,6 @@ function Signal({ route }: { route: boolean }) {
   return <div className="offline" role="alert" aria-atomic="true" aria-live="polite">{bandFor(snap, Date.now(), now, route)}</div>;
 }
 export default Game;
-
-/** Where to point the map before anyone has shared a location. */
-export async function roughly(): Promise<{ lat: number; lng: number } | null> {
-  try {
-    const at = (await (await fetch(`${SERVER}/api/where`)).json()) as { lat?: number; lng?: number };
-    return at.lat !== undefined && at.lng !== undefined ? { lat: at.lat, lng: at.lng } : null;
-  } catch {
-    return null;
-  }
-}
 
 const CALLS: Record<string, string> = { ...SAYINGS.runner, ...SAYINGS.hunter };
 

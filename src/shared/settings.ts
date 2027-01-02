@@ -1,5 +1,9 @@
 import { TEAM_NAMES } from './teams';
 
+/** What is played indoors. Outdoors it is always the first. */
+export const PLAYS = ['hide', 'tag', 'freeze', 'sardines'] as const;
+export type Play = (typeof PLAYS)[number];
+
 export interface Settings {
   /** Minutes of hunting, after the head start. */
   duration: number;
@@ -42,6 +46,11 @@ export interface Settings {
   autoCatch: boolean;
   /** What people say out loud goes to a speech model, and comes up as text for whoever could hear it. */
   captions: boolean;
+  /** No map, no zone and no location: phones are found by ear. See `tidyIndoors` for what that leaves out. */
+  indoors: boolean;
+  play: Play;
+  /** Minutes without a catch after which sides change. 0 never does that. */
+  swap: number;
   /** For places with poor signal: the rules wait for phones that cannot be reached. The host can turn it on during a game too. */
   patchy: boolean;
 }
@@ -68,6 +77,9 @@ export const DEFAULTS: Settings = {
   compassOnly: false,
   autoCatch: false,
   captions: true,
+  indoors: false,
+  play: 'hide',
+  swap: 0,
   patchy: false,
 };
 
@@ -82,6 +94,7 @@ export const RANGES = {
   powerups: [0, 5],
   objectives: [0, 12],
   teams: [0, TEAM_NAMES.length],
+  swap: [0, 30],
 } as const satisfies Partial<Record<keyof Settings, readonly [number, number]>>;
 
 export const PRESETS: { id: string; name: string; settings: Partial<Settings> }[] = [
@@ -102,9 +115,28 @@ export const PRESETS: { id: string; name: string; settings: Partial<Settings> }[
   },
 ];
 
+/** The way it is played indoors, or null outdoors. */
+export const playOf = (s: Pick<Settings, 'indoors' | 'play'>): Play | null => (s.indoors ? s.play : null);
+
+/** How each way to play indoors begins. The host can change all of it afterwards. */
+export const INDOORS = {
+  hide: { duration: 15, pingEvery: 60, headStart: 60, swap: 5, infection: true },
+  tag: { duration: 10, pingEvery: 60, headStart: 20, swap: 5, infection: false },
+  freeze: { duration: 10, pingEvery: 60, headStart: 30, swap: 5, infection: false },
+  sardines: { duration: 15, pingEvery: 120, headStart: 60, swap: 0, infection: false },
+} as const satisfies Record<Play, Partial<Settings>>;
+
+/** Only one hides in sardines, and everyone else looks for them. */
+const wanted = (s: Settings, players: number) => (s.play === 'sardines' ? players : s.hunters || Math.round(players / 5));
+
 /** How many hunters a game of this many players starts with. */
-export const huntersFor = (s: Settings, players: number) =>
-  Math.max(1, Math.min(s.hunters || Math.round(players / 5), players - 1));
+export const huntersFor = (s: Settings, players: number) => Math.max(1, Math.min(wanted(s, players), players - 1));
+
+/** Not where everyone plays for themselves. */
+export const mayTeam = (s: Settings) => !s.indoors || s.play === 'hide' || s.play === 'freeze';
+
+/** The fewest people it takes. */
+export const playersNeeded = (s: Settings) => (s.play === 'sardines' ? 3 : 2);
 
 /** At most one a minute, so that a short game with a lot of them can still be won. */
 export const objectivesFor = (s: Settings) => Math.min(s.objectives, s.duration);
@@ -118,13 +150,37 @@ export const rescueOn = (s: Settings) => s.rescue && !infectionOn(s);
 /** A runner who became a hunter would tell the others who it is, and rival teams have nobody to protect together. */
 export const vipOn = (s: Settings) => s.vip && !s.teams && !infectionOn(s);
 
+/** A house has no zone to draw, and nothing in it has a place on a map. */
+function tidyIndoors(s: Settings) {
+  Object.assign(s, { shrinks: 0, objectives: 0, drops: false, compassOnly: false, autoCatch: false, rescue: s.play === 'freeze' });
+  if (s.play === 'hide') return;
+  s.infection = false;
+  if (s.play === 'freeze') return;
+  // Everyone for themselves, because sides change hands all the time.
+  s.vip = false;
+  s.teams = 0;
+  if (s.play === 'sardines') s.swap = 0;
+}
+
+/** What another place or another way to play starts from, before whatever else was asked for. */
+function moved(current: Settings, patch: object): Settings {
+  const { indoors = current.indoors, play = current.play } = patch as Partial<Settings>;
+  const next: Settings = { ...current, indoors: indoors === true };
+  if (next.indoors && PLAYS.includes(play)) next.play = play;
+  if (!next.indoors) next.play = 'hide';
+  if (next.indoors === current.indoors && next.play === current.play) return next;
+  if (next.indoors) return Object.assign(next, INDOORS[next.play]);
+  const { teams, hunters, vip, powerups, captions, patchy } = current;
+  return { ...DEFAULTS, teams, hunters, vip, powerups, captions, patchy };
+}
+
 /** Applies untrusted changes, dropping unknown keys and clamping the rest. */
 export function mergeSettings(current: Settings, patch: unknown): Settings {
-  const next: Settings = { ...current };
-  if (!patch || typeof patch !== 'object') return next;
+  if (!patch || typeof patch !== 'object') return { ...current };
+  const next = moved(current, patch);
   const out = next as unknown as Record<string, unknown>;
   for (const [key, value] of Object.entries(patch)) {
-    if (!Object.hasOwn(DEFAULTS, key)) continue;
+    if (!Object.hasOwn(DEFAULTS, key) || key === 'indoors' || key === 'play') continue;
     if (Object.hasOwn(RANGES, key)) {
       const [min, max] = RANGES[key as keyof typeof RANGES];
       if (typeof value === 'number' && Number.isFinite(value)) {
@@ -138,5 +194,6 @@ export function mergeSettings(current: Settings, patch: unknown): Settings {
   }
   // One team has nobody to play against.
   if (next.teams === 1) next.teams = 0;
+  if (next.indoors) tidyIndoors(next);
   return next;
 }
