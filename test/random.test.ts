@@ -32,7 +32,7 @@ const junk = (d: Dice) => d.pick<unknown>([null, undefined, NaN, -1, 1e308, '', 
 const KINDS = [
   'leave', 'name', 'gps', 'battery', 'stops', 'loc', 'trail', 'settings', 'zone', 'pin', 'role', 'team', 'shuffle', 'hunting', 'teamName', 'kick', 'bots',
   'start', 'end', 'again', 'pause', 'ok', 'carryOn', 'catch', 'caught', 'claim', 'answer', 'judge', 'witness', 'heard', 'ghost', 'decoy', 'scan', 'say',
-  'mark', 'text', 'ask', 'grant', 'free', 'noise',
+  'mark', 'text', 'ask', 'grant', 'free', 'noise', 'mute', 'try',
 ] as const;
 
 /** Rules nobody would think of putting together. */

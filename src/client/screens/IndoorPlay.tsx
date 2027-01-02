@@ -1,10 +1,10 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { NOISES, type Noise, RESCUE_HOLD, type PublicPlayer, type StateMsg, type Warmth } from '../../shared/protocol';
+import { RESCUE_HOLD, type PublicPlayer, type StateMsg, type Warmth } from '../../shared/protocol';
 import { vipOn } from '../../shared/settings';
 import { useBack } from '../back';
 import { timeCall } from '../callouts';
 import { keepQuiet, nudge, play } from '../fx';
-import { SOUNDS_LIKE, Squeaks, WAYS, inGroups, itFor, nextSqueak, sideName, standing } from '../indoors';
+import { SOUNDS_LIKE, Squeaks, WAYS, inGroups, itFor, nextSqueak, noiseOf, sideName, standing } from '../indoors';
 import { net, useNet } from '../net';
 import { listed } from '../listed';
 import { Holding } from '../objectives';
@@ -20,6 +20,7 @@ import { Digits, HoldButton, IconButton, Sheet, toast } from '../ui/kit';
 import { speak } from '../voice';
 import { CatchSheet, ClaimSheets, FreeSheet, catchWords } from './Catching';
 import { Latecomer } from './Latecomer';
+import { SaveToggle } from './Lobby';
 import { LastSeconds, Menu, NoHelp, PausePanel, Pocket, Power, RoleReveal, useWaits } from './Play';
 import { Asks, PocketTalk, TalkKey, TalkSheet, TalkTools } from './Talk';
 import './play.css';
@@ -175,6 +176,7 @@ export function IndoorPlay({ state }: { state: StateMsg }) {
               : referee ? 'You see who is on which side, and can stop the game.'
               : neverIn ? `This game started without you. ${you.host ? 'Give yourself a side in the menu' : `${players.find((p) => p.id === game.hostId)?.name ?? 'The host'} can give you a side`}.`
               : 'You are out of this one.'}</p>
+            {neverIn && !referee && <SaveToggle state={state} />}
             {referee ? <div className="actions">
               <TalkKey state={state} small />
               <button type="button" className="button primary" onClick={() => net.send({ t: 'pause' })}><Icon name="pause" /> Pause the game</button>
@@ -235,7 +237,7 @@ function useEdges(hud: RefObject<HTMLDivElement | null>, panel: RefObject<HTMLDi
   }, []);
 }
 
-const noiseOf = ({ you, players }: StateMsg): Noise => players.find((p) => p.id === you.id)?.noise ?? NOISES[0];
+const myNoise = ({ you, players }: StateMsg) => noiseOf(players.find((p) => p.id === you.id));
 
 /** Makes this phone squeak when it is time, and says when that last was, by the server's clock. */
 function useSqueaks(): number {
@@ -245,7 +247,7 @@ function useSqueaks(): number {
     const go = (mine: boolean) => {
       setAt(net.now());
       // Everyone else gets to listen, so for them it is no more than a nudge.
-      if (mine) play(noiseOf(net.get().state!));
+      if (mine) play(myNoise(net.get().state!));
       else nudge();
     };
     const stop = net.onEvent((e, s) => {
@@ -269,7 +271,7 @@ function Ring({ state, now, loud, soon, next }: { state: StateMsg; now: number; 
   const { settings } = game;
   const hiding = game.phase === 'hiding';
   const runner = you.role === 'runner';
-  const mine = SOUNDS_LIKE[noiseOf(state)];
+  const mine = SOUNDS_LIKE[myNoise(state)];
   const at = hiding ? game.hideUntil : next;
   const all = (hiding ? settings.headStart : settings.pingEvery) * 1000;
   const left = at === null ? 0 : Math.max(0, Math.min(1, (at - now) / Math.max(1, all)));

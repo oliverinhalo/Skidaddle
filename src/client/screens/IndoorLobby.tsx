@@ -68,10 +68,13 @@ function blockerOf({ game, players }: StateMsg, hunting: number | null): string 
 function StartBar({ state, hunting }: { state: StateMsg; hunting: number | null }) {
   const { game, you, players } = state;
   const blocker = blockerOf(state, hunting);
+  const silent = players.filter((p) => !isReferee(p, game.phase) && p.mute);
   const empty = players.filter((p) => !isReferee(p, game.phase) && p.battery !== null);
   return (
     <footer className="start-bar">
-      <p>{blocker ?? (empty.length > 1 ? `${empty.length} phones have little battery left.`
+      <p>{blocker ?? (silent.length > 1 ? `Nobody would hear ${silent.length} of the phones. Their sound is off.`
+        : silent.length ? `Nobody would hear ${silent[0].id === you.id ? 'your' : `${silent[0].name}’s`} phone. Its sound is off.`
+        : empty.length > 1 ? `${empty.length} phones have little battery left.`
         : empty.length ? `${empty[0].id === you.id ? 'Your' : `${empty[0].name}’s`} battery is at ${empty[0].battery}%.`
         : game.settings.play === 'tag' ? 'Agree on which rooms are in.' : 'Agree on which rooms are in, and turn your phones up.')}</p>
       <button type="button" className="slab go" disabled={!!blocker} onClick={() => {

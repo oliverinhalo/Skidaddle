@@ -24,6 +24,7 @@ import { isDark } from '../sun';
 import { darkOutside, keepDark, useTheme } from '../ui/theme';
 import { speak } from '../voice';
 import { bandFor, followSignal } from '../signal';
+import { useMute } from '../sound';
 import { useClock } from '../ui/format';
 import { followWitness } from '../witness';
 import { IndoorLobby } from './IndoorLobby';
@@ -79,6 +80,11 @@ export function Game({ state }: { state: StateMsg }) {
     if (game.practice || link !== 'open' || game.phase !== 'lobby') return;
     if (state.players.some((p) => p.id === you.id && p.stops !== stops)) net.send({ t: 'stops', on: stops });
   }, [stops, link, game.practice, game.phase]);
+  const mute = useMute();
+  useEffect(() => {
+    if (!indoors || link !== 'open' || game.phase !== 'lobby') return;
+    if (state.players.some((p) => p.id === you.id && !!p.mute !== mute)) net.send({ t: 'mute', on: mute });
+  }, [mute, link, indoors, game.phase]);
   // Once when it gets low or the game starts, while the tip can still help, and once more when there is hardly any left.
   const warned = useRef(Infinity);
   useEffect(() => {
@@ -368,6 +374,8 @@ function announce(e: GameEvent, s: StateMsg) {
     }
     // See IndoorPlay. This is for a phone that somebody looks at and does not hear.
     case 'squeak':
+    // The list of players shows whose turn it is.
+    case 'try':
       return;
     case 'it':
       play(mine(e.by) ? 'gotcha' : mine(e.id) ? 'caught' : 'said');

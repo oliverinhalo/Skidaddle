@@ -32,6 +32,7 @@ import { BackgroundLine } from './Background';
 import { CatchSheet, ClaimSheets, GrabAlarm } from './Catching';
 import { Compass, LeadReadout, NO_PING } from './Compass';
 import { Latecomer } from './Latecomer';
+import { SaveToggle } from './Lobby';
 import { ObjectiveLine, useHeld } from './objectives';
 import { CaughtScreen, FreeScreen, RescueLine, useRescues } from './Rescue';
 import { RefereePanel } from './Referee';
@@ -541,6 +542,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             ? `This game started without you. ${you.host ? 'Give yourself a side in the menu' : `${byId.get(game.hostId)?.name ?? 'The host'} can give you a side`}, and the map comes alive.`
             : 'You are out of this one. Watch the hunt from here.'}</p>
         )}
+        {you.role === 'out' && !referee && players.find((p) => p.id === you.id)?.startRole === 'out' && <SaveToggle state={state} />}
         {you.role === 'out' && !referee && <TalkKey state={state} />}
         </>}
       </div>

@@ -30,6 +30,7 @@ import {
   NEAR_DBM,
   NOISES,
   type Noise,
+  TRY_EVERY,
   LOW_BATTERY,
   OBJECTIVES_OPEN,
   OBJECTIVE_HOLD,
@@ -148,6 +149,7 @@ export interface Player {
   gps: Gps;
   battery?: number | null;
   stops?: boolean;
+  mute?: boolean;
   /** What their phone sounds like indoors, if not like everyone's. */
   noise?: Noise;
   bot: boolean;
@@ -336,6 +338,8 @@ export class Game {
   /** Somebody is not where they were. */
   moved = false;
   clearTracks = false;
+  /** While the phones in a lobby are heard one after the other. */
+  private tryingUntil = 0;
 
   constructor(
     public d: GameData,
@@ -705,8 +709,23 @@ export class Game {
         if (!!p.stops === (m.on === true)) return;
         p.stops = m.on === true;
         break;
-      case 'archive':
+      case 'mute':
+        if (!!p.mute === (m.on === true)) return;
+        p.mute = m.on === true;
+        break;
+      case 'try': {
+        host();
         lobby();
+        // One phone at a time, or nobody knows which one they do not hear.
+        if (!d.settings.indoors || now < this.tryingUntil) return;
+        const order = d.players.filter((q) => q.online && !q.bot && !this.referee(q)).map((q) => q.id);
+        this.tryingUntil = now + order.length * TRY_EVERY;
+        this.tell({ kind: 'try', order });
+        return;
+      }
+      case 'archive':
+        // Whoever came late never saw the lobby, and may choose until they have a side.
+        if (!this.running || p.startRole !== 'out') lobby();
         if (p.bot || (p.archiveConsent !== false) === (m.on === true)) return;
         p.archiveConsent = m.on === true;
         break;
@@ -1327,6 +1346,7 @@ export class Game {
         witness: p.witness,
         battery: p.battery,
         stops: p.stops,
+        mute: p.mute,
         noise: p.noise,
         archiveConsent: p.archiveConsent,
         team: p.team,
@@ -2793,6 +2813,7 @@ export class Game {
         stops: !this.running && !!p.stops,
         archiveConsent: p.archiveConsent !== false,
         ...(p.noise && { noise: p.noise }),
+        ...(!this.running && p.mute && { mute: true }),
         ...(p.it ? { it: p.it } : {}),
         battery: !this.running || p.id === viewer.id || this.together(p, viewer) || this.referee(viewer) ? p.battery ?? null : null,
       })),

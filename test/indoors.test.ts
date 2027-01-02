@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
-import { type ClientMsg, type GameEvent, POINTS, RESCUE_HOLD, SWAP_SAFE, type StateMsg, TAG_SAFE } from '../src/shared/protocol';
+import { type ClientMsg, type GameEvent, POINTS, RESCUE_HOLD, SWAP_SAFE, type StateMsg, TAG_SAFE, TRY_EVERY } from '../src/shared/protocol';
 import { DEFAULTS, INDOORS, type Settings, huntersFor, mergeSettings, rescueOn } from '../src/shared/settings';
 
 const CENTER = { lat: 51.5073, lng: -0.1657 };
@@ -516,6 +516,38 @@ it('gives every phone a noise of its own, which everybody is told', () => {
   send(ann, { t: 'end' });
   send(ann, { t: 'again' });
   expect(noises()).toEqual([undefined, 'quack', undefined, undefined]);
+});
+
+it('lets the host hear every phone in turn before they start, one round at a time', () => {
+  send(ann, { t: 'try' });
+  expect(heard(bea, 'try')).toEqual([]);
+  settle({ indoors: true });
+  game.setOnline(dot.id, false, now);
+  send(ann, { t: 'pin', id: cal.id, pin: 'referee' });
+  expect(() => send(bea, { t: 'try' })).toThrow(Refused);
+  send(ann, { t: 'try' });
+  now += TRY_EVERY;
+  send(ann, { t: 'try' });
+  for (const p of [ann, bea, cal]) expect(heard(p, 'try')).toEqual([{ kind: 'try', order: [ann.id, bea.id] }]);
+  now += TRY_EVERY;
+  send(ann, { t: 'try' });
+  expect(heard(bea, 'try')).toHaveLength(2);
+  game.setOnline(dot.id, true, now);
+  begin();
+  expect(() => send(ann, { t: 'try' })).toThrow(Refused);
+});
+
+it('says before a game whose phone nobody would hear', () => {
+  const mute = () => view(ann).players.map((p) => !!p.mute);
+  send(bea, { t: 'mute', on: true });
+  expect(mute()).toEqual([false, true, false, false]);
+  begin();
+  expect(mute()).toEqual([false, false, false, false]);
+  send(ann, { t: 'end' });
+  send(ann, { t: 'again' });
+  expect(mute()).toEqual([false, true, false, false]);
+  send(bea, { t: 'mute', on: 'x' } as unknown as ClientMsg);
+  expect(mute()).toEqual([false, false, false, false]);
 });
 
 it('carries on with a game that an older version saved', () => {

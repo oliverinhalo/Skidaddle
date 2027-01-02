@@ -88,6 +88,20 @@ describe('lobby', () => {
     expect(() => send(cat, { t: 'archive', on: false })).toThrow(/already started/);
   });
 
+  it('lets whoever came late opt out as well, until they have a side', () => {
+    begin();
+    const dan = game.join('Dan', undefined, now);
+    const saves = () => view(ada).players.find((p) => p.id === dan.id)?.archiveConsent;
+    expect(saves()).toBe(true);
+    send(dan, { t: 'archive', on: false });
+    expect(saves()).toBe(false);
+    send(ada, { t: 'role', id: dan.id, role: 'runner' });
+    expect(() => send(dan, { t: 'archive', on: true })).toThrow(/already started/);
+    send(ada, { t: 'end' });
+    expect(() => send(dan, { t: 'archive', on: true })).toThrow(/already started/);
+    expect(saves()).toBe(false);
+  });
+
   it('remembers who opted out when they play again, also of a phone that was asleep', () => {
     send(bob, { t: 'archive', on: false });
     send(cat, { t: 'archive', on: false });
