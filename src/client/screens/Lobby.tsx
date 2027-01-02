@@ -25,6 +25,7 @@ import { HouseRules, WriteHouseRules } from './HouseRules';
 import { COMPASS_ONLY, Modes, PATCHY, QUESTIONS, VIP, mustReach } from './objectives';
 import { DarkLine } from './DarkLine';
 import { SaveMap } from './SaveMap';
+import { Returned } from './Latecomer';
 import { SoundCard } from './Sound';
 import { TalkLine } from './Talk';
 import { PlanButton, PlanLine, usePlan } from './Plan';
@@ -189,6 +190,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
           </>
         )}
 
+        <Returned state={state} />
         <Players state={state} />
         <TalkLine state={state} />
         {you.host ? <Rules state={state} pins={playing.map((p) => p.pin)} hunting={hunting} talk={!game.practice} />

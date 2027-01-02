@@ -11,6 +11,7 @@ import { HEAD_STARTS, LobbyHead, Players, WayOut, YourPhone, notHere, upTo } fro
 import { PlanButton, PlanLine, usePlan } from './Plan';
 import { refereeLine } from './Referee';
 import { HouseRules, WriteHouseRules } from './HouseRules';
+import { Returned } from './Latecomer';
 import { SoundCard } from './Sound';
 import { TalkLine } from './Talk';
 import { SwapStepper, Where, rememberIndoors, whenSwaps } from './Where';
@@ -45,6 +46,7 @@ export function IndoorLobby({ state }: { state: StateMsg }) {
           {you.host ? <Where settings={settings} /> : !ahead && <p className="waiting-line">Waiting for {host?.name ?? 'the host'} to start.</p>}
           {!you.host && <HouseRules state={state} />}
           {you.host ? <Rules state={state} playerCount={playing.length} hunters={hunters} /> : <Summary s={settings} hunters={hunters} referee={refereeLine(state)} />}
+          <Returned state={state} />
           <Players state={state} />
           <TalkLine state={state} />
           <YourPhone state={state} />

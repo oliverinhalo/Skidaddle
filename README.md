@@ -43,6 +43,7 @@ The hunter taps the name of whoever they caught, or types the four digits on the
 - **Talk** to your own side like on a walkie-talkie, or write. The host can reach everybody.
 - **Compass** points to the nearest player, the zone or an objective. **Pocket screen** turns the phone black, so that nothing is pressed by accident.
 - **Help.** Anyone can hold **Hold if you need help**, which stops the game and shows everyone where they are.
+- **Another phone?** If your battery dies, or you move from the browser to the app, join again with the same name. The host is asked if it is you, and you have your side back. Signed in, you get it back by yourself.
 - **No signal?** What you do is kept and sent as soon as it can be, and the game goes on by the clock on your phone.
 
 ### Afterwards

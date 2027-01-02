@@ -33,7 +33,7 @@ import { BackgroundLine } from './Background';
 import { CatchSheet, ClaimSheets, GrabAlarm } from './Catching';
 import { Compass, LeadReadout, NO_PING } from './Compass';
 import { HouseRules } from './HouseRules';
-import { Latecomer } from './Latecomer';
+import { Latecomer, Returned } from './Latecomer';
 import { SaveToggle } from './Lobby';
 import { ObjectiveLine, useHeld } from './objectives';
 import { QuestionPanel } from './Questions';
@@ -526,6 +526,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
 
       <div ref={panel} className="panel play">
         <Asks state={state} />
+        <Returned state={state} />
         <Latecomer state={state} />
         {pause ? <>
           <TalkKey state={state} />

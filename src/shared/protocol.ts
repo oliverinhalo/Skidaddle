@@ -173,6 +173,8 @@ export interface You {
   saved: boolean;
   /** You hear about a planned game when the page is closed. */
   reminded: boolean;
+  /** For the host: these asked for a name that somebody has whose phone is gone, and may be the same person. */
+  alike?: { id: string; was: string }[];
   /** In freeze tag: a friend's phone is right beside a frozen one. From 0 to 1, for those two and nobody else. */
   thaw: { id: string; held: number } | null;
 }
@@ -507,6 +509,8 @@ export type ClientMsg =
   /** Where to reach this browser about a planned game, or null to be left alone. */
   | { t: 'remind'; to: PushTo | null }
   | { t: 'kick'; id: string }
+  /** The host says whether somebody new is who they were called after, on another phone. */
+  | { t: 'same'; id: string; yes: boolean }
   | { t: 'bots'; n: number }
   | { t: 'start' }
   | { t: 'end' }
