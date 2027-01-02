@@ -1,10 +1,10 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { RESCUE_HOLD, type PublicPlayer, type StateMsg, type Warmth } from '../../shared/protocol';
+import { NOISES, type Noise, RESCUE_HOLD, type PublicPlayer, type StateMsg, type Warmth } from '../../shared/protocol';
 import { vipOn } from '../../shared/settings';
 import { useBack } from '../back';
 import { timeCall } from '../callouts';
 import { keepQuiet, nudge, play } from '../fx';
-import { Squeaks, WAYS, inGroups, itFor, nextSqueak, sideName, standing } from '../indoors';
+import { SOUNDS_LIKE, Squeaks, WAYS, inGroups, itFor, nextSqueak, sideName, standing } from '../indoors';
 import { net, useNet } from '../net';
 import { listed } from '../listed';
 import { Holding } from '../objectives';
@@ -235,6 +235,8 @@ function useEdges(hud: RefObject<HTMLDivElement | null>, panel: RefObject<HTMLDi
   }, []);
 }
 
+const noiseOf = ({ you, players }: StateMsg): Noise => players.find((p) => p.id === you.id)?.noise ?? NOISES[0];
+
 /** Makes this phone squeak when it is time, and says when that last was, by the server's clock. */
 function useSqueaks(): number {
   const [at, setAt] = useState(-Infinity);
@@ -243,7 +245,7 @@ function useSqueaks(): number {
     const go = (mine: boolean) => {
       setAt(net.now());
       // Everyone else gets to listen, so for them it is no more than a nudge.
-      if (mine) play('squeak');
+      if (mine) play(noiseOf(net.get().state!));
       else nudge();
     };
     const stop = net.onEvent((e, s) => {
@@ -262,15 +264,17 @@ function useSqueaks(): number {
 }
 
 /** The one thing to look at: how long until the next squeak, or until the head start is over. */
-function Ring({ state: { game, you }, now, loud, soon, next }: { state: StateMsg; now: number; loud: boolean; soon: boolean; next: number | null }) {
+function Ring({ state, now, loud, soon, next }: { state: StateMsg; now: number; loud: boolean; soon: boolean; next: number | null }) {
+  const { game, you } = state;
   const { settings } = game;
   const hiding = game.phase === 'hiding';
   const runner = you.role === 'runner';
+  const mine = SOUNDS_LIKE[noiseOf(state)];
   const at = hiding ? game.hideUntil : next;
   const all = (hiding ? settings.headStart : settings.pingEvery) * 1000;
   const left = at === null ? 0 : Math.max(0, Math.min(1, (at - now) / Math.max(1, all)));
   const small = loud ? '' : hiding ? (runner ? (settings.play === 'tag' ? 'Get away' : 'Hide') : 'Wait here')
-    : at === null ? '' : runner ? (you.armed ? 'Quiet in' : 'Your phone squeaks in') : 'Next squeak in';
+    : at === null ? '' : runner ? (you.armed ? 'Quiet in' : `Your phone ${mine.does} in`) : 'Next squeak in';
   return (
     <div className={`ring ${loud ? 'loud' : ''} ${soon ? 'soon' : ''}`}>
       <svg viewBox="0 0 200 200" aria-hidden="true">
@@ -280,7 +284,7 @@ function Ring({ state: { game, you }, now, loud, soon, next }: { state: StateMsg
       {loud && <><i /><i /><i /></>}
       <div>
         {small && <small>{small}</small>}
-        {loud ? <b className="word" role="status">{runner ? 'Squeak!' : 'Listen!'}</b>
+        {loud ? <b className="word" role="status">{runner ? mine.loud : 'Listen!'}</b>
           : at === null ? <b className="word">No more squeaks</b>
           : <b><Digits label={small}>{clock(at - now)}</Digits></b>}
       </div>
@@ -306,6 +310,9 @@ function WarmthBar({ warmth, runner }: { warmth: Warmth; runner: boolean }) {
   );
 }
 
+/** What to listen for. */
+const Sound = ({ of: { noise } }: { of: PublicPlayer }) => noise ? <small>{SOUNDS_LIKE[noise].name.toLowerCase()}</small> : null;
+
 /** Who is on which side, in as few words as there are names. */
 function Groups({ state }: { state: StateMsg }) {
   return (
@@ -313,7 +320,7 @@ function Groups({ state }: { state: StateMsg }) {
       {inGroups(state).map(({ title, side, members }) => members.length > 0 && (
         <div key={title}>
           <dt>{title}</dt>
-          <dd>{members.map((p) => <span key={p.id} className={p.id === state.you.id ? 'mine' : ''}><i className={`mark ${side}`} />{p.id === state.you.id ? 'You' : p.name}</span>)}</dd>
+          <dd>{members.map((p) => <span key={p.id} className={p.id === state.you.id ? 'mine' : ''}><i className={`mark ${side}`} />{p.id === state.you.id ? 'You' : p.name}{side === 'runner' && <Sound of={p} />}</span>)}</dd>
         </div>
       ))}
     </dl>
@@ -327,7 +334,7 @@ function Ranking({ state: { you, players }, now }: { state: StateMsg; now: numbe
     <ol className="ranking" aria-label="Time as it, the least first">
       {all.map(({ p, ms }) => (
         <li key={p.id} className={`${p.role === 'hunter' ? 'it' : ''} ${p.id === you.id ? 'mine' : ''}`}>
-          <b>{p.id === you.id ? 'You' : p.name}</b>{p.role === 'hunter' && <em>It</em>}<span>{clock(ms)}</span>
+          <b>{p.id === you.id ? 'You' : p.name}</b>{p.role === 'hunter' ? <em>It</em> : <Sound of={p} />}<span>{clock(ms)}</span>
         </li>
       ))}
     </ol>

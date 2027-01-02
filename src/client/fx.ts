@@ -1,3 +1,4 @@
+import { NOISES } from '../shared/protocol';
 import { SITE_NAME } from '../shared/vars';
 import { Shell, hasShell, isIOS, native, shellCan, store } from './platform';
 
@@ -38,6 +39,11 @@ const SOUNDS = {
   back: { type: 'triangle', notes: [[587, 0, 0.1, 0.2], [880, 0.1, 0.25, 0.22]], buzz: [30] },
   // A hiding place indoors. It sweeps, and is full of overtones, because nobody can tell where a clean, steady note comes from.
   squeak: { type: 'square', notes: [0, 0.2, 0.4, 0.9, 1.1, 1.3, 1.8].map((start): Note => [1100, start, 0.15, 0.95, 3400]), buzz: [40, 60, 40] },
+  quack: { type: 'sawtooth', notes: [0, 0.24, 0.48, 1.05, 1.29, 1.53].map((start): Note => [760, start, 0.17, 0.95, 430]), buzz: [40, 60, 40] },
+  meow: { type: 'sawtooth', notes: [0, 1].flatMap((start): Note[] => [[620, start, 0.3, 0.95, 1250], [1250, start + 0.24, 0.5, 0.95, 480]]), buzz: [40, 60, 40] },
+  cuckoo: { type: 'square', notes: [0, 0.8, 1.6].flatMap((start): Note[] => [[1400, start, 0.2, 0.95, 1340], [1110, start + 0.26, 0.34, 0.95, 1060]]), buzz: [40, 60, 40] },
+  ring: { type: 'square', notes: [0, 1.15].flatMap((start) => Array.from({ length: 14 }, (_, i): Note => [i % 2 ? 2080 : 1560, start + i * 0.06, 0.06, 0.95])), buzz: [40, 60, 40] },
+  robot: { type: 'square', notes: [0, 1.1].flatMap((start): Note[] => [[400, start, 0.16, 0.95, 2600], [1900, start + 0.2, 0.1, 0.95], [900, start + 0.34, 0.1, 0.95], [2800, start + 0.48, 0.3, 0.95, 500]]), buzz: [40, 60, 40] },
   join: { type: 'sine', notes: [[440, 0, 0.09, 0.2, 660]], buzz: [] },
   leave: { type: 'sine', notes: [[440, 0, 0.12, 0.16, 294]], buzz: [] },
 } satisfies Record<string, Effect>;
@@ -131,7 +137,7 @@ export const nudge = () => buzz([60]);
 export function play(name: Sound, { quiet = false }: { quiet?: boolean } = {}) {
   const effect: Effect = SOUNDS[name];
   if (!quiet) buzz(effect.buzz, name === 'siren');
-  if (!on || !ctx || !out || ctx.state !== 'running' || (hiding && name !== 'squeak')) return;
+  if (!on || !ctx || !out || ctx.state !== 'running' || (hiding && !(NOISES as readonly string[]).includes(name))) return;
   for (const [freq, start, length, volume, to] of effect.notes) {
     const at = ctx.currentTime + start;
     const osc = ctx.createOscillator();

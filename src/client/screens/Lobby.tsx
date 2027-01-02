@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type Pin, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
+import { NOISES, type Noise, type Pin, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings, huntersFor, infectionOn, mayTeam, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import { SITE_NAME } from '../../shared/vars';
@@ -8,13 +8,14 @@ import { useBack } from '../back';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { net } from '../net';
-import { isIOS, joinLink, native, shareGame } from '../platform';
+import { isIOS, joinLink, native, shareGame, store } from '../platform';
 import { endWords, minutes, onFoot, seconds, wide } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
 import { amReferee } from '../referee';
 import { roughly } from '../roughly';
-import { sideName } from '../indoors';
+import { play } from '../fx';
+import { SOUNDS_LIKE, sideName } from '../indoors';
 import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, loadQr, toast, useClearance } from '../ui/kit';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { BackgroundCard, BackgroundLine } from './Background';
@@ -263,6 +264,34 @@ export function LobbyHead({ state: { game } }: { state: StateMsg }) {
   </>;
 }
 
+/** Everybody hears who it is once each has their own. Picking one plays it. */
+function YourNoise({ mine }: { mine: Noise }) {
+  const [picked, setPicked] = useState<Noise | null>(null);
+  useEffect(() => setPicked(null), [mine]);
+  const noise = picked ?? mine;
+  useEffect(() => {
+    // As it was the last time.
+    const kept = store.get<Noise | null>('noise', null);
+    if (kept && kept !== mine && NOISES.includes(kept)) net.send({ t: 'noise', noise: kept });
+  }, []);
+  return (
+    <div className="row stack">
+      <span className="row-label">Your noise<small>How your phone gives you away. Everyone can see whose is whose.</small></span>
+      <div className="presets noises" role="group" aria-label="Your noise">
+        {NOISES.map((it) => (
+          <button key={it} type="button" aria-pressed={it === noise} onClick={() => {
+            play(it);
+            if (it === noise) return;
+            store.set('noise', it);
+            setPicked(it);
+            net.send({ t: 'noise', noise: it });
+          }}>{SOUNDS_LIKE[it].name}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** What each person settles for themselves before a game. */
 export function YourPhone({ state }: { state: StateMsg }) {
   const { game, you, players } = state;
@@ -273,6 +302,7 @@ export function YourPhone({ state }: { state: StateMsg }) {
       <h2>Your phone</h2>
       <SoundCard state={state} />
       <WitnessLine state={state} />
+      {indoors && !amReferee(state) && <YourNoise mine={players.find((p) => p.id === you.id)?.noise ?? NOISES[0]} />}
       {!indoors && <BackgroundLine state={state} />}
       {!game.practice && (
         <Toggle label={indoors ? 'Save this game' : 'Save full replay'} hint={`Goes in the accounts of players who keep this on, ${people.filter((p) => p.archiveConsent !== false).length} of ${people.length} here. If you turn it off you appear as Anonymous${indoors ? '' : ', without your route'}.`}

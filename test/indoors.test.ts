@@ -502,6 +502,22 @@ describe('sardines', () => {
   });
 });
 
+it('gives every phone a noise of its own, which everybody is told', () => {
+  const noises = () => view(ann).players.map((p) => p.noise);
+  expect(noises()).toEqual([undefined, undefined, undefined, undefined]);
+  send(bea, { t: 'noise', noise: 'quack' });
+  send(cal, { t: 'noise', noise: 'meow' });
+  expect(noises()).toEqual([undefined, 'quack', 'meow', undefined]);
+  for (const noise of ['siren', '', 7, null, {}]) send(bea, { t: 'noise', noise } as unknown as ClientMsg);
+  send(cal, { t: 'noise', noise: 'squeak' });
+  expect(noises()).toEqual([undefined, 'quack', undefined, undefined]);
+  begin();
+  expect(() => send(bea, { t: 'noise', noise: 'robot' })).toThrow(Refused);
+  send(ann, { t: 'end' });
+  send(ann, { t: 'again' });
+  expect(noises()).toEqual([undefined, 'quack', undefined, undefined]);
+});
+
 it('carries on with a game that an older version saved', () => {
   send(ann, { t: 'zone', zone: ZONE });
   send(ann, { t: 'start' });

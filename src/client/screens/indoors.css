@@ -12,6 +12,7 @@
 /* The news goes beside the button and not over the code, so there is room for one. */
 .game.indoors.phase-lobby ~ .toasts .toast:has(~ .toast) { display: none; }
 .ways button { display: grid; align-content: start; }
+.noises button { min-height: 48px; padding: 0 var(--s2); font-size: min(var(--t-note), 4.4vw); font-weight: 600; text-align: center; }
 .page .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .page .summary > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 @container (min-width: 520px) {
@@ -83,6 +84,8 @@
 .is-warm .groups dt, .is-hot .groups dt { color: inherit; }
 .groups dd { flex: 1 1 10em; display: flex; flex-wrap: wrap; gap: 0 var(--s4); margin: 0; }
 .groups dd span { display: inline-flex; align-items: center; gap: var(--s2); min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
+:is(.groups, .ranking) small { color: var(--soft); }
+:is(.is-warm, .is-hot) :is(.groups, .ranking) small { color: inherit; }
 .groups .mark { width: 13px; height: 13px; }
 .groups .mine, .ranking .mine b { font-weight: 700; }
 
